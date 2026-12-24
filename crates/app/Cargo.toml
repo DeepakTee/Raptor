@@ -1,0 +1,16 @@
+[package]
+name = "raptor-app"
+description = "The service layer and the only entry point for front ends. No UI dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+raptor-catalog.workspace = true
+raptor-db.workspace = true
+raptor-sql.workspace = true
+raptor-store.workspace = true
+
+[lints]
+workspace = true

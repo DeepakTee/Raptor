@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["trials"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# The version in rust-toolchain.toml. gpui 0.3.0 does not build on 1.92.
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+raptor-app = { path = "crates/app" }
+raptor-catalog = { path = "crates/catalog" }
+raptor-db = { path = "crates/db" }
+raptor-sql = { path = "crates/sql" }
+raptor-store = { path = "crates/store" }
+
+# TRD "Pinned stack". gpui-kit pins gpui exactly; upgrade them together and only
+# between milestones.
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+keyring = "=4.2.0"
+mysql_async = { version = "=0.37.1", default-features = false, features = ["default-rustls-ring"] }
+russh = { version = "=0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+lto = "thin"

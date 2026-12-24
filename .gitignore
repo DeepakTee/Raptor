@@ -1,0 +1,4 @@
+/target
+/trials/*/target
+.DS_Store
+.env

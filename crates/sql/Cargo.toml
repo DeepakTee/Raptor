@@ -1,0 +1,13 @@
+[package]
+name = "raptor-sql"
+description = "Lexer, splitter, parser, scope and completion. Pure: no UI, Tokio, network or driver."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+raptor-catalog.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+# gpui 0.3.0 needs more than Rust 1.92, though it does not declare it. rustup reads this
+# file; Homebrew's own cargo ignores it (see DECISIONS.md entry 12).
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-apple-darwin"]

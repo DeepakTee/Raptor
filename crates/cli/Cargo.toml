@@ -1,0 +1,13 @@
+[package]
+name = "raptor-cli"
+description = "Command-line front end over the app service."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+raptor-app.workspace = true
+
+[lints]
+workspace = true

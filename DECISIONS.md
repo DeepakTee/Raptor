@@ -1,0 +1,24 @@
+# Decisions
+
+Choices made where the PRD and TRD are silent or disagree. Append new entries at the end: what, why, and the task.
+
+1. **The product is named Raptor** (owner, 24 Dec 2026). Keep it in one constant. Trademark and domain checks are still due before release.
+2. **The command-line tool is a seventh crate, `cli`.** The PRD lists six crates, and the TRD requires a second front end over `app`. It is a thin binary that depends only on `app`. Packages are named `raptor-<crate>`, in `crates/<crate>`.
+3. **Structure (stage 2) loads for every visible schema in the background**, current schema first, following CAT-7. The PRD loads other schemas only when expanded or referenced, but its own `JOIN` test needs foreign keys from `billing` before anyone mentions it.
+4. **Secrets use the `secrecy` crate's string type.** `db` and `store` both handle secrets but may not depend on each other. This satisfies SEC-1 without a new link.
+5. **`app` re-exports the types front ends need** (limits, completion items, catalog views), because `ui` and `cli` may depend only on `app`.
+6. **Results are stored in `app`.** `db` streams row batches and `app` keeps the blocks, sorts and exports. The TRD does not name an owner.
+7. **The JDBC URI parser lives in the MySQL module of `db`**, because its parameters are MySQL-specific (ARC-4). `app` turns its output into a profile.
+
+8. **Performance gates use the owner's M3 Pro with 36 GB for now** (owner, 24 Dec 2026). The targets were first written for a base M1 MacBook Air and stay the same. Name the machine in every report, and do not claim the numbers hold on an M1: this Mac is faster, so a narrow pass here may be a miss there.
+9. **Full Xcode may be installed if the UI library needs it** (owner, 24 Dec 2026). Try a supported option without it first. The owner may have to sign in with an Apple ID or enter a password.
+10. **Join suggestions are based on declared foreign keys** (owner, 24 Dec 2026). Do not infer joins from column names in version 1.
+11. **The owner owns the code and may use Raptor at work** (owner, 24 Dec 2026). Agents still use only local test databases and never connect to work servers.
+12. **Rust is 1.100.1, installed through Homebrew's `rustup`** (M0-1). The TRD says 1.91 is enough, but `gpui_util` 0.3.0 fails on 1.92 because it uses `slice::as_array`, and it declares no minimum. `rustup` is keg-only, so it sits beside Homebrew's Rust without replacing it. Upgrading Homebrew's Rust instead would also have upgraded nine shared packages. `rust-toolchain.toml` holds the version.
+13. **`mysql_async` and `russh` use `ring`**, not the default `aws-lc-rs`, so there is one crypto library and no C build with CMake (M0-1). `russh` features leave out DSA, 3DES and CBC.
+14. **The macOS build uses `gpui`'s runtime shaders**, which `gpui-kit` 1.1.0 already turns on. Full Xcode is not needed (M0-1).
+
+## Open for the owner
+
+- License. Needed before the first public commit.
+- Apple Developer membership, needed for `M5-3`.

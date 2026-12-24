@@ -1,0 +1,48 @@
+# Milestone gates
+
+Run on a merged main branch, ideally by an agent that built none of the milestone. Record results and measured numbers under each gate, including misses, then tick the gate in `next-steps.md`. A failed check blocks the next milestone unless the owner accepts it in writing here.
+
+Always: format, `clippy`, tests, `cargo deny` and `scripts/check-arch.sh` pass; every task in the milestone is ticked in `next-steps.md`; `DECISIONS.md` is current.
+
+## M0: UI trial
+- [ ] Popup and gray inline text work while typing, and Tab accepts popup, then inline text, then indents (UI-3)
+- [ ] The popup keeps our ranking and updates without moving the selection (UI-5)
+- [ ] A 2,000-line file and a 100,000-row grid meet the targets on the owner's M3 Pro (`DECISIONS.md` entry 8)
+- [ ] The lowest working macOS version is recorded and set as the minimum
+- [ ] If the editor fails: stop and report. Do not switch frameworks
+
+## M1: completion engine
+- [ ] All PRD cases and at least 150 more pass
+- [ ] Ten minutes of fuzzing finds no panic or hang
+- [ ] Completion is within 10 ms at the 95th percentile and 50 ms at worst, on the large catalog
+- [ ] `sql` and `catalog` have no UI, network or Tokio dependency; `classify` covers every MySQL statement type
+
+## M2: connection and introspection
+- [ ] The CLI connects from a profile and from a JDBC URI, directly and through SSH, and suggests correctly
+- [ ] All TLS and tunnel failure cases pass; a changed SSH host key is refused
+- [ ] Cache, stale state and refresh after DDL work; the test-only fake engine needs no change in `app` or `catalog`
+- [ ] The planted-marker search finds no secret in configs, logs or crash files
+- [ ] The CLI works only through `app`
+- [ ] Cached catalog loads in 200 ms; introspection takes 1 s of app time; idle memory is within 250 MB
+
+## M3: editor and tabs
+- [ ] Live completion works in the app, including during introspection
+- [ ] Every row of the PRD's tab table behaves as described
+- [ ] A force-quit during continuous typing loses at most 1 second of text
+- [ ] Symbolic links and permissions survive a save
+- [ ] Key press to frame is within 8 ms at the 95th percentile; launch with 10 tabs is within 500 ms
+
+## M4: running and results
+- [ ] Cancelling `SELECT SLEEP(60)` returns within 1 second and the session still works
+- [ ] The cancel race passes 1,000 times; the memory-cap test leaves the session usable within 5 seconds
+- [ ] Two tabs keep separate transactions
+- [ ] Exact values survive display, copy and CSV export
+- [ ] Exactly 500 rows is not marked as limited
+- [ ] Scrolling holds 60 frames per second; added query time is within 20 ms
+
+## M5: finish
+- [ ] Every PRD state is designed in both themes; a new theme file works without a rebuild
+- [ ] All performance targets pass on the owner's M3 Pro (`DECISIONS.md` entry 8)
+- [ ] A test-only front end runs a query through `app` with no window
+- [ ] A signed, notarized app installs on a clean Mac
+- [ ] The README covers setup, building and known limits

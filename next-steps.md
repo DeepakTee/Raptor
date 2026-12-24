@@ -1,0 +1,75 @@
+# Next steps
+
+The single record of what is done. If asked to "continue", start here.
+
+1. If a task is marked `[~]`, check its branch and `Report` section. Resume it only if no other agent is working on it.
+2. Otherwise take the first `[ ]` item in the current milestone whose "after" items are all `[x]`. Never pass an unticked gate.
+3. Mark it `[~]`, then follow "Working on a task" in `CLAUDE.md`.
+4. Mark it `[x]` only when every "Done when" check in its document passes. If blocked, leave it `[~]` and add the reason on the line below.
+
+`[ ]` not started · `[~]` in progress or blocked · `[x]` done
+
+## Planning
+
+- [x] PRD and TRD saved, and the owner's answers applied
+- [x] `CLAUDE.md`, `DECISIONS.md`, task documents and gates written
+
+## M0: foundation and UI trial
+
+- [x] [M0-1: Workspace and CI](docs/tasks/M0-1-workspace-ci.md)
+- [ ] [M0-2: UI trial](docs/tasks/M0-2-ui-trial.md) (after M0-1)
+- [ ] **M0 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+
+## M1: completion engine
+
+- [ ] [M1-1: Core contracts](docs/tasks/M1-1-contracts.md) (after M0 gate)
+- [ ] [M1-2: Catalog](docs/tasks/M1-2-catalog.md) (after M1-1)
+- [ ] [M1-3: Lexer, splitter and classifier](docs/tasks/M1-3-lexer.md) (after M1-1)
+- [ ] [M1-4: Completion test cases](docs/tasks/M1-4-completion-cases.md) (after M1-1)
+- [ ] [M1-5: Parser and scope](docs/tasks/M1-5-parser-scope.md) (after M1-2, M1-3)
+- [ ] [M1-6: App service and command-line tool](docs/tasks/M1-6-app-cli.md) (after M1-2)
+- [ ] [M1-7: Suggestions and ranking](docs/tasks/M1-7-suggestions.md) (after M1-4, M1-5)
+- [ ] [M1-8: Fuzzing and benchmarks](docs/tasks/M1-8-fuzz-bench.md) (after M1-6, M1-7)
+- [ ] **M1 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+
+## M2: connection and introspection
+
+- [ ] [M2-1: Database test lab](docs/tasks/M2-1-test-lab.md) (after M1 gate)
+- [ ] [M2-2: Profiles, Keychain and cache](docs/tasks/M2-2-profiles-cache.md) (after M1 gate)
+- [ ] [M2-3: JDBC URI](docs/tasks/M2-3-jdbc-uri.md) (after M1 gate)
+- [ ] [M2-4: MySQL sessions and TLS](docs/tasks/M2-4-mysql-tls.md) (after M2-1)
+- [ ] [M2-5: SSH tunnel](docs/tasks/M2-5-ssh.md) (after M2-1)
+- [ ] [M2-6: Introspection](docs/tasks/M2-6-introspection.md) (after M2-4)
+- [ ] [M2-7: Connection service](docs/tasks/M2-7-connection-service.md) (after M2-2, M2-3, M2-4, M2-5, M2-6)
+- [ ] [M2-8: Connection failure suite](docs/tasks/M2-8-failure-suite.md) (after M2-7)
+- [ ] **M2 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+
+## M3: editor and tabs
+
+- [ ] [M3-1: Window shell and themes](docs/tasks/M3-1-shell-themes.md) (after M2 gate)
+- [ ] [M3-2: File storage](docs/tasks/M3-2-file-storage.md) (after M2 gate)
+- [ ] [M3-3: Editor and live completion](docs/tasks/M3-3-editor.md) (after M3-1)
+- [ ] [M3-4: Tabs and session restore](docs/tasks/M3-4-tabs.md) (after M3-1, M3-2)
+- [ ] [M3-5: Connection form and schema tree](docs/tasks/M3-5-connection-tree.md) (after M3-1)
+- [ ] **M3 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+
+## M4: running and results
+
+- [ ] [M4-1: Run, cancel and limits](docs/tasks/M4-1-run-cancel.md) (after M3 gate)
+- [ ] [M4-2: Result store and export](docs/tasks/M4-2-result-store.md) (after M3 gate)
+- [ ] [M4-3: Run service and safety](docs/tasks/M4-3-run-service.md) (after M4-1, M4-2)
+- [ ] [M4-4: Results grid](docs/tasks/M4-4-results-grid.md) (after M4-3)
+- [ ] **M4 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+
+## M5: finish
+
+- [ ] [M5-1: States, themes and accessibility](docs/tasks/M5-1-polish.md) (after M4 gate)
+- [ ] [M5-2: Performance and architecture proof](docs/tasks/M5-2-performance.md) (after M4 gate)
+- [ ] [M5-3: Release and docs](docs/tasks/M5-3-release.md) (after M5-1, M5-2)
+- [ ] **M5 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+
+## Owner
+
+- [ ] Choose a license, before the first public commit
+- [ ] Get an Apple Developer membership, before M5-3
+- [ ] Use Raptor for all MySQL query work for two weeks, after the M5 gate
