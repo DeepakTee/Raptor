@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Sample catalogs, for the command-line tool and tests.
+samples = ["raptor-catalog/test-support"]
+
 [dependencies]
 async-channel.workspace = true
 raptor-catalog.workspace = true
@@ -15,6 +19,7 @@ raptor-store.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+raptor-app = { workspace = true, features = ["samples"] }
 pollster.workspace = true
 serde_json.workspace = true
 

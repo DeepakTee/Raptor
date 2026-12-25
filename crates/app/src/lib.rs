@@ -6,10 +6,15 @@
 
 mod command;
 mod event;
+mod jobs;
+mod local;
+mod policy;
+mod pool;
 mod service;
 
 pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, TabId};
 pub use event::{CellValue, Event, EventKind, Refusal, ServiceError};
+pub use local::{Dialect, LocalService, Setup};
 pub use service::{EventStream, Service};
 
 // Front ends may depend only on this crate (DECISIONS.md entry 5).

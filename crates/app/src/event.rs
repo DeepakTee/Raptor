@@ -117,6 +117,8 @@ pub enum ServiceError {
 /// Why the policy gate said no.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Refusal {
+    /// This kind of front end may not ask for it.
+    NotAllowed,
     /// The profile is read-only and this is not certain to be a read.
     ReadOnlyProfile(StatementKind),
     /// It would change every row of a table. Ask, then send it again with

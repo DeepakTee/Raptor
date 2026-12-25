@@ -34,4 +34,16 @@ Connections, files and tabs.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** `LocalService`, the real `Service`: job ids, event streams, a completion pool of two threads, cancellation, and a panic turned into an error event that quotes nothing. `policy::check` is the one gate. It allows completion, `Describe` and `Cancel` for both actors and refuses the rest with the new `Refusal::NotAllowed`; each later task opens what it builds. `raptor-cli complete` prints a table or, with `--json`, the `CompletionList`.
+
+**Tests:** a newer completion cancels the older one of the same actor, cancelling running and ended jobs, five panics in a row on two threads, `Describe`, the gate, and streams that end with the service.
+
+**Remaining:** the CLI's result for five PRD cases needs M1-7. M1-8 completes it.
+
+**For other tasks:**
+
+- `Setup::dialect` builds the language from the server's settings. Tests put a stub there.
+- `LocalService::catalog` gives a front end in the same process the snapshot itself. It is not part of the `Service` trait, whose requests and events stay plain data.
+- The `samples` feature of `raptor-app` turns on the sample catalogs. Only the CLI and tests use it.
+- Subscribe with `events()` before `submit`: events can arrive before `submit` returns.
+- `raptor-cli` now depends on `serde_json`, which moved out of the "tests only" list.

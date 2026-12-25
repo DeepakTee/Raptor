@@ -7,7 +7,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-raptor-app.workspace = true
+raptor-app = { workspace = true, features = ["samples"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true
