@@ -36,4 +36,17 @@ User `.sql` files (M3-2).
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** `Folders`, `ProfileStore` (TOML), `Keychain` and `MemorySecrets` behind `SecretStore`, `CacheStore`, `RecentStore`, `Log` and `record_crashes`.
+
+**Measured** on an M3 Pro, release build, 5,000 tables with 100,000 columns: loading the cache takes 69 ms (median), 72 ms (p95), 80 ms at worst, against a target of 200 ms. Saving takes 30 ms. The file has 4.4 MB. Repeat with `cargo run --release -p raptor-store --example measure_cache`.
+
+**How secrets stay out:** a profile has no field for one. The log accepts only texts from the source code, and numbers. A crash report has the place in the code but not the panic's text. Tests plant marker values in errors, `Debug` output and a panic. `M2-8` searches all files of a running app.
+
+**Manual check of the real Keychain** (not run by the agent, because it changes the owner's Keychain): `cargo test -p raptor-store -- --ignored keychain`. It adds, reads, changes and deletes entries of the service "Raptor test".
+
+**For other tasks:**
+
+- Everything here blocks. Call it from a background thread.
+- A profiles file that makes no sense, or comes from a newer version, is an error and is never overwritten. Show the message.
+- `SecretError::Unavailable` means: ask, then use `MemorySecrets`.
+- Change `VERSION` in `cache.rs` whenever a catalog type changes.
