@@ -57,6 +57,8 @@ pub struct SqlEditor {
     schema: Option<String>,
     /// Counts the changes.
     version: u64,
+    /// The next change is not one of the user.
+    loading: bool,
     popup: Option<Popup>,
     asked: Option<Asked>,
     /// Tab or Enter came before the answer that it is for.
@@ -146,6 +148,7 @@ impl SqlEditor {
             profile: None,
             schema: None,
             version: 0,
+            loading: false,
             popup: None,
             asked: None,
             impatient: None,
@@ -198,8 +201,16 @@ impl SqlEditor {
         });
     }
 
-    /// Replaces the whole text, such as with what another program wrote. The
-    /// user can undo it.
+    /// Shows what another program has written. This is no change by the user,
+    /// but one that they can undo.
+    pub fn load(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.text(cx) != text {
+            self.loading = true;
+            self.replace_all(text, window, cx);
+        }
+    }
+
+    /// Replaces the whole text. The user can undo it.
     pub fn replace_all(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.state.update(cx, |state, cx| state.replace_all(text, window, cx));
     }
@@ -280,7 +291,9 @@ impl SqlEditor {
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.version += 1;
         self.inspect(cx);
-        cx.emit(EditorEvent::Changed);
+        if !std::mem::take(&mut self.loading) {
+            cx.emit(EditorEvent::Changed);
+        }
     }
 
     /// The schema is another one now.

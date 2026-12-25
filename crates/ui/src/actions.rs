@@ -70,6 +70,8 @@ entries! {
     SaveAs, "Save As…", File, ["cmd-shift-s"];
     /// Closes the tab.
     CloseTab, "Close Tab", File, ["cmd-w"];
+    /// Closes every tab but the one in front.
+    CloseOtherTabs, "Close Other Tabs", File, [];
     /// Opens the tab again that was closed last.
     ReopenTab, "Reopen Closed Tab", File, ["cmd-shift-t"];
     /// Lists the closed scratch files.

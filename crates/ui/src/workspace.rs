@@ -8,17 +8,19 @@ use gpui_kit::{
     *,
 };
 use raptor_app::{
-    EventKind, FileCommand, FileEvent, Restored, SessionState, Settings, WindowPlace,
+    Command, EventKind, FileCommand, FileEvent, Restored, SessionState, Settings, WindowPlace,
 };
 
 use crate::{
     actions::{self, *},
     backend::Backend,
     controls::TextButton,
+    dialog::{Answered, Dialog, Pressed},
     editor::SqlEditor,
     picker::{Closed, Item, Picker},
     results::ResultsPane,
     status::{Status, status_bar},
+    tabs::{TabStrip, TabsEvent},
     theme::{self, ActiveLook as _, SYSTEM},
     tree::SchemaTree,
 };
@@ -31,6 +33,8 @@ const TREE: Pixels = px(240.);
 const RESULTS: Pixels = px(260.);
 /// How long after a change the layout is written.
 const SETTLED: Duration = Duration::from_millis(500);
+/// How long quitting may take.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Something the user should know, until they close it.
 #[derive(Clone)]
@@ -42,7 +46,8 @@ pub struct Notice {
 pub struct Workspace {
     focus: FocusHandle,
     tree: Entity<SchemaTree>,
-    editor: Entity<SqlEditor>,
+    tabs: Entity<TabStrip>,
+    dialog: Option<(Entity<Dialog>, Answered)>,
     results: Entity<ResultsPane>,
     columns: Entity<ResizableState>,
     halves: Entity<ResizableState>,
@@ -83,21 +88,39 @@ pub fn window_options(session: &SessionState, cx: &App) -> WindowOptions {
 impl Workspace {
     /// The window as it was the last time.
     pub fn new(restored: Restored, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let problem = theme::apply(&restored.settings, window.appearance(), cx);
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let tabs = cx.new(|cx| TabStrip::new(&restored, window, cx));
         let Restored { settings: read, session, .. } = restored;
-        let problem = theme::apply(&read, window.appearance(), cx);
         let (columns, halves) =
             (cx.new(|_| ResizableState::default()), cx.new(|_| ResizableState::default()));
         let watching = vec![
             cx.observe_window_appearance(window, |this, window, cx| this.dress(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| this.remember(window, cx)),
+            cx.subscribe_in(&tabs, window, |this, _, event, window, cx| {
+                match event {
+                    TabsEvent::Changed => this.remember(window, cx),
+                    TabsEvent::Front => {}
+                    TabsEvent::Tell(text) => this.tell(text.clone(), cx),
+                }
+                this.ask_about_tab(window, cx);
+                cx.notify();
+            }),
         ];
-        let focus = cx.focus_handle();
-        let editor = cx.new(|cx| SqlEditor::new(String::new(), window, cx));
-        editor.focus_handle(cx).focus(window, cx);
+        window.on_window_should_close(cx, |window, cx| {
+            // The app is its window.
+            window.dispatch_action(Box::new(Quit), cx);
+            false
+        });
+        // Also when the system ends the app, such as at logout. That gives less
+        // time than the action does.
+        cx.on_app_quit(|this, cx| this.write_everything(cx)).detach();
         Self {
             focus,
             tree: cx.new(SchemaTree::new),
-            editor,
+            tabs,
+            dialog: None,
             results: cx.new(ResultsPane::new),
             columns,
             halves,
@@ -128,9 +151,91 @@ impl Workspace {
         self.picker.as_ref()
     }
 
-    /// The editor of the current tab.
-    pub fn editor(&self) -> &Entity<SqlEditor> {
-        &self.editor
+    /// The tabs.
+    pub fn tabs(&self) -> &Entity<TabStrip> {
+        &self.tabs
+    }
+
+    /// The editor of the tab in front.
+    pub fn editor(&self, cx: &App) -> Option<Entity<SqlEditor>> {
+        self.tabs.read(cx).editor().cloned()
+    }
+
+    /// The open question, if there is one.
+    pub fn dialog(&self) -> Option<&Entity<Dialog>> {
+        self.dialog.as_ref().map(|(dialog, _)| dialog)
+    }
+
+    fn focus_editor(&self, window: &mut Window, cx: &mut App) {
+        let editor = self.editor(cx).map(|editor| editor.focus_handle(cx));
+        editor.unwrap_or_else(|| self.focus.clone()).focus(window, cx);
+    }
+
+    // Questions
+
+    /// Asks the user. Only one question is open at a time.
+    pub fn ask(
+        &mut self,
+        dialog: Entity<Dialog>,
+        answered: Answered,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.subscribe_in(&dialog, window, |this, dialog, pressed: &Pressed, window, cx| {
+            if this.dialog.as_ref().is_none_or(|(open, _)| open != dialog) {
+                return;
+            }
+            let Some((_, answered)) = this.dialog.take() else { return };
+            this.focus_editor(window, cx);
+            cx.notify();
+            let Pressed(button) = *pressed;
+            // Later, because the answer may change this view.
+            window.defer(cx, move |window, cx| answered(button, window, cx));
+        })
+        .detach();
+        self.dialog = Some((dialog, answered));
+        cx.notify();
+    }
+
+    fn ask_about_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tabs = self.tabs.read(cx);
+        let Some((id, ask)) = tabs.question().filter(|_| self.dialog.is_none()) else { return };
+        let title = ask.text(&tabs.all().title(id));
+        let choices = ask.choices();
+        let dismissal = choices.iter().position(|choice| *choice == ask.dismissal());
+        let labels = choices.iter().map(|choice| choice.label());
+        let dialog =
+            cx.new(|cx| Dialog::new(title, labels, dismissal.unwrap_or_default(), window, cx));
+        let this = cx.weak_entity();
+        let answered = move |button: usize, window: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |this, cx| {
+                this.tabs.update(cx, |tabs, cx| tabs.answer(choices[button], window, cx));
+                this.ask_about_tab(window, cx);
+            });
+        };
+        self.ask(dialog, std::rc::Rc::new(answered), window, cx);
+    }
+
+    // The end
+
+    /// Writes texts and session. Done when they are on the disk.
+    fn write_everything(&mut self, cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
+        let mut commands = self.tabs.update(cx, |tabs, cx| {
+            tabs.store(&mut self.session, cx);
+            tabs.last_words(cx)
+        });
+        commands.push(FileCommand::SaveSession(Box::new(self.session.clone())));
+        Backend::finish(cx, commands.into_iter().map(Command::File).collect())
+    }
+
+    fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
+        let written = self.write_everything(cx);
+        cx.spawn_in(window, async move |_, cx| {
+            // A disk that does not answer must not keep the app open forever.
+            let _ = written.with_timeout(PATIENCE, cx.background_executor()).await;
+            let _ = cx.update(|_, cx| cx.quit());
+        })
+        .detach();
     }
 
     /// Tabs and layout as they are now.
@@ -230,8 +335,10 @@ impl Workspace {
                 return;
             }
             this.picker = None;
-            let focus = this.before.take().unwrap_or_else(|| this.editor.focus_handle(cx));
-            focus.focus(window, cx);
+            match this.before.take() {
+                Some(focus) => focus.focus(window, cx),
+                None => this.focus_editor(window, cx),
+            }
             cx.notify();
             if let Some(chosen) = closed.0.clone() {
                 // Later, because it may change this view, and needs the focus back.
@@ -259,12 +366,73 @@ impl Workspace {
         self.pick("Type a command", "No command has this name.", items.collect(), window, cx);
     }
 
+    fn show_closed(&mut self, _: &ShowClosed, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        TabStrip::list_closed(window, cx, move |list, window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                let now = std::time::SystemTime::now();
+                let items = list.into_iter().map(|closed| {
+                    let tabs = this.tabs.clone();
+                    let age = now.duration_since(closed.closed).unwrap_or_default();
+                    let detail = format!("closed {}", crate::status::words(age));
+                    Item::new(closed.name, detail, move |window, cx| {
+                        let path = closed.path.clone();
+                        tabs.update(cx, |tabs, cx| {
+                            tabs.act(window, cx, |tabs, _, _| tabs.reopen_scratch(path));
+                        });
+                    })
+                });
+                let nothing = "No query was closed in the last 30 days.";
+                this.pick("Open a closed query", nothing, items.collect(), window, cx);
+            });
+        });
+    }
+
+    /// What the actions about tabs do.
+    fn tab_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        root.on_action(cx.listener(|this, _: &NewTab, window, cx| {
+            this.tabs.update(cx, |t, cx| t.act(window, cx, |tabs, _, _| tabs.new_tab()));
+        }))
+        .on_action(cx.listener(|this, _: &OpenFile, window, cx| {
+            this.tabs.update(cx, |t, cx| t.choose_files(window, cx));
+        }))
+        .on_action(cx.listener(|this, _: &Save, window, cx| {
+            this.tabs.update(cx, |t, cx| {
+                t.act_on_front(window, cx, |tabs, id, texts| tabs.save(id, texts));
+            });
+        }))
+        .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
+            this.tabs.update(cx, |t, cx| {
+                t.act_on_front(window, cx, |tabs, id, _| tabs.ask_where(id));
+            });
+        }))
+        .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+            this.tabs.update(cx, |t, cx| {
+                t.act_on_front(window, cx, |tabs, id, texts| tabs.close(id, texts));
+            });
+        }))
+        .on_action(cx.listener(|this, _: &CloseOtherTabs, window, cx| {
+            this.tabs.update(cx, |t, cx| {
+                t.act_on_front(window, cx, |tabs, id, texts| tabs.close_others(id, texts));
+            });
+        }))
+        .on_action(cx.listener(|this, _: &ReopenTab, window, cx| {
+            this.tabs.update(cx, |t, cx| t.act(window, cx, |tabs, _, _| tabs.reopen()));
+        }))
+        .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+            this.tabs.update(cx, |t, cx| t.act(window, cx, |tabs, _, _| tabs.step(true)));
+        }))
+        .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+            this.tabs.update(cx, |t, cx| t.act(window, cx, |tabs, _, _| tabs.step(false)));
+        }))
+    }
+
     // Layout
 
     fn toggle_tree(&mut self, _: &ToggleTree, window: &mut Window, cx: &mut Context<Self>) {
         self.session.tree_hidden = !self.session.tree_hidden;
         if self.session.tree_hidden && self.tree.focus_handle(cx).contains_focused(window, cx) {
-            self.editor.focus_handle(cx).focus(window, cx);
+            self.focus_editor(window, cx);
         }
         self.remember(window, cx);
         cx.notify();
@@ -299,6 +467,7 @@ impl Workspace {
             self.session.tree_width = first(&self.columns, 0).or(self.session.tree_width);
         }
         self.session.results_height = first(&self.halves, 1).or(self.session.results_height);
+        self.tabs.update(cx, |tabs, cx| tabs.store(&mut self.session, cx));
         self.file(FileCommand::SaveSession(Box::new(self.session.clone())), window, cx);
     }
 
@@ -320,6 +489,7 @@ impl Workspace {
                     window.start_window_move();
                 }
             })
+            .child(self.tabs.clone())
     }
 
     fn notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -375,10 +545,16 @@ impl Render for Workspace {
             .text_size(look.size)
             .line_height(relative(1.4))
             .on_action(cx.listener(Self::show_palette))
+            .on_action(cx.listener(Self::quit))
+            .on_action(cx.listener(Self::show_closed))
+            .map(|root| self.tab_actions(root, cx))
+            .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
+                TabStrip::open_files(&this.tabs.clone(), dropped.paths().to_vec(), cx);
+            }))
             .on_action(cx.listener(Self::toggle_tree))
             .on_action(cx.listener(Self::focus_tree))
             .on_action(cx.listener(|this, _: &FocusEditor, window, cx| {
-                this.editor.focus_handle(cx).focus(window, cx);
+                this.focus_editor(window, cx);
             }))
             .on_action(cx.listener(|this, _: &FocusResults, window, cx| {
                 this.results.focus_handle(cx).focus(window, cx);
@@ -422,7 +598,7 @@ impl Render for Workspace {
                                 v_resizable("halves")
                                     .with_state(&self.halves)
                                     .on_resize(resized)
-                                    .child(resizable_panel().child(self.editor.clone()))
+                                    .child(resizable_panel().children(self.editor(cx)))
                                     .child(
                                         resizable_panel()
                                             .size(results_height)
@@ -440,6 +616,18 @@ impl Render for Workspace {
                 this.child(
                     deferred(div().absolute().top(px(56.)).left(left.max(px(0.))).child(picker))
                         .with_priority(1),
+                )
+            })
+            .when_some(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()), |this, dialog| {
+                let left = (window.viewport_size().width - px(440.)) / 2.;
+                this.child(
+                    // Keeps the mouse away from everything behind it.
+                    deferred(
+                        div().absolute().inset_0().occlude().child(
+                            div().absolute().top(px(96.)).left(left.max(px(0.))).child(dialog),
+                        ),
+                    )
+                    .with_priority(2),
                 )
             })
     }

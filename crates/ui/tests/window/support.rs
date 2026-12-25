@@ -65,8 +65,10 @@ pub fn start_with(root: TempDir, setup: Setup) -> App {
     let view = opened.borrow_mut().take().unwrap();
     let window = cx.windows()[0];
     let cx = VisualTestContext::from_window(window, &cx).into_mut();
-    cx.run_until_parked();
-    App { root, view, cx }
+    let mut app = App { root, view, cx };
+    app.wait("a tab", |view, cx| view.editor(cx).is_some());
+    app.draw();
+    app
 }
 
 impl App {
@@ -103,6 +105,24 @@ impl App {
         self.cx.executor().advance_clock(Duration::from_secs(2));
         self.cx.run_until_parked();
         self.wait("files", |_, cx| !Backend::of(cx).read(cx).is_busy());
+    }
+
+    /// The text of the tab in front.
+    pub fn text(&mut self) -> String {
+        self.view.read_with(self.cx, |view, cx| view.editor(cx).unwrap().read(cx).text(cx))
+    }
+
+    /// The question that is open, and its buttons.
+    pub fn question(&mut self) -> Option<(String, Vec<String>)> {
+        self.view.read_with(self.cx, |view, cx| {
+            let dialog = view.dialog()?.read(cx);
+            let labels = dialog.labels().iter().map(ToString::to_string).collect();
+            Some((dialog.title().to_string(), labels))
+        })
+    }
+
+    pub fn titles(&mut self) -> Vec<String> {
+        self.view.read_with(self.cx, |view, cx| view.tabs().read(cx).titles())
     }
 
     pub fn labels(&mut self) -> Vec<String> {

@@ -616,7 +616,7 @@ fn typist() {
     let Some(root) = env::var_os(CHILD) else { return };
     let mut desk = Desk::open(Path::new(&root));
     let mut out = std::io::stdout();
-    for count in 0_u64.. {
+    for count in 0..=u64::MAX {
         desk.now = Instant::now();
         desk.write(&format!("{count}"));
         writeln!(out, "typed {count}").unwrap();

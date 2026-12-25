@@ -36,4 +36,23 @@ Running queries.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built: `crates/app/src/tabs.rs` with every rule, the tab strip (`crates/ui/src/tabs/`), a general question dialog (`crates/ui/src/dialog.rs`), opening from the panel, by dropping, from the Finder and from a second start, session restore, and writing everything before the app ends.
+
+Measured on the owner's M3 Pro:
+
+| | Result | Target |
+| --- | --- | --- |
+| Lost text when killed while typing without a pause (3 kills) | 391, 838 and 371 ms | 1 s |
+| Launch with 10 tabs, start of `main` to first frame (20 launches, release build) | median 49 ms, 95% 53 ms, worst 74 ms | 500 ms |
+
+The launch was measured without a screen (`cargo run --release -p raptor-ui --example measure_launch`), so loading the program and opening the real window are not included. M5-2 measures that.
+
+Tests: 20 through `app` without a window, for each row of the PRD's table and each dialog; 6 with the window, for keys, panels, dropping, changes by other programs and quitting.
+
+Not tested: dragging a tab with the mouse, the right-click menu, opening from the Finder (needs the app bundle of M5-3), and quitting at logout, where the system gives 200 ms.
+
+For other tasks:
+- M4 tells `Tabs::set_transaction` about an open transaction. Closing then asks. **Quitting does not ask about a transaction yet; M4-3 must decide that.**
+- `TabStrip::connect` sets the connection and schema of the tab in front. It emits `TabsEvent::Front`.
+- `Workspace::ask` shows any question. Use it for host keys and passwords.
+- `SaveText` has a new field `others`, and `SaveProblem` a new value `OpenElsewhere`.

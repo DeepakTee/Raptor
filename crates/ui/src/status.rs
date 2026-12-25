@@ -73,7 +73,8 @@ impl Status {
     }
 }
 
-fn words(age: Duration) -> String {
+/// A time span in words, such as `2 hours ago`.
+pub(crate) fn words(age: Duration) -> String {
     let (count, unit) = match age.as_secs() {
         0..60 => return "just now".into(),
         s @ 60..3600 => (s / 60, "minute"),

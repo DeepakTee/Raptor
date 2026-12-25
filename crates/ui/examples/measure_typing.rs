@@ -14,7 +14,7 @@ use gpui_kit::{
     test::TestWindowExt as _,
 };
 use raptor_app::{
-    LocalService, ProfileId, Restored, Setup,
+    Folders, LocalService, ProfileId, Restored, Setup,
     catalog::test_support::{large, snapshot},
 };
 use raptor_ui::workspace::Workspace;
@@ -32,7 +32,9 @@ fn main() {
     let (schema_name, table) =
         (schema.name().to_string(), schema.objects().next().expect("a table").name().to_string());
     let setup = Setup { catalogs: vec![(profile.clone(), catalog.clone())], ..Setup::default() };
-    let service = Arc::new(LocalService::new(setup));
+    let root = tempfile::tempdir().expect("a folder");
+    let folders = Some(Folders::inside(root.path()).expect("folders"));
+    let service = Arc::new(LocalService::new(Setup { folders, ..setup }));
     let text = gpui_kit::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text,
@@ -51,8 +53,15 @@ fn main() {
             cx.new(|cx| Root::new(view, window, cx))
         })
         .expect("a window");
-    let editor = opened.expect("a view");
-    let editor = cx.update(|cx| editor.read(cx).editor().clone());
+    let view = opened.expect("a view");
+    let editor = loop {
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(10));
+        if let Some(editor) = cx.update(|cx| view.read(cx).editor(cx)) {
+            break editor;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
     let statement = format!(
         "SELECT a.id, count(*), 'text' -- note\nFROM {table} a\nWHERE a.id = 1\nLIMIT 10;\n"
     );

@@ -67,7 +67,7 @@ fn main() {
         take("palette", &mut cx);
 
         let view = opened.expect("the view");
-        let editor = cx.update(|cx| view.read(cx).editor().clone());
+        let editor = cx.update(|cx| view.read(cx).editor(cx).expect("an editor"));
         let _ = cx.update_window(window.into(), |_, window, cx| {
             window.dispatch_keystroke(Keystroke::parse("escape").expect("a key"), cx);
             editor.update(cx, |editor, cx| {

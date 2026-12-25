@@ -6,10 +6,12 @@ pub mod actions;
 mod assets;
 pub mod backend;
 pub mod controls;
+pub mod dialog;
 pub mod editor;
 pub mod picker;
 mod results;
 pub mod status;
+pub mod tabs;
 pub mod theme;
 mod tree;
 pub mod workspace;
@@ -24,7 +26,7 @@ use raptor_app::{
     Setup,
 };
 
-use crate::{backend::Backend, workspace::Workspace};
+use crate::{backend::Backend, tabs::TabStrip, workspace::Workspace};
 
 /// Prepares fonts, shortcuts and menus, and connects to the service. The kit
 /// must be initialized.
@@ -34,6 +36,8 @@ pub fn init(service: Arc<LocalService>, cx: &mut App) {
     actions::install(cx);
     picker::init(cx);
     editor::init(cx);
+    dialog::init(cx);
+    // The window's own handler comes first and writes everything.
     cx.on_action(|_: &actions::Quit, cx| cx.quit());
     cx.on_action(|_: &actions::Hide, cx| cx.hide());
     Backend::start(service, cx);
@@ -72,6 +76,21 @@ pub fn open_window(opened: impl FnOnce(Entity<Workspace>, &mut App) + 'static, c
     });
 }
 
+/// The file of a `file://` address, as the Finder sends it.
+fn file_of(url: &str) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt as _;
+    let mut rest = url.strip_prefix("file://")?.strip_prefix("localhost").unwrap_or(&url[7..]);
+    let mut path = Vec::with_capacity(rest.len());
+    while let Some((before, after)) = rest.split_once('%') {
+        path.extend(before.bytes());
+        path.push(u8::from_str_radix(after.get(..2)?, 16).ok()?);
+        rest = &after[2..];
+    }
+    path.extend(rest.bytes());
+    let path = PathBuf::from(std::ffi::OsString::from_vec(path));
+    path.is_absolute().then_some(path)
+}
+
 /// Runs the app until the user quits it.
 pub fn run() -> Result<(), String> {
     let cannot = |error: std::io::Error| format!("{PRODUCT_NAME} cannot start: {error}");
@@ -85,21 +104,49 @@ pub fn run() -> Result<(), String> {
     };
     raptor_app::record_crashes(&folders);
     let (called, calls) = async_channel::unbounded();
+    let from_finder = called.clone();
     let _ = instance.listen(move |files| {
         let _ = called.try_send(files);
     });
     let service = Arc::new(LocalService::new(Setup::of_user().map_err(cannot)?));
-    gpui_kit::application().with_assets(Assets).run(move |cx| {
+    let app = gpui_kit::application().with_assets(Assets);
+    app.on_open_urls(move |urls| {
+        let _ = from_finder.try_send(urls.iter().filter_map(|url| file_of(url)).collect());
+    });
+    app.run(move |cx| {
         gpui_kit::init(cx);
         init(service, cx);
-        open_window(|_, cx| cx.activate(true), cx);
-        cx.spawn(async move |cx| {
-            while let Ok(_files) = calls.recv().await {
-                cx.update(|cx| cx.activate(true));
-            }
-        })
-        .detach();
+        let opened = move |view: Entity<Workspace>, cx: &mut App| {
+            cx.activate(true);
+            let tabs = view.read(cx).tabs().clone();
+            TabStrip::open_files(&tabs, files, cx);
+            cx.spawn(async move |cx| {
+                while let Ok(files) = calls.recv().await {
+                    cx.update(|cx| {
+                        cx.activate(true);
+                        TabStrip::open_files(&tabs, files, cx);
+                    });
+                }
+            })
+            .detach();
+        };
+        open_window(opened, cx);
     });
     drop(instance);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_of;
+
+    #[test]
+    fn addresses_from_the_finder_become_files() {
+        let path = |url| file_of(url).map(|path| path.to_str().unwrap().to_owned());
+        assert_eq!(path("file:///a/b%20c.sql").unwrap(), "/a/b c.sql");
+        assert_eq!(path("file:///caf%C3%A9.sql").unwrap(), "/café.sql");
+        for wrong in ["https://a.b/c.sql", "file://relative.sql", "file:///a%2", "file:///%zz"] {
+            assert_eq!(path(wrong), None, "{wrong}");
+        }
+    }
 }

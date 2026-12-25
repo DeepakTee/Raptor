@@ -40,7 +40,7 @@ fn open(catalogs: Vec<(ProfileId, raptor_app::catalog::CatalogSnapshot)>) -> App
 }
 
 fn editor(app: &mut App) -> Entity<SqlEditor> {
-    app.view.read_with(app.cx, |view, _| view.editor().clone())
+    app.view.read_with(app.cx, |view, cx| view.editor(cx).unwrap())
 }
 
 impl App {
@@ -48,7 +48,9 @@ impl App {
     fn quiet(&mut self) {
         for _ in 0..2 {
             self.wait("answers", |view, cx| {
-                !Backend::of(cx).read(cx).is_busy() && view.editor().read(cx).statements().is_some()
+                let editor = view.editor(cx);
+                !Backend::of(cx).read(cx).is_busy()
+                    && editor.is_some_and(|editor| editor.read(cx).statements().is_some())
             });
             self.draw();
         }
@@ -70,7 +72,7 @@ impl App {
     }
 
     /// The text, with `|` at the cursor.
-    fn text(&mut self) -> String {
+    fn marked(&mut self) -> String {
         let editor = editor(self);
         editor.read_with(self.cx, |editor, cx| {
             let mut text = editor.text(cx);
@@ -132,10 +134,10 @@ fn tab_and_enter_take_the_suggestion() {
         let mut app = shop();
         app.write("SELECT * FROM cu");
         app.keys(key);
-        assert_eq!(app.text(), "SELECT * FROM customers|");
+        assert_eq!(app.marked(), "SELECT * FROM customers|");
         assert!(app.list().is_empty());
         app.keys("cmd-z");
-        assert_eq!(app.text(), "SELECT * FROM cu|", "one step undoes it");
+        assert_eq!(app.marked(), "SELECT * FROM cu|", "one step undoes it");
     }
 }
 
@@ -145,7 +147,7 @@ fn enter_ends_the_line_after_a_complete_word() {
     app.write("SELECT * FROM customers");
     assert_eq!(app.selected().as_deref(), Some("customers"));
     app.keys("enter");
-    assert_eq!(app.text(), "SELECT * FROM customers\n|");
+    assert_eq!(app.marked(), "SELECT * FROM customers\n|");
 
     // But not if the user asked for the list, or needs what it inserts.
     let mut app = shop();
@@ -153,11 +155,11 @@ fn enter_ends_the_line_after_a_complete_word() {
     app.keys("escape ctrl-space");
     app.quiet();
     app.keys("enter");
-    assert_eq!(app.text(), "SELECT * FROM customers|");
+    assert_eq!(app.marked(), "SELECT * FROM customers|");
     let mut app = shop();
     app.write("SELECT * FROM group");
     app.keys("enter");
-    assert_eq!(app.text(), "SELECT * FROM `group`|");
+    assert_eq!(app.marked(), "SELECT * FROM `group`|");
 }
 
 #[test]
@@ -173,7 +175,7 @@ fn both_shortcuts_open_the_list_and_escape_closes_it() {
         assert_eq!(app.list()[..3], ["id", "name", "email"]);
         app.keys("escape");
         assert!(app.list().is_empty());
-        assert_eq!(app.text(), "SELECT | FROM customers");
+        assert_eq!(app.marked(), "SELECT | FROM customers");
     }
 }
 
@@ -187,9 +189,9 @@ fn arrows_move_in_the_list_and_then_in_the_text() {
     app.keys("down down up");
     assert_eq!(app.selected().as_deref(), Some("name"));
     app.keys("tab");
-    assert_eq!(app.text(), "SELECT c.name| FROM customers c\n");
+    assert_eq!(app.marked(), "SELECT c.name| FROM customers c\n");
     app.keys("down");
-    assert_eq!(app.text(), "SELECT c.name FROM customers c\n|");
+    assert_eq!(app.marked(), "SELECT c.name FROM customers c\n|");
 }
 
 #[test]
@@ -223,7 +225,7 @@ fn tab_right_after_a_key_waits_for_the_right_list() {
     app.cx.simulate_input("i");
     app.keys("tab");
     app.quiet();
-    assert_eq!(app.text(), "SELECT * FROM order_items|");
+    assert_eq!(app.marked(), "SELECT * FROM order_items|");
 }
 
 #[test]
@@ -233,7 +235,7 @@ fn enter_right_after_a_key_still_ends_a_complete_line() {
     app.cx.simulate_input("s");
     app.keys("enter");
     app.quiet();
-    assert_eq!(app.text(), "SELECT * FROM customers\n|");
+    assert_eq!(app.marked(), "SELECT * FROM customers\n|");
 }
 
 #[test]
@@ -244,7 +246,7 @@ fn enter_is_never_lost() {
     app.cx.simulate_input(";");
     app.keys("enter");
     app.quiet();
-    assert_eq!(app.text(), "SELECT * FROM customers;\n|");
+    assert_eq!(app.marked(), "SELECT * FROM customers;\n|");
 
     // The next letter comes before the answer.
     let mut app = shop();
@@ -253,7 +255,7 @@ fn enter_is_never_lost() {
     app.keys("enter");
     app.cx.simulate_input("x");
     app.quiet();
-    assert_eq!(app.text(), "SELECT * FROM customers;\nx|");
+    assert_eq!(app.marked(), "SELECT * FROM customers;\nx|");
 }
 
 #[test]
@@ -271,11 +273,11 @@ fn gray_text_continues_a_join() {
     app.write("SELECT * FROM orders o JOIN customers c ON ");
     assert!(app.list().is_empty());
     app.keys("tab");
-    assert_eq!(app.text(), "SELECT * FROM orders o JOIN customers c ON o.customer_id = c.id|");
+    assert_eq!(app.marked(), "SELECT * FROM orders o JOIN customers c ON o.customer_id = c.id|");
     app.write("\n");
     app.keys("tab");
     assert!(
-        app.text().ends_with("c.id\n    |") || app.text().ends_with("c.id\n  |"),
+        app.marked().ends_with("c.id\n    |") || app.marked().ends_with("c.id\n  |"),
         "then it indents"
     );
 }
@@ -285,7 +287,7 @@ fn a_function_puts_the_cursor_between_its_parentheses() {
     let mut app = shop();
     app.write("SELECT coun");
     app.keys("tab");
-    assert_eq!(app.text().to_uppercase(), "SELECT COUNT(|)");
+    assert_eq!(app.marked().to_uppercase(), "SELECT COUNT(|)");
 }
 
 #[test]
@@ -315,7 +317,7 @@ fn the_list_grows_while_the_schema_is_loading() {
     assert_eq!(app.list()[..3], ["alpha", "beta", "delta"]);
     assert_eq!(app.selected().as_deref(), Some("delta"), "the selection stays");
     app.keys("enter");
-    assert_eq!(app.text(), "SELECT * FROM delta|");
+    assert_eq!(app.marked(), "SELECT * FROM delta|");
 }
 
 #[test]
@@ -356,14 +358,14 @@ fn comments_toggle_and_find_opens() {
     let mut app = shop();
     app.write("SELECT 1");
     app.keys("cmd-/");
-    assert_eq!(app.text(), "-- SELECT 1|");
+    assert_eq!(app.marked(), "-- SELECT 1|");
     app.keys("cmd-/");
-    assert_eq!(app.text(), "SELECT 1|");
+    assert_eq!(app.marked(), "SELECT 1|");
     app.keys("cmd-/ cmd-z");
-    assert_eq!(app.text(), "SELECT 1|");
+    assert_eq!(app.marked(), "SELECT 1|");
     app.keys("cmd-f");
     app.type_text("zz");
-    assert_eq!(app.text(), "SELECT 1|", "the keys go to the search field");
+    assert_eq!(app.marked(), "SELECT 1|", "the keys go to the search field");
 }
 
 #[test]

@@ -78,6 +78,14 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 66. **A Tab or Enter that comes before its list waits for it (M3-3).** The alternative is to take a suggestion for the word as it was one letter ago. If the answer has no suggestion, or the user types on, the key still does its usual work, so an Enter is never lost.
 67. **Pasting opens no list, and deleting only updates an open one (M3-3).** The PRD names typing as the trigger.
 
+68. **The rules for tabs are a state machine without any work of its own** (`Tabs` in `app`). It gets events and returns steps for the front end. So every rule is tested without a window (M3-4).
+69. **Quitting never asks about unsaved changes.** They are backed up and are there at the next start, with their mark (M3-4).
+70. **A new tab takes the connection and schema of the tab in front** (M3-4).
+71. **"Keep My Version" is asked once per change by another program.** After it, Save replaces the version that the user was told about, but asks again if the file has changed once more (M3-4).
+72. **Save As refuses a file that is open in another tab**, because two tabs would then write to it (M3-4).
+73. **Closing the window quits the app**, since there is only one window (M3-4).
+74. **A scratch tab whose text cannot be written, such as on a full disk, asks before it closes** (M3-4).
+
 ## Open for the owner
 
 - License. Needed before the first public commit.

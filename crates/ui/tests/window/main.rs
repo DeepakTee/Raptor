@@ -2,3 +2,4 @@
 mod editor;
 mod shell;
 mod support;
+mod tabs;

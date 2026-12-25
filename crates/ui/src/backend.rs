@@ -107,6 +107,26 @@ impl Backend {
         Self::send_in(window, cx, Command::File(command), heard)
     }
 
+    /// Does commands of which only the end matters, also while the app quits and
+    /// no events are handed out any more. The future is done when all of them are.
+    pub fn finish(cx: &App, commands: Vec<Command>) -> impl Future<Output = ()> + use<> {
+        let service = Self::service(cx);
+        let events = service.events();
+        let send = |command| {
+            service.submit(Request { actor: Actor::User, command, limits: Limits::default() })
+        };
+        let mut jobs: std::collections::HashSet<_> = commands.into_iter().map(send).collect();
+        async move {
+            while !jobs.is_empty()
+                && let Some(event) = events.next().await
+            {
+                if matches!(event.kind, EventKind::Finished { .. } | EventKind::Failed(_)) {
+                    jobs.remove(&event.job);
+                }
+            }
+        }
+    }
+
     /// Not a method on `&mut self`: what hears an event may send commands.
     fn apply(this: &Entity<Self>, batch: Vec<Event>, cx: &mut App) {
         this.update(cx, |this, _| this.batches += 1);
