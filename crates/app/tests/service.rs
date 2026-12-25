@@ -57,6 +57,10 @@ impl Language for Stub {
     fn quote_name(&self, name: &str) -> String {
         name.into()
     }
+
+    fn quote_text(&self, text: &str) -> String {
+        text.into()
+    }
 }
 
 fn service() -> (LocalService, mpsc::Receiver<()>) {

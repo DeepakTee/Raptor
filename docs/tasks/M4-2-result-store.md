@@ -35,4 +35,28 @@ Drawing the grid.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built on 25 Dec 2026 in `crates/app/src/results/`, with small additions in `db` (`RowBatch`), `sql` (`Language::quote_text`, `quote_bytes`) and `store` (`export`).
+
+- **Storage:** blocks of 1,024 rows or 1 MB. Each value costs 4 bytes besides its own, and the highest bit of them marks `NULL`. Small groups from slow statements are joined.
+- **Reading:** a reader holds a lock only while it copies one value. Sorting and export work on a list of shared blocks.
+- **Memory:** `Results::is_full` says when all results together reach the limit. It frees nothing.
+- **Formats:** tab-separated, CSV and `INSERT`, for any selection, in the order shown. A file replaces an older one only when it is complete.
+
+Measured on the owner's M3 Pro in a release build with 100,000 rows of 8 columns, one run:
+
+| | |
+| --- | --- |
+| Memory | 14.4 MB, and 0.4 MB for an order |
+| Sort by whole number, decimal, text, date | 25, 24, 40, 27 ms |
+| CSV export | 47 ms |
+| Slowest read of 50 rows meanwhile | 0.10 ms of 106 reads |
+
+17 tests, all without a database.
+
+Not tested: a real export to a network drive, a full disk, and results near 1 GB.
+
+For other tasks:
+
+- `StoredResult` is public and is read directly (`shown`, `value`, `rows`), because one event for each screen would be slow. `FetchRows` stays for other front ends.
+- The writer returns only how many rows it wrote. Whoever asks for an export must say when the result was limited (`StoredResult::is_complete`).
+- The service does not use any of it yet (M4-3).

@@ -18,12 +18,40 @@ pub(super) fn in_backticks(name: &str) -> String {
     format!("`{}`", name.replace('`', "``"))
 }
 
+/// Writes text between single quotes.
+pub(super) fn quote_text(text: &str, dialect: &MySql) -> String {
+    let doubled = text.replace('\'', "''");
+    // A zero byte is allowed, but many programs cut a text there.
+    let escaped = if dialect.plain_backslash {
+        doubled
+    } else {
+        doubled.replace('\\', "\\\\").replace('\0', "\\0")
+    };
+    format!("'{escaped}'")
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
 
     use super::*;
     use crate::{Language, TokenKind};
+
+    #[test]
+    fn text_becomes_one_literal() {
+        let plain = MySql { plain_backslash: true, ..MySql::default() };
+        assert_eq!(MySql::default().quote_text(r"it's a \ b"), r"'it''s a \\ b'");
+        assert_eq!(plain.quote_text(r"it's a \"), r"'it''s a \'");
+        assert_eq!(MySql::default().quote_text("a\0b\nc"), "'a\\0b\nc'");
+        assert_eq!(MySql::default().quote_bytes(&[0, 255, 16]), "X'00FF10'");
+        assert_eq!(MySql::default().quote_bytes(&[]), "X''");
+        for dialect in [MySql::default(), plain] {
+            for text in ["", "'", "''", "\\", "\\'", "a\\'; DROP TABLE t; -- "] {
+                let literal = dialect.quote_text(text);
+                assert_eq!(dialect.tokens(&literal).len(), 1, "{literal}");
+            }
+        }
+    }
 
     #[test]
     fn only_names_that_need_quotes_get_them() {

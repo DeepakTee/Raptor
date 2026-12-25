@@ -97,4 +97,8 @@ impl Language for MySql {
     fn quote_name(&self, name: &str) -> String {
         quote::quote_name(name, self)
     }
+
+    fn quote_text(&self, text: &str) -> String {
+        quote::quote_text(text, self)
+    }
 }

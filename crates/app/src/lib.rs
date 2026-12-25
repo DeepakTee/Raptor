@@ -15,6 +15,9 @@ mod policy;
 mod pool;
 mod profiles;
 mod question;
+// The service uses it from M4-3 on.
+#[cfg_attr(not(test), expect(dead_code, unused_imports))]
+mod results;
 #[cfg(feature = "samples")]
 pub mod samples;
 mod service;
@@ -29,6 +32,7 @@ pub use files::{
 pub use local::{LocalService, Setup};
 pub use profiles::usual_tls;
 pub use question::{Answer, Question, Secret};
+pub use results::{CopyFormat, End, Selection, Shown, SortBy, StoredResult, indent_json};
 pub use service::{EventStream, Service};
 pub use tabs::{Ask, Choice, Step, Tab, Tabs, Texts, Why};
 

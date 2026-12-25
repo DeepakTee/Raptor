@@ -26,7 +26,7 @@ const BATCH_BYTES: u64 = 1024 * 1024;
 /// A group that is not full is sent on after this time.
 const BATCH_TIME: Duration = Duration::from_millis(50);
 /// What a value costs besides its bytes.
-const VALUE: u64 = size_of::<(usize, bool)>() as u64;
+const VALUE: u64 = RowBatch::VALUE_COST as u64;
 /// How long a cancel may take before the user hears about it (RUN-6).
 const CANCEL_PATIENCE: Duration = Duration::from_secs(5);
 /// The value of `sql_select_limit` that means "no limit".

@@ -95,6 +95,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 82. **A successful statement stays successful if a cancel arrives as it ends**, since a write has then happened. If rows of a query were already thrown away, it counts as cancelled (M4-1).
 83. **Work on a run that is dropped halfway closes the connection.** Nobody could say what the server still sends (M4-1).
 84. **After a failed or cancelled statement the session sends one ping.** Its answer tells whether a transaction is still open, which an error does not (M4-1).
+85. **Bytes are copied and exported as `0x…` in text formats** and as `X'…'` in `INSERT`. Text that is not valid UTF-8 is treated as bytes, so that nothing is replaced (M4-2).
+86. **Sorting text ignores case**, then compares bytes. The server's collation is not known here. `NULL` sorts first, as in MySQL. Rows that arrive after sorting stand at the end until it is sorted again (M4-2).
+87. **`INSERT` copies use the name `table_name`** if the columns come from no table or from several (M4-2).
+88. **The tab-separated copy also writes an empty text as `""`** and `NULL` as nothing. A single cell is copied as it is, with `NULL` as that word (M4-2).
 
 ## Open for the owner
 

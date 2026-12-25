@@ -56,6 +56,10 @@ impl Language for Stub {
     fn quote_name(&self, name: &str) -> String {
         MySql::default().quote_name(name)
     }
+
+    fn quote_text(&self, text: &str) -> String {
+        text.into()
+    }
 }
 
 fn run(sql: &str, expectation: &str) -> Result<(), String> {

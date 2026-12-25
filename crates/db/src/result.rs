@@ -79,26 +79,53 @@ pub struct RowBatch {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ColumnValues {
     bytes: Vec<u8>,
-    /// Where each value ends in `bytes`, and false for `NULL` (RES-3).
-    ends: Vec<(usize, bool)>,
+    /// Where each value ends in `bytes`. The highest bit is set for `NULL`
+    /// (RES-3).
+    ends: Vec<u32>,
 }
 
+const NULL: u32 = 1 << 31;
+
 impl RowBatch {
+    /// What a value costs besides its bytes.
+    pub const VALUE_COST: usize = size_of::<u32>();
+    /// How many bytes a batch may hold. A server sends at most half of that in
+    /// one row.
+    pub const MAX_BYTES: usize = NULL as usize - 1;
+
     /// An empty batch for `columns` columns.
     pub fn new(columns: usize) -> Self {
         Self { rows: 0, columns: vec![ColumnValues::default(); columns] }
     }
 
     /// Adds a row. `None` is `NULL`. Missing values become `NULL`, extra ones
-    /// are ignored.
+    /// are ignored. Send a batch on before it reaches
+    /// [`MAX_BYTES`](Self::MAX_BYTES).
     pub fn push<'a>(&mut self, row: impl IntoIterator<Item = Option<&'a [u8]>>) {
         let mut row = row.into_iter();
         for column in &mut self.columns {
             let value = row.next().flatten();
             column.bytes.extend_from_slice(value.unwrap_or_default());
-            column.ends.push((column.bytes.len(), value.is_some()));
+            assert!(column.bytes.len() <= Self::MAX_BYTES, "a batch is too large");
+            let flag = if value.is_some() { 0 } else { NULL };
+            column.ends.push(column.bytes.len() as u32 | flag);
         }
         self.rows += 1;
+    }
+
+    /// Adds the rows of another batch with the same columns.
+    pub fn append(&mut self, other: &Self) {
+        for row in 0..other.rows {
+            self.push((0..self.columns.len()).map(|column| other.value(row, column)));
+        }
+    }
+
+    /// Gives back memory that was kept for more rows.
+    pub fn shrink(&mut self) {
+        for column in &mut self.columns {
+            column.bytes.shrink_to_fit();
+            column.ends.shrink_to_fit();
+        }
     }
 
     /// How many rows it holds.
@@ -114,15 +141,17 @@ impl RowBatch {
     /// A value's bytes. `None` for `NULL` and for a position outside the batch.
     pub fn value(&self, row: usize, column: usize) -> Option<&[u8]> {
         let values = self.columns.get(column)?;
-        let &(end, present) = values.ends.get(row)?;
-        let start = row.checked_sub(1).map_or(0, |previous| values.ends[previous].0);
-        present.then(|| &values.bytes[start..end])
+        let end = *values.ends.get(row)?;
+        let start = row.checked_sub(1).map_or(0, |previous| values.ends[previous] & !NULL);
+        (end & NULL == 0).then(|| &values.bytes[start as usize..end as usize])
     }
 
     /// The memory it takes, including the index over it (RES-2).
     pub fn memory(&self) -> usize {
-        let index = size_of::<(usize, bool)>();
-        self.columns.iter().map(|c| c.bytes.capacity() + c.ends.capacity() * index).sum()
+        let of = |c: &ColumnValues| {
+            size_of::<ColumnValues>() + c.bytes.capacity() + c.ends.capacity() * Self::VALUE_COST
+        };
+        size_of::<Self>() + self.columns.iter().map(of).sum::<usize>()
     }
 }
 
@@ -181,6 +210,22 @@ mod tests {
         assert_eq!(batch.value(2, 1), None);
         assert_eq!(batch.value(3, 0), None);
         assert_eq!(batch.value(0, 2), None);
+    }
+
+    #[test]
+    fn batches_can_be_joined() {
+        let mut first = RowBatch::new(2);
+        first.push([Some(&b"a"[..]), None]);
+        let mut second = RowBatch::new(2);
+        second.push([None, Some(&b""[..])]);
+        second.push([Some(&b"bc"[..]), Some(&b"d"[..])]);
+        first.append(&second);
+        first.shrink();
+        assert_eq!(first.len(), 3);
+        assert_eq!((first.value(0, 0), first.value(0, 1)), (Some(&b"a"[..]), None));
+        assert_eq!((first.value(1, 0), first.value(1, 1)), (None, Some(&b""[..])));
+        assert_eq!((first.value(2, 0), first.value(2, 1)), (Some(&b"bc"[..]), Some(&b"d"[..])));
+        assert!(first.memory() < 200);
     }
 
     #[test]

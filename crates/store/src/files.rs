@@ -59,10 +59,30 @@ pub(crate) enum Like<'a> {
     File(&'a Path),
 }
 
+/// Writes a file for the user piece by piece. It replaces an older one only once
+/// it is complete, and nothing is left of it if that fails.
+pub fn export(path: &Path, write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> io::Result<()> {
+    let write = |file: &mut File| {
+        let mut buffer = io::BufWriter::with_capacity(256 * 1024, file);
+        write(&mut buffer)?;
+        buffer.flush()
+    };
+    Ok(replace_with(path, write, Like::Usual, Flush::Yes)?)
+}
+
 /// The same, with a choice of what else the new file gets.
 pub(crate) fn replace_like(
     path: &Path,
     bytes: &[u8],
+    like: Like<'_>,
+    flush: Flush,
+) -> Result<(), Problem> {
+    replace_with(path, |file| file.write_all(bytes), like, flush)
+}
+
+fn replace_with(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
     like: Like<'_>,
     flush: Flush,
 ) -> Result<(), Problem> {
@@ -87,7 +107,7 @@ pub(crate) fn replace_like(
             file.set_len(0)?;
         }
         step(Step::Write)?;
-        file.write_all(bytes)?;
+        write(&mut file)?;
         step(Step::Flush)?;
         if flush == Flush::Yes {
             file.sync_all()?;
@@ -195,6 +215,20 @@ mod tests {
         assert!(replace(&folder.path().join("missing/a"), b"").is_err());
         remove(&path).unwrap();
         remove(&path).unwrap();
+    }
+
+    #[test]
+    fn an_export_that_fails_leaves_the_old_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.csv");
+        export(&path, |out| out.write_all(b"old")).unwrap();
+        let result = export(&path, |out| {
+            out.write_all(&[b'x'; 1_000_000])?;
+            Err(io::ErrorKind::Interrupted.into())
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1, "nothing is left over");
     }
 
     #[test]

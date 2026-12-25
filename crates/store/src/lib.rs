@@ -21,6 +21,7 @@ pub use cache::{CacheStore, CachedCatalog};
 pub use document::{
     Document, How, LineEnding, OpenError, Replaces, SaveError, Stamp, TextFormat, same_file, save,
 };
+pub use files::export;
 pub use instance::Instance;
 pub use log::{Field, Log, record_crashes};
 pub use paths::Folders;

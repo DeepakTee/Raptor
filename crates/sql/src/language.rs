@@ -41,4 +41,18 @@ pub trait Language: Send + Sync {
 
     /// Adds quotes to a name if it needs them.
     fn quote_name(&self, name: &str) -> String;
+
+    /// Writes text as a literal.
+    fn quote_text(&self, text: &str) -> String;
+
+    /// Writes bytes as a literal.
+    fn quote_bytes(&self, bytes: &[u8]) -> String {
+        let mut literal = String::with_capacity(bytes.len() * 2 + 3);
+        literal.push_str("X'");
+        for byte in bytes {
+            let _ = std::fmt::Write::write_fmt(&mut literal, format_args!("{byte:02X}"));
+        }
+        literal.push('\'');
+        literal
+    }
 }
