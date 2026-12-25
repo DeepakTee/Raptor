@@ -47,6 +47,12 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 36. **Keywords and built-in functions match by their start or word starts, never fuzzily.** With hundreds of them, a fuzzy match is nearly always noise. Before anything is typed, only about 30 common functions are offered (M1-7).
 37. **A call is inserted with its parentheses**, with the cursor between them if it takes arguments. `CompletionItem::cursor` says where (M1-7).
 38. **Values in `INSERT ... VALUES (` and after `LIMIT` offer no columns**, because a column there is nearly always a mistake (M1-7).
+39. **Async work of `app` runs on the runtime in `db`**, through `raptor_db::spawn`. So `app` stays free of Tokio, as the TRD asks, and needs no second runtime (M2-4).
+40. **All profiles share one file**, `profiles.toml`, so it is easy to copy and compare. A file that is damaged or newer is never overwritten (M2-2).
+41. **A log line can hold only texts from the source code, and numbers.** The type system then enforces SEC-2, instead of a filter that could miss something. The same goes for crash reports, which leave out the panic's text (M2-2).
+42. **A known SSH host with a new type of key is refused like a changed key.** `ssh` only warns there, but an attacker could use it to be taken for an unknown host. The client asks for the known types first, so an honest server is not affected (CON-5, M2-5).
+43. **From the SSH config, only the settings that the PRD lists are used.** `Include`, `Match`, `IdentityAgent` and others are reported as ignored (M2-5).
+44. **An SSH password also answers one hidden question** (`keyboard-interactive`), because many servers, including macOS, ask that way. A second question, such as a one-time code, is refused (M2-5).
 
 ## Open for the owner
 

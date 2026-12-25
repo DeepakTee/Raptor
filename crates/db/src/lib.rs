@@ -1,28 +1,31 @@
 //! Sessions, tunnels and introspection. The only crate that owns Tokio.
 //!
 //! An [`Engine`] opens [`Session`]s over a [`Route`], which a [`Transport`]
-//! provides. Nothing in this interface belongs to one database.
+//! provides. Nothing in this interface belongs to one database. Call its async
+//! functions from work started with [`spawn`].
 
 mod connect;
 mod engine;
 mod error;
+pub mod mysql;
 mod result;
+mod runtime;
+pub mod ssh;
 mod transport;
+mod uri;
 
 pub use connect::{ConnectSpec, HostPort, TlsMode, TlsSettings};
 pub use engine::{
-    Canceller, Capabilities, Engine, IntrospectScope, IntrospectStep, RunId, Session, Statement,
+    Canceller, Capabilities, Engine, IntrospectScope, IntrospectStep, RunId, ServerInfo, Session,
+    Statement,
 };
 pub use error::{DbError, ErrorKind, Stage};
 pub use result::{
     ColumnMeta, Limits, ResultPart, ResultSink, RowBatch, RunSummary, StopReason, ValueKind,
     Warning,
 };
-pub use transport::{Route, Transport};
+pub use runtime::{Stopped, Task, block_on, sleep, spawn, timeout};
+pub use transport::{Direct, Route, Transport};
+pub use uri::{ConnectionUri, UriError};
 // Re-exported so callers build secrets with the same type (SEC-1).
 pub use secrecy;
-
-// Linked from the start so the pinned stack is built and checked as a whole.
-// Remove a line once the crate uses that dependency for real.
-use mysql_async as _;
-use russh as _;

@@ -34,4 +34,8 @@ The form itself (M3-5).
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** `mysql::uri::{parse, write}`, reached through `Engine::read_uri` and `Engine::write_uri`, so that `app` need not name MySQL. The result is a `ConnectionUri`. Fuzz target `uri` in `crates/db/fuzz`, run by `scripts/fuzz.sh`.
+
+**Checked:** tables of cases for addresses, logins, TLS, other parameters and refusals; a property test that writing and reading again changes nothing; 15 malformed URIs with a planted password. Ten minutes of fuzzing, 21.2 million runs, is clean.
+
+**For other tasks:** show `notices` as they are, and `ignored` as a list. A URI says nothing about its text in errors, because in a malformed one any part could be the password. `verifyServerCertificate` is understood too, since it changes what `useSSL` means.

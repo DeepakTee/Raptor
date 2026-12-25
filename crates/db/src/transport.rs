@@ -10,6 +10,21 @@ pub trait Transport: Send + Sync {
     /// Opens a route to `target`. Calling it again for the same target may
     /// return the same route.
     async fn open(&self, target: &HostPort) -> Result<Route, DbError>;
+
+    /// Closes every open route at once, before the Mac sleeps or the app quits
+    /// (CON-4). Sessions on them are lost. Never waits.
+    fn close(&self) {}
+}
+
+/// The way straight to the server.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Direct;
+
+#[async_trait]
+impl Transport for Direct {
+    async fn open(&self, target: &HostPort) -> Result<Route, DbError> {
+        Ok(Route::direct(target))
+    }
 }
 
 /// An open way to a server.

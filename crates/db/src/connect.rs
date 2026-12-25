@@ -46,6 +46,8 @@ pub struct ConnectSpec {
     pub tls: TlsSettings,
     /// Ask the server to refuse writes in this session.
     pub read_only: bool,
+    /// The session's time zone. The server's own, if not set.
+    pub time_zone: Option<String>,
     /// How long to wait for the connection and login.
     pub timeout: Duration,
 }
@@ -72,6 +74,7 @@ mod tests {
             default_schema: Some("MARKER-schema".into()),
             tls: TlsSettings { mode: TlsMode::Verify, ca_file: Some("MARKER-path".into()) },
             read_only: true,
+            time_zone: Some("MARKER-zone".into()),
             timeout: Duration::from_secs(10),
         };
         assert!(!format!("{spec:?}").contains("MARKER"));

@@ -12,10 +12,10 @@ use async_trait::async_trait;
 use raptor_catalog::{CatalogDelta, ObjectKind, ObjectName, SchemaChange, SchemaNames};
 use raptor_db::*;
 
-struct Direct;
+struct Nearby;
 
 #[async_trait]
-impl Transport for Direct {
+impl Transport for Nearby {
     async fn open(&self, target: &HostPort) -> Result<Route, DbError> {
         Ok(Route::direct(target))
     }
@@ -25,6 +25,7 @@ struct Numbers(Capabilities);
 
 struct NumbersSession {
     route: Route,
+    server: ServerInfo,
     cancelled: Arc<Cancelled>,
 }
 
@@ -46,12 +47,20 @@ impl Engine for Numbers {
     }
 
     async fn connect(&self, _: &ConnectSpec, route: Route) -> Result<Box<dyn Session>, DbError> {
-        Ok(Box::new(NumbersSession { route, cancelled: Arc::default() }))
+        Ok(Box::new(NumbersSession {
+            route,
+            server: ServerInfo::default(),
+            cancelled: Arc::default(),
+        }))
     }
 }
 
 #[async_trait]
 impl Session for NumbersSession {
+    fn server(&self) -> &ServerInfo {
+        &self.server
+    }
+
     fn canceller(&self) -> Arc<dyn Canceller> {
         self.cancelled.clone()
     }
@@ -91,6 +100,12 @@ impl Session for NumbersSession {
         let schema = SchemaNames { name: "main".into(), objects: vec![numbers] };
         Ok(CatalogDelta { settings: None, changes: vec![SchemaChange::Names(vec![schema])] })
     }
+
+    async fn ping(&mut self) -> Result<(), DbError> {
+        Ok(())
+    }
+
+    async fn close(self: Box<Self>) {}
 }
 
 #[test]
@@ -113,9 +128,10 @@ fn a_different_engine_connects_runs_cancels_and_introspects() {
             default_schema: None,
             tls: TlsSettings::default(),
             read_only: false,
+            time_zone: None,
             timeout: Duration::from_secs(1),
         };
-        let route = Direct.open(&target).await.unwrap();
+        let route = Nearby.open(&target).await.unwrap();
         let mut session = engine.connect(&spec, route).await.unwrap();
 
         let (out, results) = async_channel::bounded(4);

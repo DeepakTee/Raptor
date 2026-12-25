@@ -1,16 +1,26 @@
 use std::{fmt, sync::Arc};
 
 use async_trait::async_trait;
-use raptor_catalog::{CatalogDelta, ObjectName};
+use raptor_catalog::{CatalogDelta, ObjectName, ServerSettings};
 use serde::{Deserialize, Serialize};
 
-use crate::{ConnectSpec, DbError, Limits, ResultSink, Route, RunSummary};
+use crate::{ConnectSpec, ConnectionUri, DbError, Limits, ResultSink, Route, RunSummary, UriError};
 
 /// A kind of database server.
 #[async_trait]
 pub trait Engine: Send + Sync {
     /// What this engine supports. The app asks this, never the engine's name.
     fn capabilities(&self) -> &Capabilities;
+
+    /// Reads a connection URI in the form that this engine's users know.
+    fn read_uri(&self, _uri: &str) -> Result<ConnectionUri, UriError> {
+        Err(UriError("This kind of database has no connection URIs here.".into()))
+    }
+
+    /// Writes such a URI, always without the password.
+    fn write_uri(&self, _settings: &ConnectionUri) -> Option<String> {
+        None
+    }
 
     /// Opens a session. It keeps `route` for as long as it lives.
     async fn connect(&self, spec: &ConnectSpec, route: Route) -> Result<Box<dyn Session>, DbError>;
@@ -19,6 +29,9 @@ pub trait Engine: Send + Sync {
 /// One login to a server. Runs one statement at a time.
 #[async_trait]
 pub trait Session: Send {
+    /// What the server said about itself at login.
+    fn server(&self) -> &ServerInfo;
+
     /// A handle that can cancel while [`run`](Self::run) is busy.
     fn canceller(&self) -> Arc<dyn Canceller>;
 
@@ -40,6 +53,25 @@ pub trait Session: Send {
         step: IntrospectStep,
         scope: IntrospectScope,
     ) -> Result<CatalogDelta, DbError>;
+
+    /// Checks that the connection still works.
+    async fn ping(&mut self) -> Result<(), DbError>;
+
+    /// Says goodbye to the server. Dropping a session closes it too, less politely.
+    async fn close(self: Box<Self>);
+}
+
+/// What a server says about itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerInfo {
+    /// The settings that change how SQL is read.
+    pub settings: ServerSettings,
+    /// The version as the server writes it.
+    pub version_text: String,
+    /// Names this session on the server, for cancelling.
+    pub connection_id: u64,
+    /// Whether the connection is encrypted.
+    pub encrypted: bool,
 }
 
 /// Cancels what a session is running, from another task.

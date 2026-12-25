@@ -36,4 +36,15 @@ SSH (M2-5) and schema queries (M2-6).
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** `mysql::MySqlEngine` and its session, `Direct`, and the two-thread runtime (`spawn`, `block_on`, `sleep`, `timeout`).
+
+**Checked** on 8.0, 8.4 and 9.7: verified login, settings, exact values, several results, lost connections and errors. In verify mode, a server without TLS, one with a certificate for another host and one with an unknown authority are all refused. `LOAD DATA LOCAL INFILE` reads nothing.
+
+**Does `rustls` trust certificates in the Keychain? No.** The driver uses the public authorities built into it, plus the profile's CA file. A company's own authority must be given as a file, and the error message says so.
+
+**For other tasks:**
+
+- Call the async functions of `db` from work started with `raptor_db::spawn`. `app` needs no Tokio of its own.
+- `Session` gained `server()`, `ping()` and `close()`. `ConnectSpec` gained `time_zone`.
+- After `LOCAL INFILE`, the driver stops halfway through the exchange, so the session is closed.
+- `canceller()` and `Limits` do nothing until M4-1. `introspect` returns only the settings until M2-6.

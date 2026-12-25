@@ -1,0 +1,51 @@
+//! MySQL 8.0 and later. Its types, error codes and system tables stay in here.
+
+mod columns;
+mod error;
+mod session;
+pub mod uri;
+
+use async_trait::async_trait;
+
+use crate::{Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Route, Session, UriError};
+
+/// The MySQL engine.
+#[derive(Debug)]
+pub struct MySqlEngine {
+    capabilities: Capabilities,
+}
+
+impl Default for MySqlEngine {
+    fn default() -> Self {
+        Self {
+            capabilities: Capabilities {
+                display_name: "MySQL".into(),
+                default_port: 3306,
+                schemas: true,
+                foreign_keys: true,
+                routines: true,
+                triggers: true,
+                transactions: true,
+            },
+        }
+    }
+}
+
+#[async_trait]
+impl Engine for MySqlEngine {
+    fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
+    }
+
+    fn read_uri(&self, uri: &str) -> Result<ConnectionUri, UriError> {
+        uri::parse(uri)
+    }
+
+    fn write_uri(&self, settings: &ConnectionUri) -> Option<String> {
+        Some(uri::write(settings))
+    }
+
+    async fn connect(&self, spec: &ConnectSpec, route: Route) -> Result<Box<dyn Session>, DbError> {
+        Ok(Box::new(session::MySqlSession::connect(spec, route).await?))
+    }
+}

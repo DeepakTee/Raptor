@@ -36,4 +36,14 @@ SSH one-time codes.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** `ssh::SshTunnel` (a `Transport`), `SshConfig`, and our own check of `known_hosts`.
+
+**Checked** in the lab: plain, RSA and locked key files, password, agent, jump host, settings from an SSH config, unknown and changed keys, sharing, closing with the last session, `Transport::close`, a lost SSH connection, and that the port is closed to this Mac's network address. TLS is verified against the real host behind the tunnel. Tests use their own folder instead of `~/.ssh`.
+
+**For other tasks:**
+
+- Keep one `SshTunnel` for each profile. On `HostKeyUnknown`, show the message and fingerprint, call `approve`, then `open` again. A jump host may ask a second time.
+- Call `Transport::close` before sleep and on quit. It returns at once.
+- The known hosts are stricter than `russh`'s: a known host with a new type of key counts as changed, and `@revoked` is honored.
+- `SshHost::ignored` lists the SSH settings without effect, for the form. `Include`, `Match` and `IdentityAgent` are among them.
+- OpenSSH 10 blocks a client for a while after failed logins. The error message says so.
