@@ -37,7 +37,7 @@ Disk cache (M2-2) and loading from a server (M2-6).
 
 **Built (25 Dec 2026):** snapshot, three name indexes, delta builder, atomic-swap holder (`Catalog`), views for reading, and the `test-support` feature. Property tests compare every index with a linear search. Sharing is proven by comparing the addresses of names in unchanged schemas.
 
-**Measured** on an M3 Pro, release build, 5,000 tables and 100,000 columns in 5 schemas (4,000 tables in the largest). Repeat with `cargo run --release -p raptor-catalog --features test-support --example measure`.
+**Measured** on an M3 Pro, release build, 5,000 tables and 100,000 columns in 5 schemas (4,000 tables in the largest). Repeat with `cargo run --release -p raptor-catalog --features test-support --example measure_catalog`.
 
 | What | Median | p95 |
 | --- | --- | --- |

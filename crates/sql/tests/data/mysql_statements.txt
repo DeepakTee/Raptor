@@ -1,0 +1,277 @@
+# Every statement type in chapter 15 (13 in 8.0) of the MySQL 8.0, 8.4 and 9.7
+# reference manuals, read on 25 December 2026, and what running it can do.
+#
+# One test per line: kind | statement. Kinds: read, write, ddl, session, unknown.
+# Lines starting with # are ignored.
+
+# Data definition
+ddl | ALTER DATABASE shop CHARACTER SET utf8mb4
+ddl | ALTER EVENT e ENABLE
+ddl | ALTER FUNCTION f COMMENT 'x'
+ddl | ALTER INSTANCE ROTATE INNODB MASTER KEY
+ddl | ALTER JSON DUALITY VIEW v AS SELECT JSON_DUALITY_OBJECT('id': id) FROM t
+ddl | ALTER LIBRARY l COMMENT 'x'
+ddl | ALTER LOGFILE GROUP lg ADD UNDOFILE 'u' ENGINE NDB
+ddl | ALTER PROCEDURE p COMMENT 'x'
+ddl | ALTER SERVER s OPTIONS (USER 'x')
+ddl | ALTER TABLE t ADD COLUMN a INT
+ddl | ALTER TABLESPACE ts RENAME TO ts2
+ddl | ALTER VIEW v AS SELECT 1
+ddl | CREATE DATABASE shop
+ddl | CREATE SCHEMA IF NOT EXISTS shop
+ddl | CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO DELETE FROM t
+ddl | CREATE FUNCTION f(a INT) RETURNS INT DETERMINISTIC RETURN a + 1
+ddl | CREATE JSON DUALITY VIEW v AS SELECT JSON_DUALITY_OBJECT('id': id) FROM t
+ddl | CREATE INDEX i ON t (a)
+ddl | CREATE LIBRARY l LANGUAGE JAVASCRIPT AS $$ export function f() { return 1; } $$
+ddl | CREATE LOGFILE GROUP lg ADD UNDOFILE 'u' ENGINE NDB
+ddl | CREATE MASKING POLICY p(a) AS a
+ddl | CREATE PROCEDURE p() SELECT 1
+ddl | CREATE PROCEDURE p() BEGIN DELETE FROM t; SELECT 1; END
+ddl | CREATE SERVER s FOREIGN DATA WRAPPER mysql OPTIONS (USER 'x')
+ddl | CREATE SPATIAL REFERENCE SYSTEM 4120 NAME 'x' DEFINITION 'x'
+ddl | CREATE TABLE t (id INT PRIMARY KEY)
+ddl | CREATE TABLE t2 AS SELECT * FROM t
+ddl | CREATE TEMPORARY TABLE t (id INT)
+ddl | CREATE TABLESPACE ts ADD DATAFILE 'ts.ibd'
+ddl | CREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1
+ddl | CREATE OR REPLACE VIEW v AS SELECT 1
+ddl | DROP DATABASE shop
+ddl | DROP EVENT e
+ddl | DROP FUNCTION f
+ddl | DROP INDEX i ON t
+ddl | DROP LIBRARY l
+ddl | DROP LOGFILE GROUP lg ENGINE NDB
+ddl | DROP MASKING POLICY p
+ddl | DROP PROCEDURE p
+ddl | DROP SERVER s
+ddl | DROP SPATIAL REFERENCE SYSTEM 4120
+ddl | DROP TABLE t
+ddl | DROP TABLESPACE ts
+ddl | DROP TRIGGER g
+ddl | DROP VIEW v
+ddl | RENAME TABLE a TO b
+ddl | TRUNCATE TABLE t
+ddl | TRUNCATE t
+
+# Data manipulation
+write | CALL p(1)
+write | DELETE FROM t WHERE id = 1
+write | DELETE a FROM t a JOIN u ON a.id = u.id
+read | DO SLEEP(1)
+read | SELECT 1 EXCEPT SELECT 2
+session | HANDLER t OPEN
+session | HANDLER t READ FIRST
+session | HANDLER t CLOSE
+write | IMPORT TABLE FROM 'x.sdi'
+write | INSERT INTO t (a) VALUES (1)
+write | INSERT INTO t SELECT * FROM u
+write | INSERT INTO t (a) VALUES (1) ON DUPLICATE KEY UPDATE a = 2
+read | SELECT 1 INTERSECT SELECT 2
+write | LOAD DATA LOCAL INFILE 'x' INTO TABLE t
+write | LOAD XML INFILE 'x' INTO TABLE t
+read | (SELECT 1) UNION (SELECT 2) ORDER BY 1 LIMIT 1
+read | ((SELECT 1))
+write | REPLACE INTO t VALUES (1)
+read | SELECT * FROM t WHERE a = 'x' ORDER BY b LIMIT 10
+read | SELECT COUNT(*), GROUP_CONCAT(DISTINCT a ORDER BY b SEPARATOR ',') FROM t GROUP BY c WITH ROLLUP
+read | SELECT CAST(a AS DATETIME(6)), CONVERT(b, CHAR(10)), CHAR(77 USING utf8mb4) FROM t
+read | SELECT RANK() OVER w, SUM(a) OVER (PARTITION BY b) FROM t WINDOW w AS (ORDER BY a)
+read | SELECT j.a FROM t, JSON_TABLE(t.doc, '$[*]' COLUMNS (a DATETIME(6) PATH '$.a', NESTED PATH '$.b' COLUMNS (c INT PATH '$'))) AS j
+read | SELECT * FROM t WHERE MATCH (a) AGAINST ('x' IN BOOLEAN MODE)
+read | SELECT * FROM t PARTITION (p0) USE INDEX (i) WHERE a > ANY (SELECT b FROM u)
+read | SELECT * FROM t TABLESAMPLE BERNOULLI (10)
+read | SELECT d.x FROM (SELECT 1) AS d (x) JOIN LATERAL (SELECT 2) e (y) ON TRUE
+read | SELECT INSERT('abc', 1, 1, 'x'), REPLACE('a', 'b', 'c'), LEFT('a', 1), NOW()
+read | SELECT t.update, t.delete FROM t
+read | SELECT @a, @@global.sort_buffer_size, @@session.sql_mode
+read | SELECT {fn NOW()}, {d '2026-01-01'}, a->'$.b', a->>'$.b', \N
+read | SELECT /*+ MAX_EXECUTION_TIME(1000) */ * FROM t
+read | SELECT * FROM t WHERE (a, b) IN ((1, 2)) AND EXISTS (SELECT 1)
+read | TABLE t ORDER BY a LIMIT 1
+read | SELECT 1 UNION ALL SELECT 2
+write | UPDATE t SET a = 1 WHERE id = 1
+write | UPDATE t JOIN u ON t.id = u.id SET t.a = u.a
+read | VALUES ROW(1, 2), ROW(3, 4)
+read | WITH c AS (SELECT 1 AS a) SELECT a FROM c
+read | WITH RECURSIVE a (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM a), b (m) AS (SELECT 2) SELECT * FROM a, b
+read | WITH c AS (SELECT 1) (SELECT * FROM c)
+write | WITH c AS (SELECT 1 AS a) UPDATE t, c SET t.a = c.a
+write | WITH c AS (SELECT 1 AS a) DELETE FROM t WHERE a IN (SELECT a FROM c)
+write | INSERT INTO t WITH c AS (SELECT 1) SELECT * FROM c
+
+# Transactions and locks
+session | START TRANSACTION
+session | START TRANSACTION WITH CONSISTENT SNAPSHOT
+session | BEGIN
+session | BEGIN WORK
+session | COMMIT AND CHAIN
+session | ROLLBACK
+session | SAVEPOINT s
+session | ROLLBACK TO SAVEPOINT s
+session | RELEASE SAVEPOINT s
+write | LOCK INSTANCE FOR BACKUP
+session | UNLOCK INSTANCE
+write | LOCK TABLES t READ
+session | UNLOCK TABLES
+session | SET TRANSACTION ISOLATION LEVEL READ COMMITTED
+session | SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE
+write | SET GLOBAL TRANSACTION ISOLATION LEVEL SERIALIZABLE
+write | XA START 'x'
+write | XA COMMIT 'x'
+read | XA RECOVER
+
+# Replication
+write | PURGE BINARY LOGS TO 'x'
+write | RESET MASTER
+write | RESET BINARY LOGS AND GTIDS
+session | SET sql_log_bin = 0
+write | CHANGE REPLICATION FILTER REPLICATE_DO_DB = (a)
+write | CHANGE REPLICATION SOURCE TO SOURCE_HOST = 'x'
+write | CHANGE MASTER TO MASTER_HOST = 'x'
+write | RESET REPLICA
+write | START REPLICA
+write | STOP REPLICA
+write | START SLAVE
+write | START GROUP_REPLICATION
+write | STOP GROUP_REPLICATION
+
+# Prepared statements: the text that runs cannot be seen
+unknown | PREPARE s FROM 'DELETE FROM t'
+unknown | EXECUTE s
+unknown | EXECUTE IMMEDIATE 'DELETE FROM t'
+session | DEALLOCATE PREPARE s
+session | DROP PREPARE s
+
+# Compound statements: valid only inside a stored program, except the last three
+unknown | BEGIN DELETE FROM t; END
+unknown | label: LOOP SELECT 1; END LOOP
+unknown | DECLARE a INT
+unknown | CASE a WHEN 1 THEN SELECT 1; END CASE
+unknown | IF a THEN DELETE FROM t; END IF
+unknown | ITERATE x
+unknown | LEAVE x
+unknown | REPEAT SELECT 1; UNTIL a END REPEAT
+unknown | RETURN 1
+unknown | WHILE a DO SELECT 1; END WHILE
+unknown | OPEN c
+unknown | FETCH c INTO a
+unknown | CLOSE c
+session | GET DIAGNOSTICS @n = NUMBER
+session | SIGNAL SQLSTATE '45000'
+session | RESIGNAL
+
+# Accounts and resource groups
+ddl | ALTER USER u IDENTIFIED BY 'x'
+ddl | CREATE ROLE r
+ddl | CREATE USER u
+ddl | DROP ROLE r
+ddl | DROP USER u
+ddl | GRANT SELECT ON t TO u
+ddl | RENAME USER a TO b
+ddl | REVOKE SELECT ON t FROM u
+ddl | SET DEFAULT ROLE ALL TO u
+ddl | SET PASSWORD = 'x'
+ddl | SET PASSWORD FOR u = 'x'
+session | SET ROLE ALL
+ddl | ALTER RESOURCE GROUP g DISABLE
+ddl | CREATE RESOURCE GROUP g TYPE = USER
+ddl | DROP RESOURCE GROUP g
+write | SET RESOURCE GROUP g FOR 14
+
+# Table maintenance
+write | ANALYZE TABLE t
+write | CHECK TABLE t
+read | CHECKSUM TABLE t
+write | OPTIMIZE TABLE t
+write | REPAIR TABLE t
+
+# Components, plugins, clone
+ddl | CREATE FUNCTION f RETURNS STRING SONAME 'x.so'
+ddl | DROP FUNCTION IF EXISTS f
+ddl | INSTALL COMPONENT 'x'
+ddl | INSTALL PLUGIN p SONAME 'x.so'
+ddl | UNINSTALL COMPONENT 'x'
+ddl | UNINSTALL PLUGIN p
+write | CLONE LOCAL DATA DIRECTORY = '/x'
+
+# SET
+session | SET @a = 1, @b := 2
+session | SET sort_buffer_size = 1, SESSION sql_mode = ''
+session | SET @@session.sql_mode = CONCAT(@@global.sql_mode, ',ANSI_QUOTES')
+session | SET @a = (SELECT MAX(id) FROM t)
+write | SET GLOBAL max_connections = 10
+write | SET PERSIST max_connections = 10
+write | SET @@PERSIST_ONLY.back_log = 10
+session | SET CHARACTER SET utf8mb4
+session | SET NAMES utf8mb4 COLLATE utf8mb4_bin
+
+# SHOW
+read | SHOW BINARY LOG STATUS
+read | SHOW BINARY LOGS
+read | SHOW BINLOG EVENTS IN 'x' FROM 4 LIMIT 2, 5
+read | SHOW CHARACTER SET LIKE 'utf%'
+read | SHOW COLLATION WHERE Charset = 'utf8mb4'
+read | SHOW FULL COLUMNS FROM t
+read | SHOW CREATE DATABASE d
+read | SHOW CREATE EVENT e
+read | SHOW CREATE FUNCTION f
+read | SHOW CREATE LIBRARY l
+read | SHOW CREATE MASKING POLICY p
+read | SHOW CREATE PROCEDURE p
+read | SHOW CREATE TABLE t
+read | SHOW CREATE TRIGGER g
+read | SHOW CREATE USER u
+read | SHOW CREATE VIEW v
+read | SHOW DATABASES
+read | SHOW ENGINE INNODB STATUS
+read | SHOW ENGINES
+read | SHOW COUNT(*) ERRORS
+read | SHOW EVENTS
+read | SHOW FUNCTION CODE f
+read | SHOW FUNCTION STATUS
+read | SHOW GRANTS FOR CURRENT_USER()
+read | SHOW INDEX FROM t
+read | SHOW LIBRARY STATUS
+read | SHOW MASTER STATUS
+read | SHOW OPEN TABLES
+read | SHOW PARSE_TREE SELECT 1
+read | SHOW PLUGINS
+read | SHOW PRIVILEGES
+read | SHOW PROCEDURE CODE p
+read | SHOW PROCEDURE STATUS
+read | SHOW FULL PROCESSLIST
+read | SHOW PROFILE ALL FOR QUERY 1
+read | SHOW PROFILES
+read | SHOW RELAYLOG EVENTS
+read | SHOW REPLICA STATUS
+read | SHOW REPLICAS
+read | SHOW GLOBAL STATUS
+read | SHOW TABLE STATUS
+read | SHOW TABLES
+read | SHOW TRIGGERS
+read | SHOW VARIABLES LIKE 'x'
+read | SHOW WARNINGS
+
+# Other administration
+write | BINLOG 'x'
+write | CACHE INDEX t IN c
+write | FLUSH TABLES
+write | KILL QUERY 5
+write | LOAD INDEX INTO CACHE t
+write | RESET QUERY CACHE
+write | RESET PERSIST x
+write | RESTART
+write | SHUTDOWN
+
+# Utility
+read | DESCRIBE t
+read | DESC t a
+read | EXPLAIN SELECT * FROM t
+read | EXPLAIN FORMAT = JSON DELETE FROM t
+read | EXPLAIN FOR CONNECTION 5
+session | EXPLAIN FORMAT = JSON INTO @x SELECT 1
+read | EXPLAIN ANALYZE SELECT * FROM t
+write | EXPLAIN ANALYZE DELETE a FROM t a JOIN u ON a.id = u.id
+read | HELP 'SELECT'
+session | USE shop

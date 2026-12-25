@@ -20,7 +20,7 @@ raptor-catalog = { path = ".", features = ["test-support"] }
 serde_json.workspace = true
 
 [[example]]
-name = "measure"
+name = "measure_catalog"
 required-features = ["test-support"]
 
 [lints]

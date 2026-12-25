@@ -19,7 +19,7 @@ pub enum TokenKind {
     Word,
     /// A name in quotes.
     QuotedName,
-    /// A text literal, with any prefix such as `N` or `_utf8mb4` left as its own token.
+    /// A text literal. A prefix such as `N` or `_utf8mb4` is a token of its own.
     Text,
     /// A number, including hexadecimal and binary literals.
     Number,
@@ -29,7 +29,7 @@ pub enum TokenKind {
     Placeholder,
     /// An operator.
     Operator,
-    /// `(`, `)`, `,` or `.`.
+    /// `(`, `)`, `,`, `.`, or a `;` while another delimiter is set.
     Punctuation,
     /// The current statement delimiter.
     Delimiter,

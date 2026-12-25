@@ -7,8 +7,9 @@ use crate::Span;
 pub struct StatementSpan {
     /// What to send to the server: no delimiter, and no space or comment around it.
     pub text: Span,
-    /// Everything that belongs to it, up to and including the delimiter. Extents
-    /// touch, so a cursor always falls in one.
+    /// Everything from the end of the previous statement, up to and including the
+    /// delimiter. Extents are in order and never overlap. Text after the last
+    /// one holds no statement.
     pub extent: Span,
 }
 

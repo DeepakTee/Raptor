@@ -33,6 +33,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 22. **Load stages are `Names` and `Structure` per schema; the source stage is per object.** Definitions load one at a time on demand, so a schema-wide "source" stage would never be reached (CAT-4, M1-2).
 23. **Schema, table and trigger names follow `lower_case_table_names`; column, index and routine names always ignore case.** That is how MySQL compares them (CAT-5, M1-2).
 24. **If a stage 1 refresh finds different names, that schema returns to `Names`** until stage 2 runs. Known columns stay usable, but nothing is reported as missing meanwhile (CAT-4, M1-2).
+25. **A query that calls a function which is not built in is `Unknown`**, not a read. A stored or loaded function can change data. The cost: a read-only profile refuses `SELECT my_function()`. Built-in names come from the 8.0 and 9.7 manuals (API-2, M1-3).
+26. **Locking reads, `GET_LOCK` and `INTO OUTFILE` count as writes.** `SELECT ... INTO @variable` and `:=` count as `Session`, which also lets MCP refuse them later (MCP-8, M1-3).
+27. **An unfinished string is not repaired.** It runs to the next quote, as it does for the server, and the statement counts as `Unknown`. Guessing where it should end could turn part of a string into a statement and run it. "A broken statement must not affect the next one" therefore holds for wrong syntax, but not for a missing quote (PRD "Working out scope", M1-3).
+28. **Doubt becomes `Unknown`.** This covers comments for newer servers (`/*!99999`), nested executable comments, `$$` quotes and unbalanced parentheses, because servers differ on them or the known version may be out of date (M1-3).
 
 ## Open for the owner
 
