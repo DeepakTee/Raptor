@@ -62,6 +62,11 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 51. **The CLI refuses a URI with a password in it**, because other programs can see arguments and shells keep them (M2-7).
 52. **New direct dependencies:** `async-lock` in `app` and `rustix` in `cli` (to hide a typed password). Both were in the tree already (M2-7).
 53. **Commands run one at a time, in the order they were sent**, except those that must not wait: completion, describing, cancelling, answering and closing tunnels. Slow work, such as connecting, is handed over and does not hold up the next command (M2-8).
+54. **While typing goes on, text is written every 0.9 s**, not every second, so that with the time for writing a crash loses at most one second (M3-2).
+55. **Saving copies a file's metadata with the system's `cp -p`.** Rust's own copy loses access lists, and the system call for it needs `unsafe`, which this workspace forbids (M3-2).
+56. **An empty scratch file is deleted when it is closed**, instead of going to the closed list (M3-2).
+57. **A file over 64 MB is not opened, and a file that is not UTF-8 is read as UTF-16 if it is marked so, else as Latin-1**, read-only (M3-2).
+58. **M3-2 was done before M3-1**, because the window restores its layout from the session file.
 
 ## Open for the owner
 

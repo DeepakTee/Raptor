@@ -36,4 +36,19 @@ Tab behavior and dialogs (M3-4).
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built: scratch files, closed files, backups, safe saving, session state, the single-instance lock, the autosave rule, and also the settings file and theme files, which M3-1 needs.
+
+- **Crash while typing** (a helper process types every 5 ms and is killed, 12 runs at different moments): lost 28 to 842 ms of typing, target at most 1 s. The file was whole every time.
+- **Crash while saving** a 0.4 to 1.4 MB file again and again (12 kills after 8 to 24 saves): always one whole version.
+- **Failure at each step** (make, copy metadata, write, flush, rename; disk full and no permission): old file unchanged, nothing left over. Also tested on a real full disk, a 4 MB disk image.
+- Links, permissions, extended attributes and access lists survive. Rust's `fs::copy` drops access lists on macOS, so the system's `cp -p` copies the metadata.
+- A damaged session file falls back to the one before.
+
+For other tasks:
+
+- `save` returns `ChangedOutside`, `FolderNotWritable` or `FileNotWritable`; the window must ask. Before `How::InPlace`, call `ScratchStore::back_up`, and remove a scratch file or backup only after `save` has succeeded.
+- A `Document` with `converted` set opens read-only. Offer a copy.
+- `Autosave` has no clock; the caller asks `due` and sets a timer.
+- After a lost session, `ScratchStore::list` still finds every scratch file.
+
+Not tested: network drives, iCloud folders, and a real power cut.

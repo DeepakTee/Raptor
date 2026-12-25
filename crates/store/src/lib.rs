@@ -2,20 +2,34 @@
 //!
 //! Everything here blocks, so call it from a background thread.
 
+mod autosave;
 mod cache;
+mod document;
 mod files;
+mod instance;
 mod log;
 mod paths;
 mod profiles;
 mod recent;
+mod scratch;
 mod secrets;
+mod session;
+mod settings;
 
+pub use autosave::Autosave;
 pub use cache::{CacheStore, CachedCatalog};
+pub use document::{
+    Document, How, LineEnding, OpenError, Replaces, SaveError, Stamp, TextFormat, same_file, save,
+};
+pub use instance::Instance;
 pub use log::{Field, Log, record_crashes};
 pub use paths::Folders;
 pub use profiles::{Profile, ProfileStore, SshJump, SshLogin, SshProfile, TlsChoice, TlsProfile};
 pub use recent::RecentStore;
+pub use scratch::{Backup, ClosedScratch, ScratchStore};
 pub use secrets::{Keychain, MemorySecrets, SecretError, SecretKind, SecretStore};
+pub use session::{SessionState, SessionStore, TabState, WindowPlace};
+pub use settings::{Settings, SettingsStore, ThemeFile};
 // Re-exported so callers build secrets with the same type (SEC-1).
 pub use secrecy;
 
