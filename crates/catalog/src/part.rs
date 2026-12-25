@@ -202,6 +202,8 @@ impl NameIndex {
 pub(crate) struct SchemaPart {
     pub name: Box<str>,
     pub folded: Box<str>,
+    /// Names ignore case here, whatever the server's setting.
+    pub ignores_case: bool,
     pub stage: LoadStage,
     pub texts: Texts,
     /// Ordered by kind, then name.
@@ -254,7 +256,7 @@ impl SchemaPart {
     /// Builds a part. The order of `def.objects` does not matter; if two have the
     /// same kind and name, the first one counts.
     pub(crate) fn build(def: SchemaDef, stage: LoadStage) -> Self {
-        let SchemaDef { name, objects: mut defs, extra } = def;
+        let SchemaDef { name, objects: mut defs, ignores_case, extra } = def;
         defs.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
         defs.dedup_by(|a, b| a.kind == b.kind && a.name == b.name);
 
@@ -360,6 +362,7 @@ impl SchemaPart {
         Self {
             folded: fold(&name).into(),
             name: name.into(),
+            ignores_case,
             stage,
             texts,
             objects,
@@ -453,6 +456,7 @@ impl SchemaPart {
         SchemaDef {
             name: self.name.to_string(),
             objects: (0..self.objects.len()).map(|number| self.object_def(number)).collect(),
+            ignores_case: self.ignores_case,
             extra: self.extra.clone(),
         }
     }

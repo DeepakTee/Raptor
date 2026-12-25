@@ -53,6 +53,8 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 42. **A known SSH host with a new type of key is refused like a changed key.** `ssh` only warns there, but an attacker could use it to be taken for an unknown host. The client asks for the known types first, so an honest server is not affected (CON-5, M2-5).
 43. **From the SSH config, only the settings that the PRD lists are used.** `Include`, `Match`, `IdentityAgent` and others are reported as ignored (M2-5).
 44. **An SSH password also answers one hidden question** (`keyboard-interactive`), because many servers, including macOS, ask that way. A second question, such as a one-time code, is refused (M2-5).
+45. **`SchemaDef` says whether its names ignore case.** MySQL compares names in `information_schema` without case even where other names are case-sensitive (M2-6).
+46. **Only the comments of the system schemas are left out of the built-in metadata**, and a user sees only those of the four schemas that the server shows (M2-6).
 
 ## Open for the owner
 

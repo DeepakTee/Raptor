@@ -70,6 +70,9 @@ pub struct SchemaDef {
     pub name: String,
     /// Everything in it.
     pub objects: Vec<ObjectDef>,
+    /// Its name and those of its tables ignore case, whatever the server's
+    /// setting. True for `information_schema`.
+    pub ignores_case: bool,
     /// Anything else worth showing.
     pub extra: ExtraDetails,
 }

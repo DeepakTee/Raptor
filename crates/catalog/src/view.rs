@@ -114,6 +114,7 @@ impl<'a> SchemaView<'a> {
         let case_matters = |kind| {
             !matches!(kind, ObjectKind::Procedure | ObjectKind::Function)
                 && !self.snapshot.settings().name_case.ignores_case()
+                && !self.part.ignores_case
         };
         let found = self.part.object_names.exact(name, &self.part.texts);
         found

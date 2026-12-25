@@ -48,10 +48,12 @@ impl CatalogSnapshot {
     pub fn schema(&self, name: &str) -> Option<SchemaView<'_>> {
         let folded = fold(name);
         let start = self.schemas.partition_point(|part| *part.folded < *folded);
-        self.schemas()
-            .skip(start)
-            .take_while(|schema| schema.part.folded[..] == folded)
-            .find(|schema| self.settings.name_case.ignores_case() || schema.name() == name)
+        self.schemas().skip(start).take_while(|schema| schema.part.folded[..] == folded).find(
+            |schema| {
+                let ignores = self.settings.name_case.ignores_case() || schema.part.ignores_case;
+                ignores || schema.name() == name
+            },
+        )
     }
 
     /// The schema with an id from this snapshot.
@@ -169,11 +171,11 @@ fn with_names(old: Option<Arc<SchemaPart>>, names: SchemaNames) -> Arc<SchemaPar
             return part.clone();
         }
     }
-    let SchemaDef { objects, extra, .. } = old_def.unwrap_or_default();
+    let SchemaDef { objects, ignores_case, extra, .. } = old_def.unwrap_or_default();
     let mut known: HashMap<_, _> = objects.into_iter().map(|o| (o.object_name(), o)).collect();
     let objects = wanted
         .into_iter()
         .map(|n| known.remove(&n).unwrap_or_else(|| ObjectDef::new(n.kind, n.name)))
         .collect();
-    Arc::new(SchemaPart::build(SchemaDef { name, objects, extra }, LoadStage::Names))
+    Arc::new(SchemaPart::build(SchemaDef { name, objects, ignores_case, extra }, LoadStage::Names))
 }

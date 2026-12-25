@@ -40,7 +40,6 @@ impl MySqlSession {
     }
 
     /// Runs one of our own statements and reads all of its rows.
-    #[allow(dead_code)] // M2-6
     pub async fn query(&mut self, text: &str) -> Result<Vec<Row>, DbError> {
         let conn = self.conn.as_mut().ok_or_else(gone)?;
         let result = conn.query(text).await.map_err(error::running);
@@ -167,10 +166,10 @@ impl Session for MySqlSession {
 
     async fn introspect(
         &mut self,
-        _step: IntrospectStep,
-        _scope: IntrospectScope,
+        step: IntrospectStep,
+        scope: IntrospectScope,
     ) -> Result<CatalogDelta, DbError> {
-        Ok(CatalogDelta { settings: Some(self.server.settings.clone()), changes: Vec::new() })
+        super::introspect::introspect(self, step, scope).await
     }
 
     async fn ping(&mut self) -> Result<(), DbError> {

@@ -35,4 +35,17 @@ Deciding when to refresh (M2-7).
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** the three steps in `mysql/introspect.rs`, `LoadQueue`, and built-in metadata for the four system schemas in `mysql/system/`, written by `scripts/system-schemas.sh` from the lab's servers.
+
+**Measured** on an M3 Pro, release build, MySQL 8.4 in Docker, 5,000 tables with 100,000 columns: names after 11 ms, everything after 430 ms. The server's own share is 303 ms, so the app takes about 130 ms (160 ms at worst), against a target of 1 s. Repeat with `cargo run --release -p raptor-db --features db-tests --example measure_introspection`.
+
+**Queries:** 8 for one schema, whether it has 1, 250 or 4,000 tables. A test counts them.
+
+**Checked** on 8.0, 8.4 and 9.7: every kind of object, keys across schemas, generated and invisible columns, enum values with quotes and backslashes, a user with few privileges, and `lower_case_table_names=1`.
+
+**For other tasks:**
+
+- `Names` also returns the structure of the system schemas, without a query.
+- `Structure` of one object returns `ObjectRemoved` if it is gone, and also a view that took the name of a table.
+- `SchemaDef` gained `ignores_case`. MySQL finds `information_schema.tables` in any case, whatever its setting says.
+- The definition of a routine is an error if the user may not read it.

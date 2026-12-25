@@ -123,6 +123,7 @@ fn definitions_survive_a_round_trip() {
     let def = SchemaDef {
         name: "shop".into(),
         objects: vec![object, function, trigger],
+        ignores_case: true,
         extra: ExtraDetails::from([("Collation".into(), "utf8mb4_0900_ai_ci".into())]),
     };
     let catalog = snapshot(one(SchemaChange::Structure(def.clone())));
@@ -164,4 +165,23 @@ fn readers_see_whole_snapshots_while_a_writer_works() {
     }
     assert!(held.schema("shop").unwrap().relation("a").is_none());
     assert_eq!(catalog.snapshot().version().0, held.version().0 + 199);
+}
+
+#[test]
+fn a_schema_can_ignore_case_on_its_own() {
+    let def = |name: &str, ignores_case| SchemaDef {
+        name: name.into(),
+        objects: vec![ObjectDef::new(ObjectKind::View, "TABLES")],
+        ignores_case,
+        ..SchemaDef::default()
+    };
+    let changes = [def("information_schema", true), def("shop", false)];
+    let catalog = snapshot(CatalogDelta {
+        settings: None,
+        changes: changes.map(SchemaChange::Structure).into(),
+    });
+    let found = catalog.schema("INFORMATION_SCHEMA").unwrap();
+    assert!(found.relation("tables").is_some());
+    assert!(catalog.schema("SHOP").is_none());
+    assert!(catalog.schema("shop").unwrap().relation("tables").is_none());
 }

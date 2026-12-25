@@ -8,6 +8,7 @@ mod connect;
 mod engine;
 mod error;
 pub mod mysql;
+mod queue;
 mod result;
 mod runtime;
 pub mod ssh;
@@ -20,6 +21,7 @@ pub use engine::{
     Statement,
 };
 pub use error::{DbError, ErrorKind, Stage};
+pub use queue::LoadQueue;
 pub use result::{
     ColumnMeta, Limits, ResultPart, ResultSink, RowBatch, RunSummary, StopReason, ValueKind,
     Warning,

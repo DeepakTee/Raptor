@@ -2,7 +2,9 @@
 
 mod columns;
 mod error;
+mod introspect;
 mod session;
+mod system;
 pub mod uri;
 
 use async_trait::async_trait;
