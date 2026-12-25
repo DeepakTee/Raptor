@@ -11,14 +11,15 @@ use raptor_catalog::{
 use crate::format::Case;
 
 /// What a case may write after `catalog:`.
-pub const NAMES: [&str; 7] =
-    ["shop", "extended", "cased", "names only", "billing loading", "empty", "large"];
+pub const NAMES: [&str; 8] =
+    ["postgres", "shop", "extended", "cased", "names only", "billing loading", "empty", "large"];
 
 /// The catalog a case asks for, with its server settings.
 pub fn for_case(case: &Case) -> CatalogSnapshot {
     let base = match case.catalog.as_str() {
         "shop" => snapshot(shop_and_billing()),
         "extended" => extended(),
+        "postgres" => postgres(),
         "cased" => cased(),
         "names only" => names_only(&["shop", "billing"]),
         "billing loading" => names_only(&["billing"]),
@@ -30,7 +31,11 @@ pub fn for_case(case: &Case) -> CatalogSnapshot {
         other => panic!("no catalog is called `{other}`"),
     };
     let settings = ServerSettings {
-        version: case.server.unwrap_or(ServerVersion::new(8, 4, 0)),
+        version: case.server.unwrap_or(if case.postgres {
+            ServerVersion::new(18, 0, 0)
+        } else {
+            ServerVersion::new(8, 4, 0)
+        }),
         name_case: if case.ignore_case { NameCase::ComparedLower } else { NameCase::Sensitive },
         sql_modes: case.modes.clone(),
     };
@@ -52,6 +57,46 @@ fn names_only(loading: &[&str]) -> CatalogSnapshot {
         !loading.contains(&schema.name.as_str())
     });
     delta.changes.insert(0, SchemaChange::Names(names));
+    snapshot(delta)
+}
+
+/// The PRD's schemas as PostgreSQL has them, with `public` and `pg_catalog`.
+fn postgres() -> CatalogSnapshot {
+    let function = |name: &str, types: &[&str]| {
+        let mut function = ObjectDef::new(ObjectKind::Function, name);
+        function.variant = types.join(", ");
+        function.parameters = types
+            .iter()
+            .map(|&t| ParameterDef { type_name: t.into(), ..ParameterDef::default() })
+            .collect();
+        function
+    };
+    let odd = table("odd", &[("id", "bigint"), ("Mixed Case", "text"), ("Name", "text")]);
+    let public = vec![
+        table("settings", &[("id", "bigint"), ("value", "text")]),
+        table("orders", &[("id", "bigint"), ("old", "text")]),
+        function("slugify", &["text"]),
+    ];
+    let built_in = vec![
+        table("pg_class", &[("oid", "oid"), ("relname", "name")]),
+        function("count", &["any"]),
+        function("lower", &["text"]),
+        function("now", &[]),
+        function("jsonb_agg", &["anyelement"]),
+        function("jsonb_typeof", &["jsonb"]),
+    ];
+    let mut delta = shop_and_billing();
+    for change in &mut delta.changes {
+        if let SchemaChange::Structure(schema) = change
+            && schema.name == "shop"
+        {
+            schema.objects.push(odd.clone());
+            schema.objects.push(function("label", &["bigint"]));
+            schema.objects.push(function("label", &["text", "text"]));
+        }
+    }
+    delta.changes.push(structure("public", public));
+    delta.changes.push(structure("pg_catalog", built_in));
     snapshot(delta)
 }
 

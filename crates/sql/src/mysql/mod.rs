@@ -1,12 +1,10 @@
 //! The MySQL dialect, 8.0 and later.
 
 mod classify;
-mod complete;
-mod diagnose;
+mod functions;
+mod keywords;
 mod lexer;
-mod parser;
 mod quote;
-mod scope;
 mod split;
 mod words;
 
@@ -14,6 +12,7 @@ use raptor_catalog::{CatalogSnapshot, ServerSettings, ServerVersion};
 
 use crate::{
     CompletionList, CompletionRequest, Diagnostic, Language, StatementFacts, StatementSpan, Token,
+    query::{self, Dialect, Function, Grammar, Keywords},
 };
 
 /// MySQL as one server reads it.
@@ -53,7 +52,7 @@ impl MySql {
         current_schema: Option<&str>,
         catalog: &CatalogSnapshot,
     ) -> String {
-        scope::describe(text, cursor, self, current_schema, catalog)
+        query::describe(text, cursor, self, current_schema, catalog)
     }
 }
 
@@ -82,7 +81,7 @@ impl Language for MySql {
         request: &CompletionRequest<'_>,
         catalog: &CatalogSnapshot,
     ) -> CompletionList {
-        complete::complete(request, catalog, self)
+        query::complete(request, catalog, self)
     }
 
     fn diagnose(
@@ -91,7 +90,7 @@ impl Language for MySql {
         current_schema: Option<&str>,
         catalog: &CatalogSnapshot,
     ) -> Vec<Diagnostic> {
-        diagnose::diagnose(text, current_schema, catalog, self)
+        query::diagnose(text, current_schema, catalog, self)
     }
 
     fn quote_name(&self, name: &str) -> String {
@@ -100,5 +99,27 @@ impl Language for MySql {
 
     fn quote_text(&self, text: &str) -> String {
         quote::quote_text(text, self)
+    }
+}
+
+impl Dialect for MySql {
+    fn grammar(&self) -> Grammar {
+        Grammar::MySql
+    }
+
+    fn is_name_byte(&self, byte: u8) -> bool {
+        lexer::is_name_byte(byte)
+    }
+
+    fn quote_always(&self, name: &str) -> String {
+        quote::in_backticks(name)
+    }
+
+    fn keywords(&self) -> &'static Keywords {
+        &keywords::KEYWORDS
+    }
+
+    fn functions(&self, _: &CatalogSnapshot) -> Vec<Function> {
+        functions::all(self.version).collect()
     }
 }

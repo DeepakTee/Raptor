@@ -12,17 +12,17 @@ mod query;
 mod statement;
 mod tree;
 
-use std::borrow::Cow;
-
 #[cfg(test)]
 pub(super) use input::MAX_DEPTH;
 pub(super) use input::{Input, Typed, at_cursor, unquote, whole};
 pub(super) use tree::*;
 
+use super::Grammar;
 use crate::{Span, Token, TokenKind};
 
 struct Parser<'a> {
     text: &'a str,
+    grammar: Grammar,
     tokens: &'a [Token],
     /// For each opening parenthesis, the one that closes it. One that closes
     /// nothing refers to itself.
@@ -44,6 +44,7 @@ pub(super) fn parse<'a>(text: &'a str, input: &'a Input) -> Tree<'a> {
     };
     let mut parser = Parser {
         text,
+        grammar: input.grammar,
         tokens: &input.tokens,
         close,
         cursor: input.cursor,
@@ -61,9 +62,11 @@ const STOPS: &[&str] = &[
     "CROSS",
     "DELETE",
     "EXCEPT",
+    "FETCH",
     "FOR",
     "FORCE",
     "FROM",
+    "FULL",
     "GROUP",
     "HAVING",
     "IGNORE",
@@ -76,10 +79,12 @@ const STOPS: &[&str] = &[
     "LIMIT",
     "LOCK",
     "NATURAL",
+    "OFFSET",
     "ON",
     "ORDER",
     "PROCEDURE",
     "REPLACE",
+    "RETURNING",
     "RIGHT",
     "SELECT",
     "SET",
@@ -99,9 +104,22 @@ pub(super) fn is_clause_word(word: &str) -> bool {
     STOPS.iter().any(|stop| stop.eq_ignore_ascii_case(word))
 }
 
+/// Clauses that belong to all of a union.
+const TAIL: &[&str] = &["ORDER", "LIMIT", "INTO", "FOR", "LOCK"];
+/// More of them, which PostgreSQL has reserved.
+const POSTGRES_TAIL: &[&str] = &["OFFSET", "FETCH"];
+
 const SET_OPERATORS: &[&str] = &["UNION", "INTERSECT", "EXCEPT"];
 
 impl<'a> Parser<'a> {
+    fn is_postgres(&self) -> bool {
+        self.grammar == Grammar::Postgres
+    }
+
+    fn is_tail(&self, at: usize) -> bool {
+        self.is_word(at, TAIL) || (self.is_postgres() && self.is_word(at, POSTGRES_TAIL))
+    }
+
     // Looking at tokens. None of these see a keyword at the cursor.
 
     fn piece(&self, at: usize) -> &'a str {
@@ -137,6 +155,8 @@ impl<'a> Parser<'a> {
     fn is_stop(&self, at: usize) -> bool {
         self.kind(at) == Some(TokenKind::ReservedWord)
             && self.is_word(at, STOPS)
+            // MySQL has words of these names too.
+            && (self.is_postgres() || !self.is_word(at, &["FETCH", "OFFSET", "RETURNING"]))
             // These are also functions.
             && !(self.is_symbol(at + 1, "(")
                 && self.is_word(at, &["INSERT", "LEFT", "REPLACE", "RIGHT", "VALUES"]))
@@ -144,7 +164,11 @@ impl<'a> Parser<'a> {
 
     /// Whether nothing of the current list or clause can follow.
     fn is_end(&self, at: usize) -> bool {
-        at >= self.tokens.len() || self.is_close(at) || self.is_symbol(at, ";") || self.is_stop(at)
+        at >= self.tokens.len()
+            || self.is_close(at)
+            || self.is_symbol(at, ";")
+            || self.is_symbol(at, "]")
+            || self.is_stop(at)
     }
 
     /// Whether parentheses close here. One too many is not worth stopping for.
@@ -161,7 +185,8 @@ impl<'a> Parser<'a> {
                 let next = close + 1;
                 let goes_on = self.is_symbol(next, ")")
                     || self.is_word(next, SET_OPERATORS)
-                    || self.is_word(next, &["ORDER", "LIMIT"]);
+                    || self.is_word(next, &["ORDER", "LIMIT"])
+                    || (self.is_postgres() && self.is_word(next, POSTGRES_TAIL));
                 if !goes_on {
                     return false;
                 }
@@ -170,7 +195,10 @@ impl<'a> Parser<'a> {
         }
         let at = if self.is_cursor(at) { at + 1 } else { at };
         self.is_word(at, &["SELECT", "WITH", "TABLE"])
-            || (self.is_word(at, &["VALUES"]) && self.is_word(at + 1, &["ROW"]))
+            || (self.is_word(at, &["VALUES"])
+                && (self.is_word(at + 1, &["ROW"])
+                    || (self.is_postgres()
+                        && (self.is_symbol(at + 1, "(") || self.is_cursor(at + 1)))))
     }
 
     // Moving on.
@@ -238,7 +266,7 @@ impl<'a> Parser<'a> {
         let text = if self.kind(at) == Some(TokenKind::QuotedName) {
             input::unquote(self.piece(at))
         } else {
-            Cow::Borrowed(self.piece(at))
+            self.grammar.fold(self.piece(at))
         };
         Name { text, span }
     }
@@ -282,6 +310,58 @@ impl<'a> Parser<'a> {
                 self.gap();
             }
         }
+    }
+
+    /// Reads `(a, b)` or `(a int, b text)`, names that a source gives its columns.
+    fn new_columns(&mut self) -> Vec<Name<'a>> {
+        if !self.is_postgres() {
+            return self.name_list(&Position::NewName);
+        }
+        let mut names = Vec::new();
+        if !self.is_symbol(self.at, "(") {
+            return names;
+        }
+        let end = self.close[self.at].unwrap_or(self.tokens.len());
+        self.at += 1;
+        while self.at < end {
+            if self.accept_cursor(Position::NewName) {
+                // Still being typed.
+            } else if self.is_name(self.at) {
+                names.push(self.name(self.at));
+            }
+            // A type, which can hold a comma: `numeric(10, 2)`.
+            while self.at < end && !self.is_symbol(self.at, ",") {
+                let next = self.close[self.at].filter(|&close| close > self.at);
+                self.at = next.unwrap_or(self.at) + 1;
+            }
+            self.at += 1;
+        }
+        self.at = (end + 1).min(self.tokens.len());
+        names
+    }
+
+    /// Reads a type after `::`.
+    fn type_name(&mut self) {
+        if self.accept_cursor(Position::Type) {
+            return;
+        }
+        if self.is_name(self.at) {
+            let dotted = self.dotted();
+            self.note_dotted(Position::Type, &dotted);
+        } else {
+            self.accept_word(&["ARRAY"]);
+        }
+        // `double precision`, `character varying`, `timestamp with time zone`
+        self.skip_words(&["PRECISION", "VARYING"]);
+        self.skip_parentheses();
+        if self.is_word(self.at, &["WITH", "WITHOUT"]) && self.is_word(self.at + 1, &["TIME"]) {
+            self.at += 3;
+        }
+        while self.is_symbol(self.at, "[") {
+            self.at += 1 + usize::from(self.kind(self.at + 1) == Some(TokenKind::Number));
+            self.accept_symbol("]");
+        }
+        self.at = self.at.min(self.tokens.len());
     }
 
     // The cursor.

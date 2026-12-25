@@ -717,3 +717,78 @@ When unsure, show nothing: a false error is worse than a missed one.
 - temporary table
 - drop if exists
 - name in ansi quotes
+
+## `postgres.names`
+
+Unquoted names are read in small letters, and names with capitals get quotes
+
+- pg names are folded
+- pg quoted names are not folded
+- pg capitals get quotes
+- pg an open quote
+- pg reserved table
+- pg expand a star
+
+## `postgres.path`
+
+Tables of `public` and `pg_catalog` need no schema, unless another table hides them
+
+- pg tables of public need no schema
+- pg a hidden table of public needs its schema
+- pg other schemas need a name
+- pg columns of a table in public
+- pg columns of a system table
+- pg functions of public
+
+## `postgres.grammar`
+
+What only PostgreSQL has: `RETURNING`, `ON CONFLICT`, `excluded`, casts, `DISTINCT ON`, `USING` in a `DELETE`
+
+- pg columns of an alias
+- pg join condition
+- pg returning of an update
+- pg returning of an insert
+- pg returning is offered
+- pg returning of a cte
+- pg excluded
+- pg conflict column
+- pg on conflict is offered
+- pg insert columns
+- pg only the target can be set
+- pg columns after the tables of an update
+- pg delete using
+- pg allowed values
+- pg types after a cast
+- pg after a cast
+- pg distinct on
+- pg values as a table
+- pg names for a function's columns
+- pg some columns get new names
+- pg names of columns without an alias
+- pg text after dollar quotes
+- pg nothing inside dollar quotes
+- pg ilike
+- pg merge
+
+## `postgres.functions`
+
+Built-in functions follow the server's own list
+
+- pg functions come from the server
+- pg functions without a catalog
+- pg an old server has no jsonb_set
+- pg functions in small letters
+- pg own functions
+- pg functions of public
+
+## `postgres.errors`
+
+Only names that certainly do not exist are underlined
+
+- pg an unknown column
+- pg an unknown table
+- pg a table elsewhere may be on the search path
+- pg names that are no columns
+- pg correct queries
+- pg a changed search path
+- pg an error in returning

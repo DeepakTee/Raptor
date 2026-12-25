@@ -39,7 +39,7 @@ fn is_name_start(byte: u8) -> bool {
 
 /// Bytes that go on with a name. Every byte of a character outside ASCII is one,
 /// so a name never ends inside a character.
-fn is_name_byte(byte: u8) -> bool {
+pub(super) fn is_name_byte(byte: u8) -> bool {
     is_name_start(byte) || byte.is_ascii_digit() || byte == b'$'
 }
 

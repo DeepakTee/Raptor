@@ -54,3 +54,11 @@ inline.name | Inline text for the rest of a name with a single match.
 errors.unknown | Underline unknown tables and columns.
 errors.loading | Only when that schema's structure has fully loaded.
 errors.unsure | When unsure, show nothing: a false error is worse than a missed one.
+
+# PostgreSQL (DECISIONS.md entries 120 to 130)
+
+postgres.names | Unquoted names are read in small letters, and names with capitals get quotes
+postgres.path | Tables of `public` and `pg_catalog` need no schema, unless another table hides them
+postgres.grammar | What only PostgreSQL has: `RETURNING`, `ON CONFLICT`, `excluded`, casts, `DISTINCT ON`, `USING` in a `DELETE`
+postgres.functions | Built-in functions follow the server's own list
+postgres.errors | Only names that certainly do not exist are underlined

@@ -79,7 +79,7 @@ Asked for by the owner. See `DECISIONS.md` entries 120 to 126.
 
 - [x] Sessions, TLS, running, cancelling and introspection, tested on 9.0, 9.6, 14 and 18
 - [x] Lexer, splitter and classifier
-- [ ] Parser, scope and completion
+- [x] Parser, scope and completion
 - [ ] Connection URIs, the choice of engine and the database in the form, and the command-line tool. Only then is the engine offered
 
 ## Owner

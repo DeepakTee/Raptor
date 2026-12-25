@@ -90,6 +90,7 @@ impl Scope<'_> {
             Origin::Derived(_) => "query".into(),
             Origin::Function => "function".into(),
             Origin::NewRow => "new row".into(),
+            Origin::Excluded => "excluded row".into(),
         };
         match relation {
             Relation::Missing => text += " missing",
@@ -182,6 +183,7 @@ pub(super) fn position(position: &Position<'_>) -> String {
         Position::DeleteTarget => "table to delete from",
         Position::Schema => "schema",
         Position::Routine => "routine",
+        Position::Type => "type",
     };
     text.into()
 }

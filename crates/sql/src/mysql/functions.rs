@@ -2,18 +2,8 @@
 
 use raptor_catalog::ServerVersion;
 
-use super::super::words::reading_functions;
-
-/// A built-in function.
-#[derive(Clone, Copy)]
-pub(super) struct Function {
-    pub name: &'static str,
-    /// Empty if it takes none.
-    pub arguments: &'static str,
-    pub about: &'static str,
-    /// Worth showing before anything is typed.
-    pub common: bool,
-}
+use super::words::reading_functions;
+use crate::query::Function;
 
 /// Every function that a server of this version has and that people call.
 pub(super) fn all(version: ServerVersion) -> impl Iterator<Item = Function> {

@@ -1,6 +1,8 @@
 //! The PostgreSQL dialect, 9.0 and later.
 
 mod classify;
+mod functions;
+mod keywords;
 mod lexer;
 mod quote;
 mod words;
@@ -9,6 +11,7 @@ use raptor_catalog::{CatalogSnapshot, ServerSettings, ServerVersion};
 
 use crate::{
     CompletionList, CompletionRequest, Diagnostic, Language, StatementFacts, StatementSpan, Token,
+    query::{self, Dialect, Function, Grammar, Keywords},
     split::split_tokens,
 };
 
@@ -55,12 +58,21 @@ impl Language for Postgres {
         classify::inspect(statement, self)
     }
 
-    fn complete(&self, _: &CompletionRequest<'_>, _: &CatalogSnapshot) -> CompletionList {
-        CompletionList::default()
+    fn complete(
+        &self,
+        request: &CompletionRequest<'_>,
+        catalog: &CatalogSnapshot,
+    ) -> CompletionList {
+        query::complete(request, catalog, self)
     }
 
-    fn diagnose(&self, _: &str, _: Option<&str>, _: &CatalogSnapshot) -> Vec<Diagnostic> {
-        Vec::new()
+    fn diagnose(
+        &self,
+        text: &str,
+        current_schema: Option<&str>,
+        catalog: &CatalogSnapshot,
+    ) -> Vec<Diagnostic> {
+        query::diagnose(text, current_schema, catalog, self)
     }
 
     fn quote_name(&self, name: &str) -> String {
@@ -73,6 +85,41 @@ impl Language for Postgres {
 
     fn quote_bytes(&self, bytes: &[u8]) -> String {
         quote::quote_bytes(bytes)
+    }
+}
+
+impl Dialect for Postgres {
+    fn grammar(&self) -> Grammar {
+        Grammar::Postgres
+    }
+
+    fn is_name_byte(&self, byte: u8) -> bool {
+        lexer::is_name_byte(byte)
+    }
+
+    fn quote_always(&self, name: &str) -> String {
+        quote::in_quotes(name)
+    }
+
+    fn keywords(&self) -> &'static Keywords {
+        &keywords::KEYWORDS
+    }
+
+    fn functions(&self, catalog: &CatalogSnapshot) -> Vec<Function> {
+        functions::all(self.version, catalog)
+    }
+
+    /// The usual search path has `public`, and always `pg_catalog`.
+    fn implicit_schemas(&self) -> &'static [&'static str] {
+        &["public", functions::SCHEMA]
+    }
+
+    fn built_in_schema(&self) -> Option<&'static str> {
+        Some(functions::SCHEMA)
+    }
+
+    fn hidden_columns(&self) -> &'static [&'static str] {
+        &["cmax", "cmin", "ctid", "oid", "tableoid", "xmax", "xmin"]
     }
 }
 

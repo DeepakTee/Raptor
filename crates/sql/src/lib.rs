@@ -9,6 +9,7 @@ mod language;
 pub mod mysql;
 mod part;
 pub mod postgres;
+mod query;
 mod span;
 mod split;
 mod statement;

@@ -4,20 +4,20 @@ use std::borrow::Cow;
 
 use crate::Span;
 
-pub(in crate::mysql) type BlockId = usize;
-pub(in crate::mysql) type QueryId = usize;
-pub(in crate::mysql) type CteId = usize;
+pub(in crate::query) type BlockId = usize;
+pub(in crate::query) type QueryId = usize;
+pub(in crate::query) type CteId = usize;
 
 /// A name as the server reads it, without quotes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::mysql) struct Name<'a> {
+pub(in crate::query) struct Name<'a> {
     pub text: Cow<'a, str>,
     pub span: Span,
 }
 
 /// A run of a block's sources. The end may lie past the last one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::mysql) struct Sources {
+pub(in crate::query) struct Sources {
     pub from: usize,
     pub to: usize,
 }
@@ -28,21 +28,21 @@ impl Sources {
 
 /// A block, and which of its sources can be used from some place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::mysql) struct View {
+pub(in crate::query) struct View {
     pub block: BlockId,
     pub sees: Sources,
 }
 
 /// What a place in the text can refer to.
 #[derive(Clone, Copy, Debug, Default)]
-pub(in crate::mysql) struct Env {
+pub(in crate::query) struct Env {
     pub view: Option<View>,
     /// The nearest CTE. The others follow from [`Cte::before`].
     pub ctes: Option<CteId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::mysql) enum BlockKind {
+pub(in crate::query) enum BlockKind {
     Select,
     /// `ORDER BY` and the like after a `UNION` or parentheses. Sees only the
     /// output columns of this query.
@@ -54,7 +54,7 @@ pub(in crate::mysql) enum BlockKind {
 
 /// A `SELECT` or another statement with tables of its own.
 #[derive(Debug)]
-pub(in crate::mysql) struct Block<'a> {
+pub(in crate::query) struct Block<'a> {
     pub kind: BlockKind,
     /// The surrounding block, if this one can refer to it.
     pub outer: Option<View>,
@@ -68,7 +68,7 @@ pub(in crate::mysql) struct Block<'a> {
 
 /// An entry of the select list.
 #[derive(Debug)]
-pub(in crate::mysql) enum Item<'a> {
+pub(in crate::query) enum Item<'a> {
     /// `*` or `t.*`.
     Star(Vec<Name<'a>>),
     Value {
@@ -83,7 +83,7 @@ pub(in crate::mysql) enum Item<'a> {
 
 /// A table in `FROM`, or the target of a change.
 #[derive(Debug)]
-pub(in crate::mysql) struct Source<'a> {
+pub(in crate::query) struct Source<'a> {
     pub origin: Origin<'a>,
     pub alias: Option<Name<'a>>,
     /// New column names, as in `x (a, b)`.
@@ -93,7 +93,7 @@ pub(in crate::mysql) struct Source<'a> {
 }
 
 #[derive(Debug)]
-pub(in crate::mysql) enum Origin<'a> {
+pub(in crate::query) enum Origin<'a> {
     /// `table` or `schema.table`.
     Table(Vec<Name<'a>>),
     Derived(QueryId),
@@ -101,10 +101,12 @@ pub(in crate::mysql) enum Origin<'a> {
     Function,
     /// The new row in `INSERT … VALUES (…) AS row`.
     NewRow,
+    /// The row that `ON CONFLICT` calls `excluded`.
+    Excluded,
 }
 
 #[derive(Debug)]
-pub(in crate::mysql) struct Merge<'a> {
+pub(in crate::query) struct Merge<'a> {
     pub left: Sources,
     pub right: Sources,
     /// From `USING`. None for `NATURAL`: every common column.
@@ -113,19 +115,19 @@ pub(in crate::mysql) struct Merge<'a> {
 
 /// One or more selects joined by `UNION` and the like.
 #[derive(Debug, Default)]
-pub(in crate::mysql) struct Query {
+pub(in crate::query) struct Query {
     /// The first select, which names the columns.
     pub first: Option<Term>,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(in crate::mysql) enum Term {
+pub(in crate::query) enum Term {
     Block(BlockId),
     Query(QueryId),
 }
 
 #[derive(Debug)]
-pub(in crate::mysql) struct Cte<'a> {
+pub(in crate::query) struct Cte<'a> {
     pub name: Name<'a>,
     pub columns: Vec<Name<'a>>,
     pub query: Option<QueryId>,
@@ -135,14 +137,14 @@ pub(in crate::mysql) struct Cte<'a> {
 
 /// Something to work out, in an order where each needs only earlier ones.
 #[derive(Clone, Copy, Debug)]
-pub(in crate::mysql) enum Step {
+pub(in crate::query) enum Step {
     Source(BlockId, usize),
     Output(BlockId),
 }
 
 /// A column written in an expression.
 #[derive(Debug)]
-pub(in crate::mysql) struct ColumnName<'a> {
+pub(in crate::query) struct ColumnName<'a> {
     /// One to three names.
     pub names: Vec<Name<'a>>,
     pub env: Env,
@@ -150,7 +152,7 @@ pub(in crate::mysql) struct ColumnName<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::mysql) enum Clause {
+pub(in crate::query) enum Clause {
     Select,
     /// Arguments of a table function.
     From,
@@ -172,7 +174,7 @@ pub(in crate::mysql) enum Clause {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::mysql) enum TableUse {
+pub(in crate::query) enum TableUse {
     From,
     Join,
     /// Named by a statement that needs a real table, not a CTE.
@@ -181,7 +183,7 @@ pub(in crate::mysql) enum TableUse {
 
 /// What fits at the cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::mysql) enum Position<'a> {
+pub(in crate::query) enum Position<'a> {
     /// In a string, comment, number or variable.
     Nothing,
     /// A name the user makes up, such as an alias.
@@ -238,10 +240,12 @@ pub(in crate::mysql) enum Position<'a> {
     DeleteTarget,
     Schema,
     Routine,
+    /// After `::`.
+    Type,
 }
 
 #[derive(Debug)]
-pub(in crate::mysql) struct Cursor<'a> {
+pub(in crate::query) struct Cursor<'a> {
     pub position: Position<'a>,
     /// The names before the last dot.
     pub qualifier: Vec<Name<'a>>,
@@ -249,7 +253,7 @@ pub(in crate::mysql) struct Cursor<'a> {
 }
 
 #[derive(Debug, Default)]
-pub(in crate::mysql) struct Tree<'a> {
+pub(in crate::query) struct Tree<'a> {
     pub blocks: Vec<Block<'a>>,
     pub queries: Vec<Query>,
     pub ctes: Vec<Cte<'a>>,

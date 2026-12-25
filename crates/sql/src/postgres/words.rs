@@ -35,6 +35,11 @@ pub(super) fn only_reads(name: &str) -> bool {
     is_in(READING_FUNCTIONS, name, |_| true)
 }
 
+/// Built-in functions that only compute or read, in order.
+pub(super) fn reading_functions() -> &'static [&'static str] {
+    READING_FUNCTIONS
+}
+
 fn is_in(list: &[&str], word: &str, check: impl FnOnce(&str) -> bool) -> bool {
     // No word in the lists is longer.
     const LONGEST: usize = 48;

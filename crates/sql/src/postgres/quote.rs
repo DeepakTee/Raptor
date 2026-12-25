@@ -8,7 +8,12 @@ pub(super) fn quote_name(name: &str) -> String {
         && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         // For any version: the text may be used on another server.
         && !words::is_keyword(name);
-    if plain { name.to_owned() } else { format!("\"{}\"", name.replace('"', "\"\"")) }
+    if plain { name.to_owned() } else { in_quotes(name) }
+}
+
+/// Adds quotes whether or not the name needs them.
+pub(super) fn in_quotes(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
 }
 
 /// Writes text as a literal that means the same whatever the server's settings.

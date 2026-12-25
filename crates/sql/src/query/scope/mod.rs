@@ -1,5 +1,7 @@
 //! Finds the tables, aliases and columns visible at the cursor.
 
+#[cfg(test)]
+mod postgres_tests;
 mod print;
 #[cfg(test)]
 mod tests;
@@ -9,12 +11,14 @@ use std::rc::Rc;
 use raptor_catalog::{CatalogSnapshot, ColumnId, LoadStage, ObjectId};
 
 use super::{
-    MySql,
+    Dialect, Grammar,
     parser::{
         self, BlockId, BlockKind, CteId, Input, Item, Name, Origin, Position, Source, Sources,
         Step, Tree, Typed, View,
     },
 };
+#[cfg(test)]
+use crate::Span;
 use crate::Token;
 
 /// The most columns a table can have, and so a query's result.
@@ -60,6 +64,7 @@ pub(super) struct Scope<'a> {
     pub tokens: &'a [Token],
     catalog: &'a CatalogSnapshot,
     current_schema: Option<&'a str>,
+    dialect: &'a dyn Dialect,
     /// For each block, what its sources are.
     relations: Vec<Vec<Relation>>,
     /// For each block, its result.
@@ -73,6 +78,7 @@ pub(super) fn analyze<'a>(
     input: &'a Input,
     current_schema: Option<&'a str>,
     catalog: &'a CatalogSnapshot,
+    dialect: &'a dyn Dialect,
     cancelled: &dyn Fn() -> bool,
 ) -> Option<Scope<'a>> {
     if cancelled() {
@@ -87,6 +93,7 @@ pub(super) fn analyze<'a>(
         tokens: &input.tokens,
         catalog,
         current_schema,
+        dialect,
         work: MAX_WORK,
     };
     for at in 0..scope.tree.steps.len() {
@@ -190,7 +197,8 @@ impl<'a> Scope<'a> {
         if !matches!(
             clause,
             parser::Clause::GroupBy | parser::Clause::Having | parser::Clause::OrderBy
-        ) {
+        ) || (clause == parser::Clause::Having && self.dialect.grammar() == Grammar::Postgres)
+        {
             return Vec::new();
         }
         let aliases = block.items.iter().filter_map(|item| match item {
@@ -252,7 +260,11 @@ impl<'a> Scope<'a> {
         match &own[..] {
             [own, _] => self.same_table(&own.text, &schema.text),
             _ => {
-                matches!(self.relations[block][at], Relation::Table(_) | Relation::Missing)
+                if let Relation::Table(id) = self.relations[block][at] {
+                    let table = self.catalog.object_by_id(id);
+                    return table.is_some_and(|t| self.same_table(t.schema().name(), &schema.text));
+                }
+                matches!(self.relations[block][at], Relation::Missing)
                     && self.current_schema.is_some_and(|s| self.same_table(s, &schema.text))
             }
         }
@@ -262,25 +274,40 @@ impl<'a> Scope<'a> {
 
     fn resolve(&mut self, block: BlockId, at: usize) -> Relation {
         let source = &self.tree.blocks[block].sources[at];
+        let postgres = self.dialect.grammar() == Grammar::Postgres;
         let output = match &source.origin {
-            Origin::Function => return Relation::Unknown,
+            Origin::Function if source.columns.is_empty() => return Relation::Unknown,
+            // Its list names them all.
+            Origin::Function => return Relation::Query(renamed(Rc::default(), &source.columns)),
+            Origin::Excluded => Some(Rc::new(
+                self.relations[block].first().map(|r| self.columns(r)).unwrap_or_default(),
+            )),
             Origin::Table(names) => {
-                let [name] = &names[..] else { return self.table(names) };
-                let hops = MAX_WORK.min(self.work);
-                let mut looked = 0;
-                let cte = self
-                    .tree
-                    .ctes_from(source.ctes)
-                    .take(hops)
-                    .inspect(|_| looked += 1)
-                    .find(|(_, cte)| self.same_table(&cte.name.text, &name.text));
-                let found = cte.map(|(id, _)| id);
-                self.work = self.work.saturating_sub(looked);
-                return match found {
-                    Some(id) => self.cte_output(id).map_or(Relation::Unknown, Relation::Query),
-                    None if looked == hops && hops > 0 => Relation::Unknown,
-                    None => self.table(names),
+                let relation = if let [name] = &names[..] {
+                    let hops = MAX_WORK.min(self.work);
+                    let mut looked = 0;
+                    let cte = self
+                        .tree
+                        .ctes_from(source.ctes)
+                        .take(hops)
+                        .inspect(|_| looked += 1)
+                        .find(|(_, cte)| self.same_table(&cte.name.text, &name.text));
+                    let found = cte.map(|(id, _)| id);
+                    self.work = self.work.saturating_sub(looked);
+                    match found {
+                        Some(id) => self.cte_output(id).map_or(Relation::Unknown, Relation::Query),
+                        None if looked == hops && hops > 0 => Relation::Unknown,
+                        None => self.table(names),
+                    }
+                } else {
+                    self.table(names)
                 };
+                if source.columns.is_empty()
+                    || matches!(relation, Relation::Missing | Relation::Unknown)
+                {
+                    return relation;
+                }
+                Some(Rc::new(self.columns(&relation)))
             }
             Origin::Derived(query) => {
                 self.tree.first_block(*query).and_then(|b| self.outputs[b].clone())
@@ -295,7 +322,19 @@ impl<'a> Scope<'a> {
                 }))
             }
         };
-        output.map_or(Relation::Unknown, |o| Relation::Query(renamed(o, &source.columns)))
+        let names = &source.columns;
+        output.map_or(Relation::Unknown, |output| {
+            // PostgreSQL accepts fewer names than columns. The others keep theirs.
+            let rest = postgres && !names.is_empty() && names.len() < output.columns.len();
+            let (left, complete) = (output.clone(), output.complete || names.is_empty());
+            let mut renamed = renamed(output, names);
+            if rest || (postgres && !complete) {
+                let all = Rc::make_mut(&mut renamed);
+                all.columns.extend(left.columns.iter().skip(names.len()).cloned());
+                all.complete = complete;
+            }
+            Relation::Query(renamed)
+        })
     }
 
     fn table(&self, names: &[Name<'_>]) -> Relation {
@@ -304,6 +343,9 @@ impl<'a> Scope<'a> {
             [schema, table] => (Some(&*schema.text), table),
             _ => return Relation::Unknown,
         };
+        if names.len() == 1 && !self.dialect.implicit_schemas().is_empty() {
+            return self.searched(&table.text);
+        }
         let Some(schema) = schema.and_then(|name| self.catalog.schema(name)) else {
             return Relation::Unknown;
         };
@@ -312,6 +354,22 @@ impl<'a> Scope<'a> {
             None if schema.stage() == LoadStage::Structure => Relation::Missing,
             None => Relation::Unknown,
         }
+    }
+
+    /// Finds a table without a schema's name, where the server looks in several.
+    fn searched(&self, table: &str) -> Relation {
+        let names = self.dialect.implicit_schemas().iter().copied();
+        let known = self.current_schema.into_iter().chain(names);
+        let mut found = known.filter_map(|name| self.catalog.schema(name)?.relation(table));
+        if let Some(found) = found.next() {
+            return Relation::Table(found.id());
+        }
+        // The search path may hold any other schema too.
+        let mut schemas = self.catalog.schemas();
+        let certain = schemas.len() > 0
+            && self.current_schema.is_some_and(|name| self.catalog.schema(name).is_some())
+            && schemas.all(|s| s.stage() == LoadStage::Structure && s.relation(table).is_none());
+        if certain { Relation::Missing } else { Relation::Unknown }
     }
 
     fn output(&mut self, block: BlockId) -> Output {
@@ -387,6 +445,9 @@ impl<'a> Scope<'a> {
             return star;
         }
         for at in 0..self.relations[block].len() {
+            if matches!(self.tree.blocks[block].sources[at].origin, Origin::Excluded) {
+                continue;
+            }
             star.add(at, self.columns(&self.relations[block][at]));
             if star.columns.len() > MAX_COLUMNS {
                 star.complete = false;
@@ -484,17 +545,17 @@ fn same_ignoring_case(a: &str, b: &str) -> bool {
 }
 
 /// Describes the statement at the cursor, for debugging.
-pub(super) fn describe(
+pub(crate) fn describe(
     text: &str,
     cursor: usize,
-    dialect: &MySql,
+    dialect: &dyn Dialect,
     current_schema: Option<&str>,
     catalog: &CatalogSnapshot,
 ) -> String {
     let Some(input) = parser::at_cursor(text, cursor, dialect) else {
         return format!("at: {}\n", print::position(&Position::Nothing));
     };
-    analyze(text, &input, current_schema, catalog, &|| false)
+    analyze(text, &input, current_schema, catalog, dialect, &|| false)
         .map(|scope| scope.to_string())
         .unwrap_or_default()
 }

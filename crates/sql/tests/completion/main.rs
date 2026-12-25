@@ -9,7 +9,8 @@ mod proof;
 use std::{env, fs, io::Write, path::PathBuf};
 
 use format::Case;
-use raptor_sql::mysql::MySql;
+use raptor_catalog::CatalogSnapshot;
+use raptor_sql::{Language, mysql::MySql, postgres::Postgres};
 
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/completion")
@@ -37,6 +38,15 @@ fn all_cases() -> Vec<Case> {
     cases
 }
 
+/// The language that a case is written in, as its server reads it.
+fn language(case: &Case, catalog: &CatalogSnapshot) -> Box<dyn Language> {
+    if case.postgres {
+        Box::new(Postgres::new(catalog.settings()))
+    } else {
+        Box::new(MySql::new(catalog.settings()))
+    }
+}
+
 /// Prints even when the test passes, which `println!` does not.
 fn say(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
@@ -53,7 +63,7 @@ fn completion_cases() {
             continue;
         }
         let catalog = catalogs::for_case(&case);
-        let result = check::run(&case, &MySql::new(catalog.settings()), &catalog);
+        let result = check::run(&case, &*language(&case, &catalog), &catalog);
         match result {
             Ok(()) if case.pending && wanted.is_none() => {
                 pending += 1;

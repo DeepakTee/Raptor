@@ -1,0 +1,315 @@
+# What differs in PostgreSQL. The other files hold what both have.
+language: postgres
+
+case: pg columns of an alias
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT o.| FROM orders o
+exactly: id, customer_id, status, total, created_at
+
+case: pg names are folded
+rule: postgres.names
+catalog: postgres
+sql: SELECT O.| FROM Orders AS o
+exactly: id, customer_id, status, total, created_at
+
+case: pg quoted names are not folded
+rule: postgres.names
+catalog: postgres
+sql: SELECT o.| FROM "Orders" AS o
+popup: none
+
+case: pg capitals get quotes
+rule: postgres.names
+catalog: postgres
+sql: SELECT o.| FROM odd o
+exactly: id, Mixed Case, Name
+inserts: Mixed Case => "Mixed Case"
+inserts: Name => "Name"
+inserts: id => id
+
+case: pg an open quote
+rule: postgres.names
+catalog: postgres
+sql: SELECT "Mix| FROM odd
+first: Mixed Case
+result: Mixed Case => SELECT "Mixed Case" FROM odd
+
+case: pg reserved table
+rule: postgres.names
+catalog: postgres
+sql: SELECT * FROM grou|
+first: group
+inserts: group => "group"
+
+case: pg tables of public need no schema
+rule: postgres.path
+catalog: postgres
+sql: SELECT * FROM settin|
+first: settings
+inserts: settings => settings
+
+case: pg a hidden table of public needs its schema
+rule: postgres.path
+catalog: postgres
+sql: SELECT * FROM ord|
+inserts: orders => orders
+inserts: orders => public.orders
+
+case: pg other schemas need a name
+rule: postgres.path
+catalog: postgres
+sql: SELECT * FROM invoi|
+inserts: invoices => billing.invoices
+
+case: pg columns of a table in public
+rule: postgres.path
+catalog: postgres
+sql: SELECT s.| FROM settings s
+exactly: id, value
+
+case: pg columns of a system table
+rule: postgres.path
+catalog: postgres
+sql: SELECT c.| FROM pg_class c
+exactly: oid, relname
+
+case: pg join condition
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT * FROM orders o JOIN customers c ON |
+first: o.customer_id = c.id
+inline: o.customer_id = c.id
+
+case: pg returning of an update
+rule: postgres.grammar
+catalog: postgres
+sql: UPDATE orders SET total = 1 WHERE id = 1 RETURNING cust|
+first: customer_id
+
+case: pg returning of an insert
+rule: postgres.grammar
+catalog: postgres
+sql: INSERT INTO customers (name) VALUES ('a') RETURNING em|
+first: email
+
+case: pg returning is offered
+rule: postgres.grammar
+catalog: postgres
+sql: DELETE FROM orders WHERE id = 1 ret|
+first: RETURNING
+exclude: LIMIT, ORDER BY
+
+case: pg returning of a cte
+rule: postgres.grammar
+catalog: postgres
+sql: WITH gone AS (DELETE FROM orders RETURNING id, total AS lost) SELECT g.| FROM gone g
+exactly: id, lost
+
+case: pg excluded
+rule: postgres.grammar
+catalog: postgres
+sql: INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.|
+exactly: id, name, email
+
+case: pg conflict column
+rule: postgres.grammar
+catalog: postgres
+sql: INSERT INTO customers (id, name) VALUES (1, 'a') ON CONFLICT (na|
+first: name
+
+case: pg on conflict is offered
+rule: postgres.grammar
+catalog: postgres
+sql: INSERT INTO customers (id) VALUES (1) on|
+first: ON CONFLICT
+exclude: ON DUPLICATE KEY UPDATE
+
+case: pg insert columns
+rule: postgres.grammar
+catalog: postgres
+sql: INSERT INTO customers (name, |) VALUES ('a')
+first: id, email
+exclude: name
+
+case: pg only the target can be set
+rule: postgres.grammar
+catalog: postgres
+sql: UPDATE orders o SET | FROM customers c
+exactly: id, customer_id, status, total, created_at
+
+case: pg columns after the tables of an update
+rule: postgres.grammar
+catalog: postgres
+sql: UPDATE orders o SET total = 1 FROM customers c WHERE c.|
+exactly: id, name, email
+
+case: pg delete using
+rule: postgres.grammar
+catalog: postgres
+sql: DELETE FROM orders o USING customers c WHERE o.customer_id = c.|
+first: id, name, email
+
+case: pg allowed values
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT * FROM orders WHERE status = |
+first: 'new', 'paid', 'sent'
+
+case: pg types after a cast
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT id::big| FROM orders
+exactly: bigint, bigserial
+
+case: pg after a cast
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT id::text, o.| FROM orders o
+exactly: id, customer_id, status, total, created_at
+
+case: pg distinct on
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT DISTINCT ON (o.|) o.id FROM orders o
+exactly: id, customer_id, status, total, created_at
+
+case: pg values as a table
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT v.| FROM (VALUES (1, 'x')) AS v (number, word)
+exactly: number, word
+
+case: pg names for a function's columns
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT x.| FROM json_to_recordset('[]') AS x (a int, b text)
+exactly: a, b
+
+case: pg some columns get new names
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT x.| FROM customers AS x (number)
+exactly: number, name, email
+
+case: pg names of columns without an alias
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT x.| FROM (SELECT count(*), max(id) AS top, created_at::date FROM orders) x
+exactly: count, top, created_at
+
+case: pg expand a star
+rule: postgres.names
+catalog: postgres
+sql: SELECT *| FROM odd
+inserts: Expand to all columns => id, "Mixed Case", "Name"
+
+case: pg text after dollar quotes
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT $$ it's; $$, o.| FROM orders o
+exactly: id, customer_id, status, total, created_at
+
+case: pg nothing inside dollar quotes
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT $$ o.| $$ FROM orders o
+popup: none
+
+case: pg ilike
+rule: postgres.grammar
+catalog: postgres
+sql: SELECT * FROM customers WHERE name il|
+first: ILIKE
+
+case: pg merge
+rule: postgres.grammar
+catalog: postgres
+sql: MERGE INTO orders o USING customers c ON o.customer_id = c.id WHEN MATCHED THEN UPDATE SET to|
+first: total
+
+case: pg functions come from the server
+rule: postgres.functions
+catalog: postgres
+sql: SELECT jsonb_| FROM orders
+include: jsonb_agg, jsonb_typeof
+exclude: jsonb_set
+
+case: pg functions without a catalog
+rule: postgres.functions
+sql: SELECT jsonb_s| FROM orders
+include: jsonb_set
+
+case: pg an old server has no jsonb_set
+rule: postgres.functions
+server: 9.0.23
+sql: SELECT jsonb_s| FROM orders
+exclude: jsonb_set
+
+case: pg functions in small letters
+rule: postgres.functions
+catalog: postgres
+sql: SELECT coal| FROM orders
+first: coalesce
+inserts: coalesce => coalesce()
+
+case: pg own functions
+rule: postgres.functions
+catalog: postgres
+sql: SELECT lab| FROM orders
+include: label
+detail: label => (bigint)
+detail: label => (text, text)
+
+case: pg functions of public
+rule: postgres.functions, postgres.path
+catalog: postgres
+sql: SELECT slug| FROM orders
+first: slugify
+
+case: pg an unknown column
+rule: postgres.errors
+catalog: postgres
+sql: SELECT nme, o.totl FROM orders o
+errors: column nme, column totl
+
+case: pg an unknown table
+rule: postgres.errors
+catalog: postgres
+sql: SELECT * FROM ordrs
+errors: table ordrs
+
+case: pg a table elsewhere may be on the search path
+rule: postgres.errors
+catalog: postgres
+sql: SELECT * FROM invoices
+errors: none
+
+case: pg names that are no columns
+rule: postgres.errors
+catalog: postgres
+sql: SELECT ctid, o, row_to_json(o), o.label, count(o.*) FROM orders o WHERE xmin = 1
+errors: none
+
+case: pg correct queries
+rule: postgres.errors
+catalog: postgres
+sql: SELECT DISTINCT ON (status) id::text, created_at AT TIME ZONE 'UTC' FROM orders ORDER BY status NULLS LAST;
+sql: SELECT make_interval(days => 1), extract(epoch FROM created_at), interval '1 day' FROM orders;
+sql: INSERT INTO customers AS c (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE c.id > 1 RETURNING c.id;
+sql: UPDATE orders SET total = 1 FROM customers c WHERE c.id = customer_id RETURNING orders.id, c.name;
+sql: SELECT id INTO TEMP copy FROM orders; SELECT whatever FROM copy;
+sql: SELECT g.n FROM generate_series(1, 3) AS g (n);
+errors: none
+
+case: pg a changed search path
+rule: postgres.errors
+catalog: postgres
+sql: SET search_path = billing; SELECT nme FROM ordrs
+errors: none
+
+case: pg an error in returning
+rule: postgres.errors
+catalog: postgres
+sql: DELETE FROM orders WHERE id = 1 RETURNING nme
+errors: column nme

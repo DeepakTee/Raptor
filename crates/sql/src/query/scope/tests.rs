@@ -5,11 +5,9 @@ use raptor_catalog::test_support::{shop_and_billing, snapshot};
 
 use super::*;
 use crate::{
-    TokenKind,
-    mysql::{
-        lexer::Lexer,
-        parser::{Clause, Query},
-    },
+    Language, TokenKind,
+    mysql::MySql,
+    query::parser::{Clause, Query},
 };
 
 /// Every construct the parser knows. Each is complete and correct.
@@ -90,16 +88,16 @@ fn check(sql: &str, expected: &[(&str, &str)]) {
 fn whole(text: &str) -> Input {
     let dialect = MySql::default();
     Input {
-        tokens: Lexer::new(text, &dialect).filter(|t| !t.is_trivia()).collect(),
+        tokens: dialect.tokens(text).into_iter().filter(|t| !t.is_trivia()).collect(),
         ..Input::default()
     }
 }
 
 /// Places between tokens, from the start to the end.
 fn boundaries(sql: &str) -> Vec<usize> {
-    let tokens = Lexer::new(sql, &MySql::default()).filter(|t| !t.is_trivia()).count();
+    let tokens = MySql::default().tokens(sql).into_iter().filter(|t| !t.is_trivia()).count();
     let mut found = Vec::with_capacity(tokens + 1);
-    for token in Lexer::new(sql, &MySql::default()) {
+    for token in MySql::default().tokens(sql) {
         if token.kind == TokenKind::Whitespace {
             found.push(token.span.end);
         } else {
@@ -158,10 +156,10 @@ fn the_cursor_does_not_hide_tables_behind_it() {
     };
     for sql in CONSTRUCTS {
         let input = whole(sql);
-        let complete = analyze(sql, &input, Some("shop"), catalog, &|| false).unwrap();
+        let complete = analyze(sql, &input, Some("shop"), catalog, &dialect, &|| false).unwrap();
         for cursor in boundaries(sql) {
             let Some(input) = parser::at_cursor(sql, cursor, &dialect) else { continue };
-            let scope = analyze(sql, &input, Some("shop"), catalog, &|| false).unwrap();
+            let scope = analyze(sql, &input, Some("shop"), catalog, &dialect, &|| false).unwrap();
             if matches!(scope.position(), Position::Value { .. } | Position::AfterValue(_)) {
                 let (before, after) = sql.split_at(cursor);
                 assert_eq!(tables(&scope), tables(&complete), "{before}|{after}\n{scope}");
@@ -321,7 +319,7 @@ fn a_newer_request_stops_the_work() {
     for allowed in 0..2 {
         let asked = std::cell::Cell::new(0);
         let cancelled = || asked.replace(asked.get() + 1) >= allowed;
-        assert!(analyze(sql, &input, None, catalog, &cancelled).is_none());
+        assert!(analyze(sql, &input, None, catalog, &MySql::default(), &cancelled).is_none());
     }
 }
 

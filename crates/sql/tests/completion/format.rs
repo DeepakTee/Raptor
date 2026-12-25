@@ -23,6 +23,8 @@ pub struct Case {
     pub ignore_case: bool,
     pub recent: Vec<String>,
     pub trigger: CompletionTrigger,
+    /// PostgreSQL instead of MySQL.
+    pub postgres: bool,
     pub pending: bool,
     pub expect: Vec<Expect>,
 }
@@ -149,6 +151,7 @@ impl Case {
             ignore_case: false,
             recent: Vec::new(),
             trigger: CompletionTrigger::Invoked,
+            postgres: false,
             pending,
             expect: Vec::new(),
         }
@@ -217,6 +220,7 @@ pub fn parse(file: &str, text: &str) -> Result<Vec<Case>, Vec<String>> {
     let mut mistakes = Vec::new();
     let mut names = HashSet::new();
     let mut all_pending = false;
+    let mut all_postgres = false;
     for (number, line) in text.lines().enumerate() {
         let place = format!("{file}:{}", number + 1);
         if line.trim().is_empty() || line.starts_with('#') {
@@ -234,9 +238,10 @@ pub fn parse(file: &str, text: &str) -> Result<Vec<Case>, Vec<String>> {
                 if !names.insert(value.to_owned()) {
                     mistakes.push(format!("{place}: another case is called `{value}`"));
                 }
-                cases.push(Case::new(value, place, all_pending));
+                cases.push(Case { postgres: all_postgres, ..Case::new(value, place, all_pending) });
             }
             ("pending", None) => all_pending = true,
+            ("language", None) if value == "postgres" => all_postgres = true,
             (_, None) => mistakes.push(format!("{place}: a case starts with `case: name`")),
             (_, Some(case)) => {
                 if let Err(mistake) = case.set(key, value) {

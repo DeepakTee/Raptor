@@ -3,11 +3,10 @@
 
 use std::collections::HashSet;
 
-use raptor_catalog::CatalogSnapshot;
+use raptor_catalog::{CatalogSnapshot, ObjectKind, ObjectView};
 
 use super::{
-    MySql,
-    lexer::Lexer,
+    Dialect, Grammar,
     parser::{self, BlockKind, Clause, ColumnName, Input, Item, Origin, unquote},
     scope::{self, Relation, Scope},
 };
@@ -15,7 +14,7 @@ use crate::{Diagnostic, DiagnosticKind, Span, Token, TokenKind, split::split_tok
 
 /// Statements whose names are all read as tables and columns.
 const CHECKED: &[&str] =
-    &["SELECT", "WITH", "(", "TABLE", "INSERT", "REPLACE", "UPDATE", "DELETE", "EXPLAIN"];
+    &["SELECT", "WITH", "(", "TABLE", "INSERT", "REPLACE", "UPDATE", "DELETE", "MERGE", "EXPLAIN"];
 
 /// Words that are no columns in some places, although they are not reserved.
 const NOT_COLUMNS: &[&str] = &[
@@ -33,18 +32,22 @@ const NOT_COLUMNS: &[&str] = &[
     "YEAR",
 ];
 
-pub(super) fn diagnose(
+pub(crate) fn diagnose(
     text: &str,
     current_schema: Option<&str>,
     catalog: &CatalogSnapshot,
-    dialect: &MySql,
+    dialect: &dyn Dialect,
 ) -> Vec<Diagnostic> {
-    let tokens: Vec<_> = Lexer::new(text, dialect).collect();
+    let tokens = dialect.tokens(text);
     let statements: Vec<_> = split_tokens(text.len(), tokens.iter().copied())
         .into_iter()
-        .map(|s| parser::whole(&tokens, s.extent))
+        .map(|s| parser::whole(text, &tokens, s.extent, dialect.grammar()))
         .collect();
     let changed = changed_tables(text, &statements);
+    let postgres = dialect.grammar() == Grammar::Postgres;
+    if postgres && statements.iter().any(|s| sets_search_path(text, s)) {
+        return Vec::new(); // names may mean something else then
+    }
     let mut found = Vec::new();
     let mut in_program = false;
     for input in &statements {
@@ -62,12 +65,13 @@ pub(super) fn diagnose(
             in_program = creates && body && !word(input.tokens.len() - 1);
             continue;
         }
-        let Some(scope) = scope::analyze(text, input, current_schema, catalog, &|| false) else {
+        let Some(scope) = scope::analyze(text, input, current_schema, catalog, dialect, &|| false)
+        else {
             continue;
         };
         // Something was not understood, so the rest may be wrong as well.
         if scope.tree.gaps == 0 {
-            check(&scope, catalog, &changed, &mut found);
+            check(&scope, catalog, dialect, &changed, &mut found);
         }
     }
     found
@@ -99,6 +103,17 @@ fn changed_tables(text: &str, statements: &[Input]) -> HashSet<String> {
     let mut found = HashSet::new();
     for input in statements {
         let words = Words { text, tokens: &input.tokens };
+        for at in (1..input.tokens.len()).filter(|&at| words.is(at, &["INTO"])) {
+            // `SELECT … INTO TEMP TABLE x`
+            let next = (at + 1..at + 5)
+                .find(|&n| !words.is(n, &["TEMP", "TEMPORARY", "UNLOGGED", "TABLE"]));
+            if words.is(0, &["SELECT", "WITH"])
+                && !words.is(at - 1, &["INSERT", "MERGE"])
+                && let Some(next) = next
+            {
+                found.insert(unquote(words.piece(next)).to_lowercase());
+            }
+        }
         if !words.is(0, &["CREATE", "ALTER", "RENAME"]) {
             continue;
         }
@@ -119,6 +134,7 @@ fn changed_tables(text: &str, statements: &[Input]) -> HashSet<String> {
 fn check(
     scope: &Scope<'_>,
     catalog: &CatalogSnapshot,
+    dialect: &dyn Dialect,
     changed: &HashSet<String>,
     found: &mut Vec<Diagnostic>,
 ) {
@@ -153,6 +169,8 @@ fn check(
     for column in &scope.tree.names {
         if let Some(name) = column.names.last()
             && is_missing(scope, catalog, column)
+            && !(dialect.grammar() == Grammar::Postgres
+                && may_be_row(scope, catalog, dialect, column))
         {
             let message = format!("No table in this query has a column `{}`.", name.text);
             add(found, name.span, DiagnosticKind::UnknownColumn, message);
@@ -164,6 +182,32 @@ fn add(found: &mut Vec<Diagnostic>, span: Span, kind: DiagnosticKind, message: S
     if !found.iter().rev().take(50).any(|d| d.span == span) {
         found.push(Diagnostic { span, kind, message });
     }
+}
+
+/// `SET search_path` or `set_config('search_path', …)`.
+fn sets_search_path(text: &str, input: &Input) -> bool {
+    let words = Words { text, tokens: &input.tokens };
+    (0..input.tokens.len()).any(|at| unquote(words.piece(at)).eq_ignore_ascii_case("search_path"))
+        && !words.is(0, &["SHOW"])
+}
+
+/// Whether a name can also be a hidden column, a whole row as in `count(o)`, or a
+/// function as in `o.total_price`.
+fn may_be_row(
+    scope: &Scope<'_>,
+    catalog: &CatalogSnapshot,
+    dialect: &dyn Dialect,
+    column: &ColumnName<'_>,
+) -> bool {
+    let Some((name, qualifier)) = column.names.split_last() else { return false };
+    if dialect.hidden_columns().contains(&&*name.text) {
+        return true;
+    }
+    if qualifier.is_empty() {
+        return scope.qualified_source(column.env.view, &column.names).is_some();
+    }
+    let is_function = |o: ObjectView<'_>| o.kind() == ObjectKind::Function && o.name() == name.text;
+    catalog.schemas().any(|s| s.objects_with_prefix(&name.text).any(is_function))
 }
 
 /// Whether no source that a column could come from has it.

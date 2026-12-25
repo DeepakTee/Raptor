@@ -36,7 +36,10 @@ impl<'a> Place<'a> {
 
 /// Reserved words that stand for a value.
 const CONSTANTS: &[&str] = &[
+    "CURRENT_CATALOG",
     "CURRENT_DATE",
+    "CURRENT_ROLE",
+    "CURRENT_SCHEMA",
     "CURRENT_TIME",
     "CURRENT_TIMESTAMP",
     "CURRENT_USER",
@@ -46,7 +49,10 @@ const CONSTANTS: &[&str] = &[
     "LOCALTIMESTAMP",
     "MAXVALUE",
     "NULL",
+    "SESSION_USER",
+    "SYSTEM_USER",
     "TRUE",
+    "USER",
     "UTC_DATE",
     "UTC_TIME",
     "UTC_TIMESTAMP",
@@ -66,6 +72,7 @@ const OPERATORS: &[&str] = &[
     "ELSE",
     "END",
     "EXISTS",
+    "ILIKE",
     "IN",
     "INTERVAL",
     "IS",
@@ -74,8 +81,10 @@ const OPERATORS: &[&str] = &[
     "OF",
     "OR",
     "OVER",
+    "OVERLAPS",
     "REGEXP",
     "RLIKE",
+    "SIMILAR",
     "THEN",
     "WHEN",
     "XOR",
@@ -85,7 +94,7 @@ const OPERATORS: &[&str] = &[
 /// it is a window's name.
 const WORD_FIRST: &[&str] = &["EXTRACT", "GET_FORMAT", "OVER", "TIMESTAMPADD", "TIMESTAMPDIFF"];
 /// Functions with `FROM` between their arguments.
-const WITH_FROM: &[&str] = &["EXTRACT", "MID", "SUBSTR", "SUBSTRING", "TRIM"];
+const WITH_FROM: &[&str] = &["EXTRACT", "MID", "OVERLAY", "SUBSTR", "SUBSTRING", "TRIM"];
 
 /// How far an expression has been read.
 struct Progress<'a> {
@@ -227,6 +236,23 @@ impl<'a> Parser<'a> {
                 return Part::Parentheses { function: None, compared: None };
             }
             TokenKind::Operator if self.is_symbol(at, "*") && progress.expects_value => {}
+            TokenKind::Operator if self.is_symbol(at, "::") => {
+                self.at += 1;
+                self.type_name();
+                return Part::Nothing; // still the same value
+            }
+            TokenKind::Punctuation if self.is_postgres() && self.is_symbol(at, "[") => {
+                self.brackets(place);
+                return Part::Value(None);
+            }
+            TokenKind::Punctuation
+                if self.is_postgres() && self.is_symbol(at, ".") && !progress.expects_value =>
+            {
+                // `(row).field`, `(row).*` or a collation's name
+                self.at += 1;
+                self.at += usize::from(self.is_symbol(self.at, "*") || self.is_name(self.at));
+                return Part::Value(None);
+            }
             TokenKind::Operator => {
                 let is = |symbols: &[&str]| symbols.iter().any(|s| self.is_symbol(at, s));
                 progress.compared = progress.lone.take().filter(|_| is(&["=", "<>", "!=", "<=>"]));
@@ -234,7 +260,7 @@ impl<'a> Parser<'a> {
                 self.at += 1;
                 return Part::Operator;
             }
-            TokenKind::ReservedWord => return self.reserved_part(progress),
+            TokenKind::ReservedWord => return self.reserved_part(place, progress),
             _ => {
                 self.gap();
                 return Part::Nothing;
@@ -246,6 +272,12 @@ impl<'a> Parser<'a> {
 
     fn name_part(&mut self, place: &Place<'a>, progress: &mut Progress<'a>) -> Part<'a> {
         let at = self.at;
+        if self.is_postgres()
+            && !self.is_cursor(at)
+            && let Some(part) = self.postgres_word(progress)
+        {
+            return part;
+        }
         if !progress.expects_value && !self.is_cursor(at) {
             let calls = self.is_symbol(at + 1, "(");
             if progress.interval {
@@ -302,10 +334,86 @@ impl<'a> Parser<'a> {
         Part::Value(Some(dotted.names))
     }
 
-    fn reserved_part(&mut self, progress: &mut Progress<'a>) -> Part<'a> {
+    /// Words of PostgreSQL that are names in other places.
+    #[inline(never)]
+    fn postgres_word(&mut self, progress: &mut Progress<'a>) -> Option<Part<'a>> {
+        let at = self.at;
+        let next = |words: &[&str]| self.is_word(at + 1, words);
+        // `f(name => 1)`: the name of a parameter.
+        if self.is_symbol(at + 1, "=>") || self.is_symbol(at + 1, ":=") {
+            self.at += 2;
+            return Some(Part::Operator);
+        }
+        if self.is_word(at, &["GROUPING"]) && next(&["SETS"]) {
+            self.at += 2;
+            return Some(call("GROUPING SETS"));
+        }
+        if progress.expects_value {
+            // `timestamp with time zone '…'`
+            let zone = self.is_word(at, &["TIME", "TIMESTAMP"])
+                && next(&["WITH", "WITHOUT"])
+                && self.kind(at + 4) == Some(TokenKind::Text);
+            self.at += if zone { 4 } else { 0 };
+            return zone.then_some(Part::Nothing);
+        }
+        if self.is_word(at, &["AT"]) && next(&["TIME"]) {
+            self.at += 3;
+            return Some(Part::Operator);
+        }
+        if self.is_word(at, &["NULLS"]) && (progress.ordered || next(&["FIRST", "LAST"])) {
+            self.at += 1 + usize::from(next(&["FIRST", "LAST"]));
+            progress.ordered = true;
+            return Some(Part::Nothing);
+        }
+        if self.is_word(at, &["WITHIN"]) && next(&["GROUP"]) && self.is_symbol(at + 2, "(") {
+            self.at += 2;
+            return Some(call("OVER"));
+        }
+        if self.is_word(at, &["ESCAPE"]) {
+            self.at += 1;
+            return Some(Part::Operator);
+        }
+        None
+    }
+
+    /// Reads `[…]`: the elements of an array, an index or a slice.
+    fn brackets(&mut self, outside: &Place<'a>) {
+        self.at += 1;
+        let place = Place { inside: true, first: false, ..Place::new(outside.clause) };
+        loop {
+            self.expression(&place);
+            if self.accept_symbol("]") || !self.accept_symbol(",") {
+                return;
+            }
+        }
+    }
+
+    fn reserved_part(&mut self, place: &Place<'a>, progress: &mut Progress<'a>) -> Part<'a> {
         let at = self.at;
         let calls = self.is_symbol(at + 1, "(");
         self.at += 1;
+        if self.is_postgres() {
+            if calls && self.is_word(at, &["ALL", "ANY", "SOME"]) {
+                return Part::Parentheses { function: None, compared: None };
+            }
+            if calls && self.is_word(at, &["FILTER"]) {
+                self.at += 1;
+                self.accept_word(&["WHERE"]);
+                self.expression(&Place { inside: true, ..Place::new(place.clause) });
+                self.accept_symbol(")");
+                return Part::Value(None);
+            }
+            if self.is_word(at, &["ARRAY"]) && self.is_symbol(at + 1, "[") {
+                return Part::Nothing; // the brackets are next
+            }
+            if self.is_word(at, &["DISTINCT"]) && self.is_word(at + 1, &["FROM"]) {
+                self.at += 1; // IS DISTINCT FROM
+                return Part::Operator;
+            }
+            if self.is_word(at, &["ISNULL", "NOTNULL"]) {
+                return Part::Value(None);
+            }
+        }
         if calls && self.is_word(at, &["IN"]) {
             return Part::Parentheses { function: None, compared: progress.lone.take() };
         }
@@ -352,8 +460,15 @@ impl<'a> Parser<'a> {
         if self.is_word(at, &["WITH"]) && self.is_word(at + 1, &["ROLLUP"]) {
             return false;
         }
+        if self.is_postgres() && place.clause == Clause::Limit && self.is_word(at, &["ROW", "ROWS"])
+        {
+            return true;
+        }
         match place.function.as_deref() {
             Some("OVER") if self.is_word(at, &["ROWS", "RANGE", "GROUPS"]) => return true,
+            // `ON CONFLICT (a) WHERE b DO …` and `WHEN MATCHED AND c THEN …`
+            Some("DO") if self.is_word(at, &["DO"]) => return true,
+            Some("MERGE") if self.is_word(at, &["THEN", "WHEN"]) => return true,
             Some("AGAINST") if self.is_word(at, &["IN", "WITH"]) => return true,
             Some("JSON_TABLE") if self.is_word(at, &["COLUMNS"]) => return true,
             Some("JSON_VALUE") if self.is_word(at, &["RETURNING"]) => return true,
@@ -373,7 +488,8 @@ impl<'a> Parser<'a> {
     /// `N'…'`, `_utf8mb4'…'`, `DATE '…'` and `{d '…'}`.
     fn introduces_text(&self, at: usize) -> bool {
         self.kind(at + 1) == Some(TokenKind::Text)
-            && (self.is_word(at, &["N", "DATE", "TIME", "TIMESTAMP"])
+            && (self.is_postgres()
+                || self.is_word(at, &["N", "DATE", "TIME", "TIMESTAMP"])
                 || (self.kind(at) == Some(TokenKind::Word) && self.piece(at).starts_with('_'))
                 || (at > 0 && self.is_symbol(at - 1, "{")))
     }
@@ -390,6 +506,9 @@ impl<'a> Parser<'a> {
         }
         let open = self.at;
         self.at += 1;
+        if self.is_postgres() && function.as_deref() == Some("ROWS FROM") {
+            return self.skip_to_close();
+        }
         let is = |names: &[&str]| function.as_deref().is_some_and(|f| names.contains(&f));
         if is(WORD_FIRST) && !self.is_cursor(self.at) && self.kind(self.at) == Some(TokenKind::Word)
         {
@@ -418,7 +537,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             // An unclosed call leaves FROM to the query, unless it always has one.
-            let own = self.close[open].is_some() || is(&["EXTRACT"]);
+            let own = self.close[open].is_some() || is(&["EXTRACT", "OVERLAY"]);
             let more = is(WITH_FROM) && own && !took_from;
             if (more && self.accept_word(&["FROM"]))
                 || (is(WITH_FROM) && self.accept_word(&["FOR"]))

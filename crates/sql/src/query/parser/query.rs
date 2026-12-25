@@ -1,9 +1,9 @@
 //! Queries: CTEs, unions, select lists, joins and clauses.
 
 use super::{
-    BlockId, BlockKind, Clause, Cte, Dotted, Item, Merge, Name, Origin, Parser, Position, Query,
-    QueryId, SET_OPERATORS, Source, Sources, Step, TableUse, Term, TokenKind, View,
-    expression::Place, input::unquote,
+    BlockId, BlockKind, Clause, Cte, Dotted, Item, Merge, Name, Origin, POSTGRES_TAIL, Parser,
+    Position, Query, QueryId, SET_OPERATORS, Source, Sources, Step, TableUse, Term, TokenKind,
+    View, expression::Place, input::unquote,
 };
 
 const SELECT_OPTIONS: &[&str] = &[
@@ -55,6 +55,9 @@ impl<'a> Parser<'a> {
             self.tree.ctes.push(Cte { name, columns, query: None, before });
             let cte = self.tree.ctes.len() - 1;
             self.accept_word(&["AS"]);
+            if self.is_postgres() {
+                self.skip_words(&["NOT", "MATERIALIZED"]);
+            }
             if recursive {
                 self.env.ctes = Some(cte);
             }
@@ -67,6 +70,15 @@ impl<'a> Parser<'a> {
                 self.accept_cursor(Position::Unknown); // AS or a parenthesis
             }
             self.env.ctes = Some(cte);
+            if self.is_postgres() && self.is_word(self.at, &["SEARCH", "CYCLE"]) {
+                self.tree.gaps += 1; // it adds columns
+                while !self.is_end(self.at)
+                    && !self.is_symbol(self.at, ",")
+                    && !self.is_change(self.at)
+                {
+                    self.at += 1;
+                }
+            }
             if !self.accept_symbol(",") {
                 break;
             }
@@ -79,7 +91,16 @@ impl<'a> Parser<'a> {
         self.with_clause();
         // A recursive one refers to its first select, so set this first.
         self.tree.ctes[cte].query = Some(self.tree.queries.len());
-        self.query_body(outer);
+        if self.is_postgres() && self.is_change(self.at) {
+            let query = self.tree.queries.len();
+            self.tree.queries.push(Query::default());
+            if let Some(block) = self.change() {
+                self.tree.queries[query].first = Some(Term::Block(block));
+                self.tree.steps.push(Step::Output(block));
+            }
+        } else {
+            self.query_body(outer);
+        }
         self.env = saved;
     }
 
@@ -114,8 +135,7 @@ impl<'a> Parser<'a> {
             self.skip_words(&["ALL", "DISTINCT"]);
             in_union = true;
         }
-        if (in_union || !bare) && self.is_word(self.at, &["ORDER", "LIMIT", "INTO", "FOR", "LOCK"])
-        {
+        if (in_union || !bare) && self.is_tail(self.at) {
             let tail = self.new_block(BlockKind::Tail(query), outer);
             self.seeing(tail, Sources::ALL, |p| p.clauses(tail, false));
         }
@@ -128,7 +148,15 @@ impl<'a> Parser<'a> {
         self.tree.queries[query].first.get_or_insert(Term::Block(block));
         self.seeing(block, Sources::ALL, |p| {
             if p.accept_word(&["SELECT"]) {
-                p.skip_words(SELECT_OPTIONS);
+                if p.is_postgres() {
+                    p.skip_words(&["ALL", "DISTINCT"]);
+                    if p.is_word(p.at, &["ON"]) && p.is_symbol(p.at + 1, "(") {
+                        p.at += 1;
+                        p.parenthesized(&Place::new(Clause::OrderBy), Some(String::new()), None);
+                    }
+                } else {
+                    p.skip_words(SELECT_OPTIONS);
+                }
                 let mut first = true;
                 loop {
                     p.item(block, first);
@@ -158,9 +186,10 @@ impl<'a> Parser<'a> {
     /// Reads `ROW(…), ROW(…)`, whose columns are called `column_0` and so on.
     fn rows(&mut self, block: BlockId) {
         let mut first = true;
+        let postgres = self.is_postgres();
         loop {
             self.accept_cursor(Position::Unknown); // ROW
-            if !self.accept_word(&["ROW"]) {
+            if !(self.accept_word(&["ROW"]) || (postgres && self.is_symbol(self.at, "("))) {
                 break;
             }
             self.accept_symbol("(");
@@ -168,7 +197,12 @@ impl<'a> Parser<'a> {
             loop {
                 self.expression(&Place { first: count == 0, ..Place::new(Clause::Values) });
                 if first {
-                    let name = format!("column_{count}").into();
+                    let name = if postgres {
+                        format!("column{}", count + 1)
+                    } else {
+                        format!("column_{count}")
+                    }
+                    .into();
                     let item = Item::Value { name, aliased: false, column: None };
                     self.block(block).items.push(item);
                 }
@@ -181,6 +215,24 @@ impl<'a> Parser<'a> {
             first = false;
             if !self.accept_symbol(",") {
                 break;
+            }
+        }
+    }
+
+    /// Reads `RETURNING …` if it is next.
+    pub(super) fn returning(&mut self, block: BlockId) {
+        if !self.is_postgres() || !self.accept_word(&["RETURNING"]) {
+            return;
+        }
+        let mut first = true;
+        loop {
+            self.item(block, first);
+            first = false;
+            while !self.is_end(self.at) && !self.is_symbol(self.at, ",") {
+                self.gap();
+            }
+            if !self.accept_symbol(",") {
+                return;
             }
         }
     }
@@ -232,7 +284,8 @@ impl<'a> Parser<'a> {
         let is_alias = matches!(
             self.kind(self.at),
             Some(TokenKind::Word | TokenKind::QuotedName | TokenKind::Text)
-        ) || (named && self.is_cursor(self.at));
+        ) || (named && self.is_cursor(self.at))
+            || (named && self.is_postgres() && self.kind(self.at) == Some(TokenKind::ReservedWord));
         let alias = (is_alias && (named || end > start)).then_some(self.at);
         self.at += usize::from(alias.is_some());
         self.accept_cursor(Position::AfterItem(Clause::Select));
@@ -240,8 +293,10 @@ impl<'a> Parser<'a> {
             return;
         }
         let name = match (alias, &column) {
+            (Some(at), _) if self.is_postgres() => self.name(at).text,
             (Some(at), _) => unquote(self.piece(at)),
             (None, Some(names)) => names.last().map(|n| n.text.clone()).unwrap_or_default(),
+            (None, None) if self.is_postgres() => self.postgres_column(start, end),
             (None, None) => {
                 let span = self.tokens[start].span.start..self.tokens[end - 1].span.end;
                 unquote_text(self.text[span].trim_end())
@@ -265,7 +320,7 @@ impl<'a> Parser<'a> {
             if self.is_close(at) || self.is_symbol(at, ";") {
                 return;
             }
-            if in_union && self.is_word(at, &["ORDER", "LIMIT", "INTO", "FOR", "LOCK"]) {
+            if in_union && self.is_tail(at) {
                 return;
             }
             if self.is_word(at, &["WITH"]) && self.is_cursor(at + 1) {
@@ -276,6 +331,7 @@ impl<'a> Parser<'a> {
             if self.is_word(at, SET_OPERATORS)
                 || self.is_word(at, &["SELECT", "WITH"])
                 || self.on_duplicate()
+                || (self.is_postgres() && self.is_word(at, &["RETURNING"]))
             {
                 return;
             }
@@ -297,6 +353,18 @@ impl<'a> Parser<'a> {
             } else if self.accept_word(&["LIMIT"]) {
                 last = Clause::Limit;
                 self.expressions(last);
+            } else if self.is_postgres() && self.accept_word(&["OFFSET"]) {
+                last = Clause::Limit;
+                self.expressions(last);
+                self.skip_words(&["ROW", "ROWS"]);
+            } else if self.is_postgres() && self.accept_word(&["FETCH"]) {
+                last = Clause::Limit;
+                self.skip_words(&["FIRST", "NEXT"]);
+                if !self.is_word(self.at, &["ROW", "ROWS"]) {
+                    self.at += 1; // how many
+                }
+                self.skip_words(&["ROW", "ROWS", "ONLY", "WITH", "TIES"]);
+                self.at = self.at.min(self.tokens.len());
             } else if self.accept_word(&["WINDOW"]) {
                 last = Clause::Window;
                 self.windows();
@@ -307,6 +375,7 @@ impl<'a> Parser<'a> {
                 while !self.is_word(self.at, NEXT)
                     && !self.is_word(self.at, &["SELECT", "ON"])
                     && !self.is_word(self.at, SET_OPERATORS)
+                    && !(self.is_postgres() && self.is_word(self.at, POSTGRES_TAIL))
                     && !self.is_symbol(self.at, ")")
                     && !self.is_symbol(self.at, ";")
                     && self.at < self.tokens.len()
@@ -315,7 +384,7 @@ impl<'a> Parser<'a> {
                         self.at += 1;
                     }
                 }
-            } else if self.is_word(at, JOIN_WORDS) || self.is_word(at, &["ON", "USING"]) {
+            } else if self.is_join(at) || self.is_word(at, &["ON", "USING"]) {
                 // A join after WHERE. Its table still counts.
                 self.joins(block);
                 if self.at == at {
@@ -327,9 +396,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `ON DUPLICATE KEY UPDATE`, which belongs to an `INSERT`.
+    /// `ON DUPLICATE KEY UPDATE` or `ON CONFLICT`, which belong to an `INSERT`.
     pub(super) fn on_duplicate(&self) -> bool {
-        self.is_word(self.at, &["ON"]) && self.is_word(self.at + 1, &["DUPLICATE"])
+        let word = if self.is_postgres() { "CONFLICT" } else { "DUPLICATE" };
+        self.is_word(self.at, &["ON"]) && self.is_word(self.at + 1, &[word])
+    }
+
+    /// Whether a word that belongs to a join is next.
+    fn is_join(&self, at: usize) -> bool {
+        self.is_word(at, JOIN_WORDS) || (self.is_postgres() && self.is_word(at, &["FULL"]))
     }
 
     /// Reads `w AS (…), v AS (…)`.
@@ -377,10 +452,10 @@ impl<'a> Parser<'a> {
                 group = count;
                 open_joins.clear();
                 self.factor(block, TableUse::From);
-            } else if self.is_word(self.at, JOIN_WORDS) {
+            } else if self.is_join(self.at) {
                 let natural = self.is_word(self.at, &["NATURAL"]);
                 let mut complete = false;
-                while !complete && self.is_word(self.at, JOIN_WORDS) {
+                while !complete && self.is_join(self.at) {
                     complete = self.is_word(self.at, &["JOIN", "STRAIGHT_JOIN"]);
                     self.at += 1;
                 }
@@ -432,8 +507,11 @@ impl<'a> Parser<'a> {
     }
 
     /// Reads one table, derived table or group of joins in parentheses.
-    fn factor(&mut self, block: BlockId, usage: TableUse) {
+    pub(super) fn factor(&mut self, block: BlockId, usage: TableUse) {
         let lateral = self.accept_word(&["LATERAL"]);
+        if self.is_postgres() {
+            self.accept_word(&["ONLY"]);
+        }
         let earlier = Sources { from: 0, to: self.block(block).sources.len() };
         let origin = if self.is_symbol(self.at, "(") {
             let open = self.at;
@@ -452,6 +530,9 @@ impl<'a> Parser<'a> {
             let query = self.query(outer);
             self.leave_query(open);
             Origin::Derived(query)
+        } else if self.is_postgres() && self.is_function() {
+            self.table_function(block, earlier);
+            Origin::Function
         } else if self.is_symbol(self.at + 1, "(")
             && !self.is_cursor(self.at)
             && (self.kind(self.at) == Some(TokenKind::Word)
@@ -479,6 +560,9 @@ impl<'a> Parser<'a> {
             return;
         };
 
+        if self.is_postgres() {
+            return self.postgres_source(block, origin, usage);
+        }
         if self.accept_word(&["PARTITION"]) && !self.accept_cursor(Position::Unknown) {
             self.skip_parentheses();
         }
@@ -495,6 +579,69 @@ impl<'a> Parser<'a> {
         }
         let ctes = self.env.ctes.filter(|_| usage != TableUse::Target);
         self.add_source(block, Source { origin, alias, columns, ctes });
+    }
+
+    /// Whether a function with or without its schema is next.
+    fn is_function(&self) -> bool {
+        let mut at = self.at;
+        while self.is_name(at) && self.is_symbol(at + 1, ".") && at < self.at + 4 {
+            at += 2;
+        }
+        let rows = self.is_word(at, &["ROWS"]) && self.is_word(at + 1, &["FROM"]);
+        rows || (!self.is_cursor(at) && self.is_name(at) && self.is_symbol(at + 1, "("))
+    }
+
+    fn table_function(&mut self, block: BlockId, earlier: Sources) {
+        if self.accept_word(&["ROWS"]) {
+            self.at += 1;
+            return self.skip_parentheses();
+        }
+        let name = self.dotted().names.pop().map(|n| n.text.to_uppercase());
+        self.seeing(block, earlier, |p| {
+            p.parenthesized(&Place::new(Clause::From), name, None);
+        });
+    }
+
+    /// Reads what follows a table or function in PostgreSQL, and adds it.
+    fn postgres_source(&mut self, block: BlockId, origin: Origin<'a>, usage: TableUse) {
+        self.accept_symbol("*");
+        if self.accept_word(&["TABLESAMPLE"]) {
+            self.gap(); // the method
+            self.skip_parentheses();
+        }
+        if self.is_word(self.at, &["WITH"]) && self.is_word(self.at + 1, &["ORDINALITY"]) {
+            self.at += 2;
+        }
+        let bare_columns = self.is_word(self.at, &["AS"]) && self.is_symbol(self.at + 1, "(");
+        self.at += usize::from(bare_columns);
+        let alias = if bare_columns { None } else { self.alias() };
+        // After INSERT INTO they are the columns to fill.
+        let columns = if alias.is_some() || bare_columns { self.new_columns() } else { Vec::new() };
+        let ctes = self.env.ctes.filter(|_| usage != TableUse::Target);
+        self.add_source(block, Source { origin, alias, columns, ctes });
+    }
+
+    /// What PostgreSQL calls a column without an alias, from the text it came from.
+    fn postgres_column(&self, start: usize, end: usize) -> std::borrow::Cow<'a, str> {
+        let mut at = start;
+        while self.is_name(at) && self.is_symbol(at + 1, ".") && at + 2 < end {
+            at += 2;
+        }
+        if self.is_word(start, &["CASE"]) {
+            return "case".into();
+        }
+        let calls = self.is_symbol(at + 1, "(")
+            && matches!(self.kind(at), Some(TokenKind::Word | TokenKind::ReservedWord));
+        // Up to the end of it, a cast, or OVER and the like.
+        let whole = |next: usize| {
+            next >= end || self.is_symbol(next, "::") || self.is_word(next, &["FILTER", "OVER"])
+        };
+        let known = if calls {
+            self.close[at + 1].is_some_and(|close| whole(close + 1))
+        } else {
+            self.is_name(at) && whole(at + 1)
+        };
+        if known { self.name(at).text } else { "?column?".into() }
     }
 
     /// Reads `AS x` or `x` if it is next.

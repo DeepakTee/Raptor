@@ -232,6 +232,6 @@ fn errors(case: &Case, found: &[Diagnostic]) -> Vec<String> {
 
 /// What the real engine offers in a case.
 pub fn list(case: &Case, catalog: &CatalogSnapshot) -> CompletionList {
-    let engine = raptor_sql::mysql::MySql::new(catalog.settings());
-    ask(case, case.cursor.unwrap_or_default(), case.trigger, &engine, catalog)
+    let engine = crate::language(case, catalog);
+    ask(case, case.cursor.unwrap_or_default(), case.trigger, &*engine, catalog)
 }

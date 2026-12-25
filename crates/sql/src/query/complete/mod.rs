@@ -1,7 +1,6 @@
 //! Collects what fits at the cursor, ranks it, and finds the inline text.
 
-mod functions;
-mod keywords;
+pub(super) mod keywords;
 mod rank;
 
 use std::collections::{HashMap, HashSet};
@@ -13,9 +12,8 @@ use raptor_catalog::{
 
 use self::rank::{Candidate, LIMIT};
 use super::{
-    MySql,
+    Dialect, Grammar,
     parser::{self, BlockKind, Clause, Name, Origin, Position, Source, Sources, TableUse, View},
-    quote::{in_backticks, quote_name},
     scope::{self, Column, Relation, Scope},
 };
 use crate::{CompletionItem, CompletionList, CompletionRequest, CompletionTrigger, ItemKind, Span};
@@ -32,10 +30,10 @@ const ALIASES: u8 = 2;
 const FUNCTIONS: u8 = 3;
 const KEYWORDS: u8 = 4;
 
-pub(super) fn complete(
+pub(crate) fn complete(
     request: &CompletionRequest<'_>,
     catalog: &CatalogSnapshot,
-    dialect: &MySql,
+    dialect: &dyn Dialect,
 ) -> CompletionList {
     let text = request.text;
     let cursor = text.floor_char_boundary(request.cursor);
@@ -47,7 +45,7 @@ pub(super) fn complete(
     };
     let Some(input) = parser::at_cursor(text, cursor, dialect) else { return list };
     let Some(scope) =
-        scope::analyze(text, &input, request.current_schema, catalog, request.cancelled)
+        scope::analyze(text, &input, request.current_schema, catalog, dialect, request.cancelled)
     else {
         return list;
     };
@@ -86,7 +84,7 @@ struct Finder<'a> {
     request: &'a CompletionRequest<'a>,
     cursor: usize,
     catalog: &'a CatalogSnapshot,
-    dialect: &'a MySql,
+    dialect: &'a dyn Dialect,
     scope: &'a Scope<'a>,
     found: Vec<Candidate<'a>>,
 }
@@ -115,7 +113,11 @@ impl<'a> Finder<'a> {
 
     /// Quotes a name if it needs it, or if the user began with a quote.
     fn quote(&self, name: &str) -> String {
-        if self.scope.typed.quoted { in_backticks(name) } else { quote_name(name, self.dialect) }
+        if self.scope.typed.quoted {
+            self.dialect.quote_always(name)
+        } else {
+            self.dialect.quote_name(name)
+        }
     }
 
     fn view(&self) -> Option<View> {
@@ -189,21 +191,22 @@ impl<'a> Finder<'a> {
             return self.after_dot();
         }
         let block = self.block_kind();
+        let words = self.dialect.keywords();
         match self.scope.position().clone() {
             Position::Nothing | Position::NewName | Position::Star => {}
-            Position::TooLarge => self.keywords(0, keywords::ANYWHERE),
+            Position::TooLarge => self.keywords(0, words.anywhere),
             Position::Unknown => {
                 if !self.typed().is_empty() {
-                    self.keywords(0, keywords::ANYWHERE);
+                    self.keywords(0, words.anywhere);
                 }
             }
             Position::StatementStart => {
-                self.keywords(0, keywords::STATEMENTS);
+                self.keywords(0, words.statements);
                 self.snippets();
             }
-            Position::QueryStart => self.keywords(0, keywords::QUERY_START),
-            Position::MainStatement => self.keywords(0, keywords::MAIN_STATEMENT),
-            Position::AfterQuery => self.keywords(0, &keywords::after_query()),
+            Position::QueryStart => self.keywords(0, words.query_start),
+            Position::MainStatement => self.keywords(0, words.main_statement),
+            Position::AfterQuery => self.keywords(0, &words.after_query()),
             Position::Table { usage, or_query } => {
                 self.tables(usage);
                 if or_query {
@@ -214,24 +217,24 @@ impl<'a> Finder<'a> {
                 }
             }
             Position::AfterTable { aliased, awaits_condition } => {
-                self.keywords(0, &keywords::after_table(aliased, awaits_condition, block));
+                self.keywords(0, &words.after_table(aliased, awaits_condition, block));
             }
             Position::JoinWord => self.keywords(0, &["JOIN", "OUTER JOIN"]),
             Position::By => self.keywords(0, &["BY"]),
             Position::Value { clause, first, compared, or_query } => {
                 self.value(clause, first, compared.as_deref(), or_query);
             }
-            Position::AfterValue(clause) => self.keywords(0, &keywords::after_value(clause, block)),
+            Position::AfterValue(clause) => self.keywords(0, &words.after_value(clause, block)),
             Position::AfterItem(clause) => {
-                let mut words = Vec::new();
+                let mut found = Vec::new();
                 if clause == Clause::Other && block.is_none() {
-                    words.extend(["WHERE", "LIKE"]);
+                    found.extend(["WHERE", "LIKE"]);
                 }
-                words.extend(keywords::after_clause(clause, block));
-                self.keywords(0, &words);
+                found.extend(words.after_clause(clause, block));
+                self.keywords(0, &found);
             }
             Position::InsertColumn => self.insert_columns(),
-            Position::InsertSource => self.keywords(0, keywords::INSERT_SOURCE),
+            Position::InsertSource => self.keywords(0, words.insert_source),
             Position::AssignedColumn => self.assigned_columns(),
             Position::UsingColumn(merge) => self.using_columns(merge),
             Position::DeleteTarget => {
@@ -239,6 +242,7 @@ impl<'a> Finder<'a> {
                 self.source_names();
             }
             Position::Schema => self.schemas(0),
+            Position::Type => self.types(),
             Position::Routine => {
                 self.routines(0, ObjectKind::Procedure, None);
                 self.schemas(1);
@@ -324,7 +328,7 @@ impl<'a> Finder<'a> {
             self.functions();
             self.routines(FUNCTIONS, ObjectKind::Function, None);
         }
-        self.keywords(KEYWORDS, &keywords::before_value(clause, first, or_query));
+        self.keywords(KEYWORDS, &self.dialect.keywords().before_value(clause, first, or_query));
     }
 
     // Tables, schemas and routines.
@@ -344,7 +348,7 @@ impl<'a> Finder<'a> {
             for table in schema.objects().filter(|o| o.kind().is_relation()) {
                 let linked = linked.contains(&table.id());
                 let hidden = ctes.iter().any(|cte| cte.eq_ignore_ascii_case(table.name()));
-                let bare = distance == CURRENT_SCHEMA && !hidden;
+                let bare = !hidden && (distance == CURRENT_SCHEMA || self.is_searched(table));
                 self.table(if linked { 0 } else { others }, distance, linked, table, bare);
             }
         }
@@ -355,6 +359,20 @@ impl<'a> Finder<'a> {
             self.ready(others, HERE, 0, true, entry);
         }
         self.schemas(others + 1);
+    }
+
+    /// Whether the server finds a table of another schema by its name alone.
+    fn is_searched(&self, table: ObjectView<'a>) -> bool {
+        self.dialect.implicit_schemas().contains(&table.schema().name())
+            && self.current_schema().is_none_or(|current| current.relation(table.name()).is_none())
+    }
+
+    fn current_schema(&self) -> Option<SchemaView<'a>> {
+        self.request.current_schema.and_then(|name| self.catalog.schema(name))
+    }
+
+    fn types(&mut self) {
+        self.keywords(0, self.dialect.keywords().types);
     }
 
     /// `bare` leaves out the schema's name.
@@ -374,9 +392,9 @@ impl<'a> Finder<'a> {
             is_name: true,
             item: Box::new(move || {
                 let name = if quoted {
-                    in_backticks(table.name())
+                    dialect.quote_always(table.name())
                 } else {
-                    quote_name(table.name(), dialect)
+                    dialect.quote_name(table.name())
                 };
                 let schema = table.schema().name();
                 CompletionItem {
@@ -384,7 +402,7 @@ impl<'a> Finder<'a> {
                     insert: if bare {
                         name
                     } else {
-                        format!("{}.{name}", quote_name(schema, dialect))
+                        format!("{}.{name}", dialect.quote_name(schema))
                     },
                     cursor: None,
                     kind: match table.kind() {
@@ -425,18 +443,38 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// Stored procedures or functions of `schema`, or of the current one.
+    /// Stored procedures or functions of `schema`, or of those that need no name.
     fn routines(&mut self, group: u8, kind: ObjectKind, schema: Option<SchemaView<'a>>) {
-        let current = || self.request.current_schema.and_then(|name| self.catalog.schema(name));
-        let Some(schema) = schema.or_else(current) else { return };
+        if let Some(schema) = schema.or_else(|| self.current_schema()) {
+            self.routines_of(group, kind, schema);
+        }
+        if schema.is_some() {
+            return;
+        }
+        // Built-in functions come from a list, with descriptions.
+        for name in self.dialect.implicit_schemas() {
+            if self.dialect.built_in_schema() == Some(*name) {
+                continue;
+            }
+            if Some(*name) != self.request.current_schema
+                && let Some(schema) = self.catalog.schema(name)
+            {
+                self.routines_of(group, kind, schema);
+            }
+        }
+    }
+
+    fn routines_of(&mut self, group: u8, kind: ObjectKind, schema: SchemaView<'a>) {
         for routine in schema.objects().filter(|o| o.kind() == kind) {
             if self.matches(routine.name()).is_none() {
                 continue;
             }
             let mut entry =
                 item(routine.name().into(), self.quote(routine.name()), ItemKind::Routine);
-            let parameters: Vec<_> =
-                routine.parameters().map(|p| format!("{} {}", p.name, p.type_name)).collect();
+            let parameters: Vec<_> = routine
+                .parameters()
+                .map(|p| format!("{} {}", p.name, p.type_name).trim().to_owned())
+                .collect();
             let returns = routine.returns().map(|r| format!(" → {r}")).unwrap_or_default();
             entry.detail = Some(format!("({}){returns}", parameters.join(", ")));
             entry.comment = comment(routine.comment());
@@ -481,7 +519,7 @@ impl<'a> Finder<'a> {
     }
 
     fn qualifier_of(&self, source: &Source<'_>, with_schema: bool) -> Option<String> {
-        let quote = |name: &Name<'_>| quote_name(&name.text, self.dialect);
+        let quote = |name: &Name<'_>| self.dialect.quote_name(&name.text);
         if let Some(alias) = &source.alias {
             return Some(quote(alias));
         }
@@ -601,7 +639,8 @@ impl<'a> Finder<'a> {
             is_name: true,
             item: Box::new(move || {
                 let name = column.name();
-                let insert = if quoted { in_backticks(name) } else { quote_name(name, dialect) };
+                let insert =
+                    if quoted { dialect.quote_always(name) } else { dialect.quote_name(name) };
                 let table = column.object().name();
                 CompletionItem {
                     detail: Some(format!("{table} · {}", column.type_name())),
@@ -643,7 +682,8 @@ impl<'a> Finder<'a> {
     fn assigned_columns(&mut self) {
         let mut visible = self.visible();
         // After INSERT only its own table can change, not the row's alias.
-        let only_first = self.block_kind() == Some(BlockKind::Insert);
+        let postgres = self.dialect.grammar() == Grammar::Postgres;
+        let only_first = postgres || self.block_kind() == Some(BlockKind::Insert);
         visible.retain(|v| v.level == 0 && (v.at == 0 || !only_first));
         self.columns_of(0, visible);
     }
@@ -686,11 +726,11 @@ impl<'a> Finder<'a> {
         }
         let sources = &self.scope.tree.blocks[view.block].sources;
         let names = star.columns.iter().map(|(at, column)| {
-            let name = quote_name(&column.name, self.dialect);
+            let name = self.dialect.quote_name(&column.name);
             if qualifier.is_empty() && counts[&column.name.to_lowercase()] == 1 {
                 return Some(name);
             }
-            let written = qualifier.iter().map(|n| quote_name(&n.text, self.dialect));
+            let written = qualifier.iter().map(|n| self.dialect.quote_name(&n.text));
             let owner = if qualifier.is_empty() {
                 self.qualifier_of(&sources[*at], false)?
             } else {
@@ -733,11 +773,7 @@ impl<'a> Finder<'a> {
         }
         for (order, value) in column.allowed_values().enumerate() {
             let Some(matched) = self.matches(value) else { continue };
-            let mut text = value.replace('\'', "''");
-            if !self.dialect.plain_backslash {
-                text = text.replace('\\', "\\\\");
-            }
-            let text = format!("'{text}'");
+            let text = self.dialect.quote_text(value);
             let mut entry = item(text.clone(), text, ItemKind::Value);
             entry.detail = Some(column.name().into());
             self.found.push(Candidate {
@@ -769,7 +805,7 @@ impl<'a> Finder<'a> {
             })
             .collect();
         let write = |key: ForeignKeyView<'_>, from: &str, to: &str| {
-            let quote = |name| quote_name(name, self.dialect);
+            let quote = |name| self.dialect.quote_name(name);
             let pairs = key.column_pairs();
             let pairs = pairs.map(|(a, b)| format!("{from}.{} = {to}.{}", quote(a), quote(b)));
             pairs.collect::<Vec<_>>().join(" AND ")
@@ -812,7 +848,7 @@ impl<'a> Finder<'a> {
             return;
         }
         let everything = !self.typed().is_empty();
-        for function in functions::all(self.dialect.version) {
+        for function in self.dialect.functions(self.catalog) {
             if !(everything || function.common) || self.matches_word(function.name).is_none() {
                 continue;
             }
@@ -839,7 +875,7 @@ impl<'a> Finder<'a> {
     }
 
     fn snippets(&mut self) {
-        for (order, &(label, text)) in keywords::SNIPPETS.iter().enumerate() {
+        for (order, &(label, text)) in self.dialect.keywords().snippets.iter().enumerate() {
             if self.matches_word(label).is_some() {
                 let mut entry = item(label.into(), text.replace('|', ""), ItemKind::Snippet);
                 entry.cursor = text.find('|');

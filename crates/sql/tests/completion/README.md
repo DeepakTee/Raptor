@@ -45,6 +45,9 @@ A kind in brackets stands for any entry of that kind: `exclude: [function]`. The
 `column`, `key column`, `table`, `view`, `query table`, `schema`, `alias`, `function`,
 `routine`, `keyword`, `snippet`, `value`, `join condition` and `all columns`.
 
+A file that starts with `language: postgres` is about PostgreSQL. Its cases use version 18
+unless they say otherwise, and mostly `catalog: postgres`.
+
 ## Settings
 
 | Line | Without it |
@@ -60,6 +63,7 @@ A kind in brackets stands for any entry of that kind: `exclude: [function]`. The
 | Catalog | Holds |
 | --- | --- |
 | `shop` | The PRD's `shop` and `billing` |
+| `postgres` | The PRD's schemas, `public`, `pg_catalog`, overloaded functions and names with capitals |
 | `extended` | The same plus views, routines, odd names, and double, composite and self-referring keys |
 | `cased` | `Orders` and `orders` |
 | `names only` | The PRD's schemas before their columns have loaded |
