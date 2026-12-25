@@ -57,8 +57,8 @@ The single record of what is done. If asked to "continue", start here.
 
 - [x] [M4-1: Run, cancel and limits](docs/tasks/M4-1-run-cancel.md) (after M3 gate)
 - [x] [M4-2: Result store and export](docs/tasks/M4-2-result-store.md) (after M3 gate)
-- [~] [M4-3: Run service and safety](docs/tasks/M4-3-run-service.md) (after M4-1, M4-2)
-- [ ] [M4-4: Results grid](docs/tasks/M4-4-results-grid.md) (after M4-3)
+- [x] [M4-3: Run service and safety](docs/tasks/M4-3-run-service.md) (after M4-1, M4-2)
+- [~] [M4-4: Results grid](docs/tasks/M4-4-results-grid.md) (after M4-3)
 - [ ] **M4 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ## M5: finish

@@ -182,16 +182,6 @@ fn describe_reads_the_catalog() {
 }
 
 #[test]
-fn the_gate_refuses_what_is_not_opened_yet() {
-    let (service, _waiting) = service();
-    let stream = service.events();
-    let command = Command::CloseResult { result: ResultHandle(1) };
-    let job = submit(&service, Actor::User, command);
-    let refused = EventKind::Failed(ServiceError::Refused(Refusal::NotAllowed));
-    assert_eq!(events(&stream, job), [refused]);
-}
-
-#[test]
 fn streams_end_with_the_service() {
     let (service, _waiting) = service();
     let stream = service.events();

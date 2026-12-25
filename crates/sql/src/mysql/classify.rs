@@ -8,7 +8,7 @@ use super::{
     lexer::Lexer,
     words::{FunctionEffect, function_effect, is_grammar_word, needs_adjacent_parenthesis},
 };
-use crate::{StatementFacts, StatementKind, TokenKind};
+use crate::{RowLimit, StatementFacts, StatementKind, TokenKind};
 use StatementKind::{Ddl, Read, Session, Unknown, Write};
 
 /// A token that is not trivia.
@@ -51,6 +51,9 @@ pub(super) fn inspect(text: &str, dialect: &MySql) -> StatementFacts {
     for other in statements {
         let other = inspect_one(other, dialect);
         facts.changes_transaction_mode |= other.changes_transaction_mode;
+        facts.keeps_state = true;
+        facts.changes_context = true;
+        facts.row_limit = RowLimit::Own;
         // Statements inside a stored program do not run now.
         if !stores_program {
             facts.kind = Unknown;
@@ -59,6 +62,8 @@ pub(super) fn inspect(text: &str, dialect: &MySql) -> StatementFacts {
     }
     if doubtful && matches!(facts.kind, Read | Session) {
         facts.kind = Unknown;
+        facts.keeps_state = true;
+        facts.changes_context = true;
     }
     facts
 }
@@ -114,6 +119,65 @@ fn of(kind: StatementKind) -> StatementFacts {
 }
 
 fn inspect_one(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
+    let facts = safety(parts, dialect);
+    let inner = without_parentheses(parts);
+    let Some(first) = inner.first() else { return facts };
+    let second = |words: &[&str]| inner.get(1).is_some_and(|p| p.is_any(words));
+    let has = |word: &str| inner.iter().any(|p| p.is(word));
+    let limited = inner.iter().any(|p| p.depth == first.depth && p.is("LIMIT"));
+    let is_query = first.is_symbol("(")
+        || first.is_any(&["SELECT", "TABLE", "VALUES"])
+        || (first.is("WITH")
+            && main_of_with(inner)
+                .is_none_or(|at| inner[at].is_any(&["SELECT", "TABLE", "VALUES"])));
+    let row_limit = if first.is_any(&["EXPLAIN", "DESCRIBE", "DESC"]) || (is_query && has("INTO")) {
+        RowLimit::Harmful
+    } else if (is_query || first.is("SHOW")) && !limited {
+        RowLimit::Applies
+    } else {
+        RowLimit::Own
+    };
+    let assigns = inner.iter().any(|p| p.is_symbol(":="));
+    let keeps_state = match facts.kind {
+        Read => false,
+        Ddl => has("TEMPORARY"),
+        _ if first.is_any(&["WITH", "INSERT", "UPDATE", "DELETE", "REPLACE", "LOAD"])
+            || first.is_any(&["USE", "BEGIN", "START", "COMMIT", "ROLLBACK", "SAVEPOINT"])
+            || first.is_any(&["RELEASE", "ANALYZE", "CHECK", "OPTIMIZE", "REPAIR", "KILL"]) =>
+        {
+            assigns
+        }
+        _ => true,
+    };
+    let changes_context = facts.kind == Unknown
+        || first.is_any(&["USE", "SET"])
+        || (first.is("DROP") && second(&["DATABASE", "SCHEMA"]));
+    StatementFacts { row_limit, keeps_state, changes_context, ..facts }
+}
+
+/// A statement without parentheses around all of it.
+fn without_parentheses<'p, 'a>(mut parts: &'p [Part<'a>]) -> &'p [Part<'a>] {
+    while let [first, inner @ .., last] = parts
+        && first.is_symbol("(")
+        && last.is_symbol(")")
+        && !inner.iter().any(|p| p.is_symbol(")") && p.depth == first.depth)
+    {
+        parts = inner;
+    }
+    parts
+}
+
+/// Where the statement after the CTEs begins.
+fn main_of_with(parts: &[Part<'_>]) -> Option<usize> {
+    let depth = parts.first()?.depth;
+    parts.iter().position(|p| {
+        p.depth == depth
+            && p.is_any(&["SELECT", "TABLE", "VALUES", "UPDATE", "DELETE", "INSERT", "REPLACE"])
+    })
+}
+
+/// What the safety checks need.
+fn safety(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
     let Some(first) = parts.first() else { return of(Unknown) };
     let second = |words: &[&str]| parts.get(1).is_some_and(|p| p.is_any(words));
     if first.is_symbol("(") {
@@ -131,9 +195,8 @@ fn inspect_one(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
         "HANDLER" => of(effects(parts, dialect).max_with(Session)),
 
         "UPDATE" | "DELETE" => StatementFacts {
-            kind: Write,
             affects_every_row: !parts.iter().any(|p| p.depth == 0 && p.is_any(&["WHERE", "LIMIT"])),
-            changes_transaction_mode: false,
+            ..of(Write)
         },
         "INSERT" | "REPLACE" | "LOAD" | "IMPORT" | "CALL" => of(Write),
         "KILL" | "LOCK" | "FLUSH" | "RESET" | "PURGE" | "BINLOG" | "CACHE" | "CHANGE" | "STOP"
@@ -254,11 +317,7 @@ fn columns_of_cte(parts: &[Part<'_>]) -> bool {
 
 /// `WITH … SELECT`, `UPDATE` or `DELETE`.
 fn with(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
-    let main = parts.iter().position(|p| {
-        p.depth == 0
-            && p.is_any(&["SELECT", "TABLE", "VALUES", "UPDATE", "DELETE", "INSERT", "REPLACE"])
-    });
-    match main {
+    match main_of_with(parts) {
         Some(at) if !parts[at].is_any(&["SELECT", "TABLE", "VALUES"]) => {
             inspect_one(&parts[at..], dialect)
         }
@@ -316,8 +375,8 @@ fn set(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
         if word(usize::from(scoped), &["TRANSACTION"]) {
             return StatementFacts {
                 kind: if word(0, &["GLOBAL"]) { Write } else { Session },
-                affects_every_row: false,
                 changes_transaction_mode: names_access_mode(rest),
+                ..StatementFacts::default()
             };
         }
     }

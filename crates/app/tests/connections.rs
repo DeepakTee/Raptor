@@ -91,6 +91,15 @@ impl Engine for FakeEngine {
     }
 }
 
+struct NoCanceller;
+
+#[async_trait]
+impl Canceller for NoCanceller {
+    async fn cancel(&self, _: raptor_db::RunId) -> Result<(), DbError> {
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl Session for FakeSession {
     fn server(&self) -> &ServerInfo {
@@ -98,7 +107,7 @@ impl Session for FakeSession {
     }
 
     fn canceller(&self) -> Arc<dyn Canceller> {
-        unimplemented!()
+        Arc::new(NoCanceller)
     }
 
     async fn run(
@@ -388,8 +397,11 @@ fn a_new_engine_needs_no_change_in_app_or_catalog() {
         };
         let mut session = app.engine.connect(&spec, route).await.unwrap();
         let (sender, receiver) = async_channel::unbounded();
-        let statement =
-            Statement { run: raptor_db::RunId(1), text: "hello".into(), own_limit: false };
+        let statement = Statement {
+            run: raptor_db::RunId(1),
+            text: "hello".into(),
+            row_limit: Default::default(),
+        };
         session.run(statement, Limits::default(), sender).await.unwrap();
         receiver.recv().await.unwrap();
         receiver.recv().await.unwrap()
@@ -484,9 +496,27 @@ fn a_schema_that_fails_keeps_its_old_state_and_the_others_go_on() {
 fn ddl_refreshes_what_it_names() {
     let app = app();
     app.connect();
+    let run = |text: &str| {
+        app.send(Command::Run {
+            tab: TabId(1),
+            profile: app.id(),
+            current_schema: Some("shop".into()),
+            text: text.into(),
+            part: RunPart::All,
+            approved: Vec::new(),
+        })
+    };
+    app.all(run("SELECT 1"));
     app.take_log();
     let ddl = |statement: &str| {
-        app.all(app.service.refresh_after_ddl(&app.id(), Some("shop"), statement));
+        let job = run(statement);
+        // The refresh is a job of its own.
+        while let Some(event) = app.events.next_blocking() {
+            assert!(!matches!(event.kind, EventKind::Failed(_)), "{event:?}");
+            if event.job != job && matches!(event.kind, EventKind::Finished { .. }) {
+                break;
+            }
+        }
         app.take_log()
     };
     app.server(|s| {

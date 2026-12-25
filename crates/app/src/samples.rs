@@ -2,9 +2,12 @@
 //! front ends, which may not reach the database layer themselves.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
+    future::poll_fn,
     path::Path,
+    pin::pin,
     sync::{Arc, Mutex},
+    task::Poll,
 };
 
 use async_trait::async_trait;
@@ -13,9 +16,10 @@ use raptor_catalog::{
     SchemaNames, test_support,
 };
 use raptor_db::{
-    Canceller, Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, IntrospectScope,
-    IntrospectStep, Limits, ResultSink, Route, RunSummary, ServerInfo, Session, Stage, Statement,
-    UriError, mysql::MySqlEngine, secrecy::ExposeSecret, ssh::SshFiles,
+    Canceller, Capabilities, ColumnMeta, ConnectSpec, ConnectionUri, DbError, Engine, ErrorKind,
+    IntrospectScope, IntrospectStep, Limits, ResultPart, ResultSink, Route, RowBatch, RowLimitUse,
+    RunId, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, StopReason, UriError,
+    ValueKind, mysql::MySqlEngine, secrecy::ExposeSecret, ssh::SshFiles,
 };
 use raptor_sql::mysql::MySql;
 
@@ -34,6 +38,48 @@ pub struct SampleState {
     pub logins: usize,
     /// Reading a schema waits until this channel is closed.
     pub gate: Option<async_channel::Receiver<()>>,
+    /// What statements answer, by their exact text. Others change nothing and
+    /// return nothing.
+    pub answers: HashMap<String, SampleAnswer>,
+    /// Every statement that has arrived.
+    pub ran: Vec<String>,
+}
+
+/// What a statement answers.
+#[derive(Clone, Default)]
+pub struct SampleAnswer {
+    /// The result sets.
+    pub results: Vec<SampleRows>,
+    /// How it ends, apart from what depends on the results.
+    pub summary: RunSummary,
+    /// It fails with this, after the results.
+    pub error: Option<DbError>,
+    /// The session has these SQL modes from now on.
+    pub sql_modes: Option<Vec<String>>,
+    /// It ends only when this channel is closed, or when it is cancelled.
+    pub gate: Option<async_channel::Receiver<()>>,
+}
+
+/// A result set.
+#[derive(Clone, Default)]
+pub struct SampleRows {
+    /// Its columns.
+    pub columns: Vec<ColumnMeta>,
+    /// The values, row by row. `None` is `NULL`.
+    pub rows: Vec<Vec<Option<String>>>,
+}
+
+impl SampleRows {
+    /// A result with text columns.
+    pub fn new(columns: &[(&str, ValueKind)], rows: Vec<Vec<Option<String>>>) -> Self {
+        let columns = columns.iter().map(|(name, kind)| ColumnMeta {
+            name: (*name).into(),
+            type_name: format!("{kind:?}").to_lowercase(),
+            kind: *kind,
+            table: Some("orders".into()),
+        });
+        Self { columns: columns.collect(), rows }
+    }
 }
 
 /// A server in memory.
@@ -141,21 +187,101 @@ impl Engine for SampleServer {
             connection_id: state.logins as u64,
             encrypted: false,
         };
-        Ok(Box::new(SampleSession { server: self.clone(), info }))
+        let (stop, stopped) = async_channel::bounded(1);
+        Ok(Box::new(SampleSession {
+            server: self.clone(),
+            info,
+            in_transaction: false,
+            schema: spec.default_schema.clone(),
+            cancel: Arc::new(Cancel { running: Mutex::default(), stop }),
+            stopped,
+        }))
     }
 }
 
 struct SampleSession {
     server: SampleServer,
     info: ServerInfo,
+    in_transaction: bool,
+    schema: Option<String>,
+    cancel: Arc<Cancel>,
+    stopped: async_channel::Receiver<()>,
 }
 
-struct Nothing;
+struct Cancel {
+    running: Mutex<Option<RunId>>,
+    stop: async_channel::Sender<()>,
+}
 
 #[async_trait]
-impl Canceller for Nothing {
-    async fn cancel(&self, _: raptor_db::RunId) -> Result<(), DbError> {
+impl Canceller for Cancel {
+    async fn cancel(&self, run: RunId) -> Result<(), DbError> {
+        if *lock(&self.running) == Some(run) {
+            let _ = self.stop.try_send(());
+        }
         Ok(())
+    }
+}
+
+impl SampleSession {
+    async fn answer(
+        &mut self,
+        statement: &Statement,
+        limits: Limits,
+        out: &ResultSink,
+    ) -> Result<RunSummary, DbError> {
+        let answer = self.server.with(|state| {
+            state.ran.push(statement.text.clone());
+            state.answers.get(&statement.text).cloned()
+        });
+        let SampleAnswer { results, mut summary, error, sql_modes, gate } =
+            answer.unwrap_or_default();
+        if let Some(modes) = sql_modes {
+            self.info.settings.sql_modes = modes;
+        }
+        let limit = limits.rows.filter(|_| statement.row_limit == RowLimitUse::Cut);
+        for SampleRows { columns, rows } in results {
+            let count = columns.len();
+            let _ = out.send(ResultPart::Columns(columns)).await;
+            let shown = limit.map_or(rows.len(), |limit| rows.len().min(limit as usize));
+            for group in rows[..shown].chunks(1000) {
+                let mut batch = RowBatch::new(count);
+                for row in group {
+                    batch.push(row.iter().map(|value| value.as_ref().map(|v| v.as_bytes())));
+                }
+                let _ = out.send(ResultPart::Rows(batch)).await;
+            }
+            if let Some(gate) = &gate {
+                self.wait(gate).await?;
+            }
+            summary.stopped =
+                if shown < rows.len() { StopReason::RowLimit } else { StopReason::Complete };
+            let _ = out.send(ResultPart::End(summary.stopped)).await;
+        }
+        if let Some(gate) = &gate {
+            self.wait(gate).await?;
+        }
+        let words = statement.text.to_uppercase();
+        match words.split_whitespace().next() {
+            Some("BEGIN" | "START") => self.in_transaction = true,
+            Some("COMMIT" | "ROLLBACK") => self.in_transaction = false,
+            Some("USE") => self.schema = statement.text.split_whitespace().nth(1).map(Into::into),
+            _ => {}
+        }
+        summary.in_transaction = self.in_transaction;
+        error.map_or(Ok(summary), Err)
+    }
+
+    async fn wait(&self, gate: &async_channel::Receiver<()>) -> Result<(), DbError> {
+        let (mut open, mut stopped) = (pin!(gate.recv()), pin!(self.stopped.recv()));
+        poll_fn(|context| {
+            if stopped.as_mut().poll(context).is_ready() {
+                let error = DbError::new(Stage::Statement, "Query execution was interrupted");
+                return Poll::Ready(Err(error.with_kind(ErrorKind::Cancelled)));
+            }
+            open.as_mut().poll(context).map(|_| Ok(()))
+        })
+        .await
     }
 }
 
@@ -166,11 +292,34 @@ impl Session for SampleSession {
     }
 
     fn canceller(&self) -> Arc<dyn Canceller> {
-        Arc::new(Nothing)
+        self.cancel.clone()
     }
 
-    async fn run(&mut self, _: Statement, _: Limits, _: ResultSink) -> Result<RunSummary, DbError> {
-        Ok(RunSummary::default())
+    async fn run(
+        &mut self,
+        statement: Statement,
+        limits: Limits,
+        out: ResultSink,
+    ) -> Result<RunSummary, DbError> {
+        while self.stopped.try_recv().is_ok() {}
+        *lock(&self.cancel.running) = Some(statement.run);
+        let result = self.answer(&statement, limits, &out).await;
+        *lock(&self.cancel.running) = None;
+        result
+    }
+
+    fn in_transaction(&self) -> bool {
+        self.in_transaction
+    }
+
+    async fn context(&mut self) -> Result<SessionContext, DbError> {
+        let settings = self.info.settings.clone();
+        Ok(SessionContext { current_schema: self.schema.clone(), settings })
+    }
+
+    async fn use_schema(&mut self, schema: &str) -> Result<(), DbError> {
+        self.schema = Some(schema.into());
+        Ok(())
     }
 
     async fn introspect(

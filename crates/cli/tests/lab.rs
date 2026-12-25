@@ -144,3 +144,35 @@ fn a_host_that_the_user_does_not_trust_is_left_alone() {
     assert!(!output.status.success());
     assert!(!home.path().join(".ssh/known_hosts").exists());
 }
+
+fn output(home: &Path, answers: &[&str], arguments: &[&str]) -> (bool, String, String) {
+    let output = run(home, answers, arguments);
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (output.status.success(), text(&output.stdout), text(&output.stderr))
+}
+
+#[test]
+fn statements_run_through_the_same_gate() {
+    let writes = home(&profile("localhost", lab::port("MYSQL84"), ""));
+    let sql = "SELECT id, email FROM customers WHERE id > 1 ORDER BY id; SELECT 1 AS a";
+    let arguments = ["run", "--profile", "Lab", "--limit", "1", sql];
+    let (ok, shown, notes) = output(writes.path(), &[lab::APP.1], &arguments);
+    assert!(ok, "{notes}");
+    assert_eq!(shown, "id,email\n2,b@example.com\na\n1\n");
+    assert!(notes.contains("There are more rows."), "{notes}");
+
+    // Nobody agrees, so nothing changes.
+    let unsafe_one = "DELETE FROM lab.stock";
+    let arguments = ["run", "--profile", "Lab", unsafe_one];
+    let (ok, _, notes) = output(writes.path(), &["no"], &arguments);
+    assert!(!ok && notes.contains(unsafe_one) && notes.contains("Nothing was run."), "{notes}");
+
+    let error = output(writes.path(), &[lab::APP.1], &["run", "--profile", "Lab", "SELECT x"]);
+    assert!(!error.0 && error.2.contains("1054"), "{}", error.2);
+
+    let text = profile("localhost", lab::port("MYSQL84"), "")
+        .replace("[profile.tls]", "read_only = true\n[profile.tls]");
+    let arguments = ["run", "--profile", "Lab", "SELECT 1; DELETE FROM lab.stock WHERE qty = 1"];
+    let (ok, shown, notes) = output(home(&text).path(), &[], &arguments);
+    assert!(!ok && shown.is_empty() && notes.contains("read-only"), "{notes}");
+}

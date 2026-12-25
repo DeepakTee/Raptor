@@ -2,11 +2,11 @@ use std::{fmt, time::SystemTime};
 
 use raptor_catalog::{CatalogVersion, ObjectDef};
 use raptor_db::{ColumnMeta, DbError, RunSummary};
-use raptor_sql::{CompletionList, Diagnostic, StatementKind, StatementSpan, Token};
+use raptor_sql::{CompletionList, Diagnostic, Span, StatementKind, StatementSpan, Token};
 use raptor_store::Profile;
 use serde::{Deserialize, Serialize};
 
-use crate::{FileEvent, JobId, ProfileId, Question, ResultHandle, Secret};
+use crate::{End, FileEvent, JobId, ProfileId, Question, ResultHandle, Secret, TabId};
 
 /// Something that happened while doing a job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,6 +82,35 @@ pub enum EventKind {
     Inspected(Box<Inspection>),
     /// The answer to `Describe`.
     Described(Box<ObjectDef>),
+    /// A statement begins.
+    StatementStarted {
+        /// Where it is in the text of the command.
+        span: Span,
+    },
+    /// A statement has ended well.
+    StatementFinished {
+        /// Where it is in the text of the command.
+        span: Span,
+        /// How it ended.
+        summary: RunSummary,
+    },
+    /// The server has not stopped a statement that was cancelled, and why. It
+    /// goes on. `CloseSession` ends it on this side (RUN-6).
+    NotStopped(DbError),
+    /// The state of a tab's session has changed.
+    SessionChanged {
+        /// The tab.
+        tab: TabId,
+        /// The profile it is connected to.
+        profile: ProfileId,
+        /// The state.
+        state: TabSession,
+    },
+    /// A tab's connection was lost while nothing ran, and there is a new one.
+    Reconnected {
+        /// The tab.
+        tab: TabId,
+    },
     /// A result set begins.
     ResultStarted {
         /// Names the result from now on.
@@ -96,6 +125,22 @@ pub enum EventKind {
         /// How many rows it holds now.
         total: u64,
     },
+    /// A result set has ended.
+    ResultEnded {
+        /// The result.
+        result: ResultHandle,
+        /// How.
+        end: End,
+    },
+    /// The answer to `CopyResult`.
+    Copied(String),
+    /// A result was written to a file.
+    Exported {
+        /// How many rows.
+        rows: u64,
+        /// The rows are all that the statement returns.
+        complete: bool,
+    },
     /// The answer to `FetchRows`.
     Rows {
         /// The result.
@@ -107,7 +152,7 @@ pub enum EventKind {
     },
     /// The job is done.
     Finished {
-        /// How the statement ended, if the job ran one.
+        /// How the last statement ended, if the job ran any.
         summary: Option<RunSummary>,
     },
     /// The job stopped early.
@@ -132,12 +177,40 @@ impl fmt::Debug for EventKind {
             Self::Completed(_) => f.write_str("Completed"),
             Self::Inspected(_) => f.write_str("Inspected"),
             Self::Described(_) => f.write_str("Described"),
+            Self::StatementStarted { .. } => f.write_str("StatementStarted"),
+            Self::StatementFinished { .. } => f.write_str("StatementFinished"),
+            Self::NotStopped(_) => f.write_str("NotStopped"),
+            Self::SessionChanged { .. } => f.write_str("SessionChanged"),
+            Self::Reconnected { .. } => f.write_str("Reconnected"),
+            Self::ResultEnded { .. } => f.write_str("ResultEnded"),
+            Self::Copied(_) => f.write_str("Copied"),
+            Self::Exported { .. } => f.write_str("Exported"),
             Self::ResultStarted { .. } => f.write_str("ResultStarted"),
             Self::RowsStored { .. } => f.write_str("RowsStored"),
             Self::Rows { .. } => f.write_str("Rows"),
             Self::Finished { .. } => f.write_str("Finished"),
             Self::Failed(error) => f.debug_tuple("Failed").field(error).finish(),
         }
+    }
+}
+
+/// The state of a tab's session.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabSession {
+    /// There is a connection.
+    pub open: bool,
+    /// A transaction is open. Closing the session rolls it back.
+    pub in_transaction: bool,
+    /// The default schema. Statements such as `USE` change it.
+    pub current_schema: Option<String>,
+}
+
+impl fmt::Debug for TabSession {
+    /// Leaves out the schema's name (SEC-2).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut f = f.debug_struct("TabSession");
+        f.field("open", &self.open).field("in_transaction", &self.in_transaction);
+        f.finish_non_exhaustive()
     }
 }
 
@@ -178,6 +251,20 @@ pub enum ServiceError {
     NotConnected,
     /// The user cancelled it.
     Cancelled,
+    /// There is no statement to run at that place.
+    NothingToRun,
+    /// The tab runs something already.
+    Busy,
+    /// The tab's connection was lost, and with it what the session held. There is
+    /// a new one now. Nothing was run in it, because it might have relied on that
+    /// (CON-9).
+    SessionLost {
+        /// A transaction was open. The server rolls it back.
+        transaction: bool,
+    },
+    /// A statement changed how SQL is read, so the rest of the text means
+    /// something else than before.
+    MeaningChanged,
     /// A connection URI makes no sense, and why.
     BadUri(String),
     /// One of the app's own files cannot be read or written, and why.
@@ -195,6 +282,10 @@ impl fmt::Debug for ServiceError {
             Self::NotFound => f.write_str("NotFound"),
             Self::NotConnected => f.write_str("NotConnected"),
             Self::Cancelled => f.write_str("Cancelled"),
+            Self::NothingToRun => f.write_str("NothingToRun"),
+            Self::Busy => f.write_str("Busy"),
+            Self::SessionLost { .. } => f.write_str("SessionLost"),
+            Self::MeaningChanged => f.write_str("MeaningChanged"),
             Self::BadUri(_) => f.write_str("BadUri"),
             Self::Files(text) => f.debug_tuple("Files").field(text).finish(),
             Self::Internal(text) => f.debug_tuple("Internal").field(text).finish(),
@@ -207,16 +298,32 @@ impl fmt::Display for ServiceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Refused(Refusal::NotAllowed) => f.write_str("This is not allowed here."),
-            Self::Refused(Refusal::ReadOnlyProfile(_)) => {
+            Self::Refused(Refusal::ReadOnlyProfile { .. }) => {
                 f.write_str("This profile is read-only, and the statement may write.")
             }
-            Self::Refused(Refusal::NeedsConfirmation) => {
+            Self::Refused(Refusal::NeedsConfirmation { .. }) => {
                 f.write_str("This changes every row of the table.")
+            }
+            Self::Refused(Refusal::OpenTransaction) => {
+                f.write_str("The tab has an open transaction on another connection.")
             }
             Self::Database(error) => error.fmt(f),
             Self::NotFound => f.write_str("It does not exist, or no longer does."),
             Self::NotConnected => f.write_str("The profile is not connected."),
             Self::Cancelled => f.write_str("Cancelled."),
+            Self::NothingToRun => f.write_str("There is no statement here."),
+            Self::Busy => f.write_str("The tab is still running something."),
+            Self::SessionLost { transaction } => {
+                let more = if *transaction { "The open transaction was rolled back. " } else { "" };
+                write!(
+                    f,
+                    "The connection was lost. {more}Temporary tables and session variables are \
+                     gone. There is a new connection now, and nothing was run in it."
+                )
+            }
+            Self::MeaningChanged => f.write_str(
+                "A statement has changed how SQL is read. Run the rest of the text separately.",
+            ),
             Self::BadUri(text) | Self::Files(text) | Self::Internal(text) => f.write_str(text),
         }
     }
@@ -225,13 +332,24 @@ impl fmt::Display for ServiceError {
 impl std::error::Error for ServiceError {}
 
 /// Why the policy gate said no.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Refusal {
     /// This kind of front end may not ask for it.
     NotAllowed,
     /// The profile is read-only and this is not certain to be a read.
-    ReadOnlyProfile(StatementKind),
-    /// It would change every row of a table. Ask, then send it again with
-    /// `confirmed` set.
-    NeedsConfirmation,
+    ReadOnlyProfile {
+        /// What the statement seems to do.
+        kind: StatementKind,
+        /// Where it is in the text of the command.
+        span: Span,
+    },
+    /// These statements would change every row of a table. Ask, then send the
+    /// command again with their texts in `approved`.
+    NeedsConfirmation {
+        /// Where they are in the text of the command.
+        spans: Vec<Span>,
+    },
+    /// The tab has an open transaction on another profile. Ask, then close its
+    /// session.
+    OpenTransaction,
 }

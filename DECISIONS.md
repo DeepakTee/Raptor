@@ -99,6 +99,14 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 86. **Sorting text ignores case**, then compares bytes. The server's collation is not known here. `NULL` sorts first, as in MySQL. Rows that arrive after sorting stand at the end until it is sorted again (M4-2).
 87. **`INSERT` copies use the name `table_name`** if the columns come from no table or from several (M4-2).
 88. **The tab-separated copy also writes an empty text as `""`** and `NULL` as nothing. A single cell is copied as it is, with `NULL` as that word (M4-2).
+89. **No row limit is set for `SELECT … INTO` and `EXPLAIN`.** `sql_select_limit` would silently shorten the file that `INTO OUTFILE` writes, and change the plan. This was seen on 8.0, 8.4 and 9.7. `CALL` and other statements that are no queries are never cut, because stopping them could leave work half done (RUN-3, M4-3).
+90. **The statement at the cursor is found by the service**, from the text that was sent. A cursor behind a statement on its last line belongs to that statement. On an empty line after the last finished statement nothing runs, so that nothing far away runs by surprise (M4-3).
+91. **The gate looks at every statement before the first one runs.** It looks again when the session is open, and after any statement that changes how SQL is read, because `sql_mode` can turn a text into something else. If the rest no longer starts at the same place, the run stops (SEC-3, M4-3).
+92. **An approval holds the exact text of a statement**, not a flag, so it can never cover another one (M4-3).
+93. **After a lost connection, the next run may stop once.** If a transaction was open, or the session held variables, temporary tables or locks, the statement might have relied on them. The run then opens a new session, says what was lost and sends nothing. Otherwise it says so and runs (CON-9, RUN-7, M4-3).
+94. **A session that rested for 5 seconds is pinged before use**, so that a loss is found before the statement is sent (M4-3).
+95. **A tab changes its profile only without an open transaction.** The front end must ask and close the session first (M4-3).
+96. **When all results reach 1 GB, the run waits for an answer.** Each yes allows 512 MB more. If the user takes longer than the server's `net_write_timeout`, usually 60 seconds, the server ends the connection (RES-2, M4-3).
 
 ## Open for the owner
 

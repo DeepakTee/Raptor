@@ -39,6 +39,27 @@ pub struct StatementFacts {
     pub affects_every_row: bool,
     /// It tries to change whether transactions may write.
     pub changes_transaction_mode: bool,
+    /// What a row limit does to it.
+    pub row_limit: RowLimit,
+    /// It may leave something in the session that a new one would lack, such as
+    /// a variable, a temporary table or a lock. Open transactions do not count.
+    pub keeps_state: bool,
+    /// It may change the default schema, or how the server reads SQL.
+    pub changes_context: bool,
+}
+
+/// What a limit on the number of rows does to a statement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RowLimit {
+    /// It cuts the result.
+    Applies,
+    /// It has a `LIMIT` of its own, or must not be stopped halfway. Everything
+    /// that it returns counts.
+    #[default]
+    Own,
+    /// It would change what the statement does, such as how much a
+    /// `SELECT … INTO OUTFILE` writes, so none may be set.
+    Harmful,
 }
 
 impl StatementFacts {

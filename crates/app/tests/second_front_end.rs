@@ -114,7 +114,25 @@ fn every_command_survives_serialization() {
             document_version: 3,
             trigger: CompletionTrigger::Invoked,
         },
-        Command::RunStatement { tab: TabId(1), profile, text: "SELECT 1".into(), confirmed: false },
+        Command::Run {
+            tab: TabId(1),
+            profile,
+            current_schema: Some("shop".into()),
+            text: "SELECT 1".into(),
+            part: RunPart::Selection(Span::new(0, 8)),
+            approved: vec!["DELETE FROM t".into()],
+        },
+        Command::CloseSession { tab: TabId(1) },
+        Command::SortResult {
+            result: ResultHandle(1),
+            by: Some(SortBy { column: 1, descending: true }),
+        },
+        Command::CopyResult {
+            result: ResultHandle(1),
+            selection: Some(Selection { rows: vec![0..1, 1..2], columns: vec![0] }),
+            format: CopyFormat::Insert,
+        },
+        Command::ExportResult { result: ResultHandle(1), path: "/x.csv".into() },
         Command::Cancel { job: JobId(4) },
         Command::FetchRows { result: ResultHandle(1), start: 0, count: 100 },
         Command::CloseResult { result: ResultHandle(1) },
@@ -155,6 +173,16 @@ fn every_event_survives_serialization() {
             ..CompletionList::default()
         }),
         EventKind::Described(Box::new(ObjectDef::new(ObjectKind::View, "v"))),
+        EventKind::StatementStarted { span: Span::new(1, 2) },
+        EventKind::StatementFinished { span: Span::new(1, 2), summary: RunSummary::default() },
+        EventKind::SessionChanged {
+            tab: TabId(1),
+            profile: ProfileId("p".into()),
+            state: TabSession { open: true, in_transaction: true, current_schema: None },
+        },
+        EventKind::ResultEnded { result, end: End::Done(StopReason::RowLimit) },
+        EventKind::Exported { rows: 1, complete: false },
+        EventKind::Failed(ServiceError::SessionLost { transaction: true }),
         EventKind::ResultStarted { result, columns: vec![ColumnMeta::default()] },
         EventKind::RowsStored { result, total: 1 },
         EventKind::Rows {
@@ -174,7 +202,10 @@ fn every_event_survives_serialization() {
                 ..RunSummary::default()
             }),
         },
-        EventKind::Failed(ServiceError::Refused(Refusal::ReadOnlyProfile(StatementKind::Unknown))),
+        EventKind::Failed(ServiceError::Refused(Refusal::ReadOnlyProfile {
+            kind: StatementKind::Unknown,
+            span: Span::new(0, 1),
+        })),
         EventKind::Failed(ServiceError::Database(
             DbError::new(Stage::SshReach, "x")
                 .with_kind(ErrorKind::HostKeyUnknown { fingerprint: "SHA256:x".into() }),
@@ -186,12 +217,16 @@ fn every_event_survives_serialization() {
 
 #[test]
 fn debug_output_holds_no_user_data() {
-    let run = request(Command::RunStatement {
+    let run = request(Command::Run {
         tab: TabId(1),
         profile: ProfileId("MARKER".into()),
+        current_schema: Some("MARKER".into()),
         text: "SELECT 'MARKER'".into(),
-        confirmed: true,
+        part: RunPart::All,
+        approved: vec!["MARKER".into()],
     });
+    let state = TabSession { current_schema: Some("MARKER".into()), ..TabSession::default() };
+    assert!(!format!("{state:?}").contains("MARKER"));
     let failed = Event {
         job: JobId(1),
         kind: EventKind::Failed(ServiceError::Database(DbError::new(Stage::Statement, "MARKER"))),

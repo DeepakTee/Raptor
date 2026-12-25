@@ -16,8 +16,8 @@ use tokio::sync::Notify;
 
 use super::{columns, error};
 use crate::{
-    Canceller, DbError, ErrorKind, Limits, ResultPart, ResultSink, Route, RowBatch, RunId,
-    RunSummary, Stage, Statement, StopReason, Warning,
+    Canceller, DbError, ErrorKind, Limits, ResultPart, ResultSink, Route, RowBatch, RowLimitUse,
+    RunId, RunSummary, Stage, Statement, StopReason, Warning,
 };
 
 /// Rows are sent on in groups of at most this many, or this many bytes.
@@ -245,7 +245,7 @@ pub(super) async fn run(
     let mut stream = Stream {
         running: &running,
         limits,
-        own_limit: statement.own_limit,
+        limit_use: statement.row_limit,
         out,
         summary: RunSummary::default(),
         unsent: false,
@@ -320,7 +320,7 @@ fn is_in_transaction(conn: &Conn) -> bool {
 struct Stream<'a> {
     running: &'a Running,
     limits: Limits,
-    own_limit: bool,
+    limit_use: RowLimitUse,
     out: &'a ResultSink,
     summary: RunSummary,
     /// Something was thrown away because the run was to stop.
@@ -338,7 +338,8 @@ impl Stream<'_> {
         // Before every kind of statement, so that it does not come between a
         // write and a `SELECT ROW_COUNT()` (RUN-2). One row more shows whether
         // the limit cuts something off (RUN-3).
-        let limit = self.limits.rows.map_or(NO_LIMIT, |rows| rows.saturating_add(1));
+        let limit = self.limits.rows.filter(|_| self.limit_use != RowLimitUse::Lift);
+        let limit = limit.map_or(NO_LIMIT, |rows| rows.saturating_add(1));
         if settings.limit != Some(limit) {
             settings.limit = None;
             let text = format!("SET SESSION sql_select_limit = {limit}");
@@ -395,7 +396,8 @@ impl Stream<'_> {
         result: &mut mysql_async::QueryResult<'_, '_, mysql_async::TextProtocol>,
         columns: usize,
     ) -> mysql_async::Result<()> {
-        let limit = self.limits.rows.filter(|_| !self.own_limit).unwrap_or(NO_LIMIT);
+        let limit =
+            self.limits.rows.filter(|_| self.limit_use == RowLimitUse::Cut).unwrap_or(NO_LIMIT);
         let (mut count, mut total, mut size) = (0_u64, 0_u64, 0_u64);
         let mut batch = RowBatch::new(columns);
         let mut flush = pin!(tokio::time::sleep(BATCH_TIME));

@@ -10,6 +10,7 @@ mod drops;
 mod privacy;
 mod proxy;
 mod refusals;
+mod running;
 
 use std::{
     path::PathBuf,
@@ -113,6 +114,7 @@ impl App {
         match question {
             Question::HostKey { .. } if self.trusting => Answer::TrustHost,
             Question::HostKey { .. } => Answer::Refuse,
+            Question::ResultsFull { .. } => Answer::Refuse,
             Question::Secret(kind) => {
                 let typed = self.passwords.iter().find(|(k, _)| k == kind);
                 let secret = typed.map(|(_, text)| text.as_str()).unwrap_or_default().into();

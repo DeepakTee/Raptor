@@ -154,6 +154,13 @@ impl Workspace {
                     compare.into(),
                 ])
             }
+            Question::ResultsFull { bytes } => {
+                let title = "The open results take a lot of memory";
+                let taken = format!("Together they take {} MB.", bytes / (1024 * 1024));
+                let advice = "Close results that you no longer need, or let this one take more.";
+                Dialog::new(title, ["Stop the Query", "Use More Memory"], 1, window, cx)
+                    .details([taken, advice.into()])
+            }
             Question::Secret(kind) => {
                 let title = match kind {
                     SecretKind::DatabasePassword => "Enter the database password",
@@ -170,6 +177,7 @@ impl Workspace {
         let answered = move |reply: Reply, _: &mut Window, cx: &mut App| {
             let answer = match (&question, reply.button) {
                 (Question::HostKey { .. }, 1) => Answer::TrustHost,
+                (Question::ResultsFull { .. }, 1) => Answer::Continue,
                 (Question::Secret(_), 0) => {
                     Answer::Secret { secret: Secret::from(reply.text), remember: reply.checked }
                 }

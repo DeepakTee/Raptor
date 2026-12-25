@@ -2,6 +2,7 @@
 
 mod complete;
 mod connect;
+mod run;
 
 use std::process::ExitCode;
 
@@ -17,6 +18,10 @@ Commands:
         --uri URI         a server, such as jdbc:mysql://db.example.com/shop
         --catalog NAME    a sample catalog, `shop` or `large`
       Passwords that are not saved are asked for, never taken from arguments.
+  run (--profile NAME | --uri URI) [--schema NAME] [--limit ROWS | --no-limit] SQL
+      Runs statements until one fails, and prints their rows as CSV. Shows at
+      most 500 rows of each unless told otherwise. Asks before it changes every
+      row of a table.
   profiles [--json]
       Lists the saved profiles.
 
@@ -53,6 +58,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("complete") => complete::run(arguments, folder),
+        Some("run") => run::run(arguments, folder),
         Some("profiles") => connect::list(arguments, folder),
         Some(other) => Err(Problem::Usage(format!("There is no command `{other}`."))),
     };

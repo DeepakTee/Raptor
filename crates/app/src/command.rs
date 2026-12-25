@@ -1,12 +1,12 @@
-use std::fmt;
+use std::{fmt, path::PathBuf};
 
 use raptor_catalog::ObjectName;
 use raptor_db::{IntrospectScope, IntrospectStep, Limits};
-use raptor_sql::CompletionTrigger;
+use raptor_sql::{CompletionTrigger, Span};
 use raptor_store::{Profile, SecretKind};
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, FileCommand, Secret};
+use crate::{Answer, CopyFormat, FileCommand, Secret, Selection, SortBy};
 
 /// Who is asking. The policy gate reads this (MCP-2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -177,17 +177,28 @@ pub enum Command {
         /// The suggestion's label.
         label: String,
     },
-    /// Run one statement in a tab's session.
-    RunStatement {
-        /// The tab to run it in.
+    /// Run statements in a tab's session, one after another until one fails. The
+    /// session opens with the first. Nothing runs if the gate refuses any of them.
+    Run {
+        /// The tab to run them in.
         tab: TabId,
         /// The profile to connect it to.
         profile: ProfileId,
-        /// The statement.
+        /// The schema to run them in. `None` leaves it as it is.
+        current_schema: Option<String>,
+        /// The document.
         text: String,
-        /// The user has seen and accepted the warning in
-        /// [`Refusal::NeedsConfirmation`](crate::Refusal::NeedsConfirmation).
-        confirmed: bool,
+        /// What of it to run.
+        part: RunPart,
+        /// The exact texts of the statements for which the user has accepted the
+        /// warning in [`Refusal::NeedsConfirmation`](crate::Refusal).
+        approved: Vec<String>,
+    },
+    /// End a tab's session, and whatever runs in it. An open transaction is
+    /// rolled back, so ask the user first.
+    CloseSession {
+        /// The tab.
+        tab: TabId,
     },
     /// Stop a job. Does nothing if it has ended.
     Cancel {
@@ -208,6 +219,40 @@ pub enum Command {
         /// The result.
         result: ResultHandle,
     },
+    /// Sort the rows that a result holds now, or go back to the server's order.
+    SortResult {
+        /// The result.
+        result: ResultHandle,
+        /// What to sort by.
+        by: Option<SortBy>,
+    },
+    /// Write rows as text, for the clipboard.
+    CopyResult {
+        /// The result.
+        result: ResultHandle,
+        /// What to copy. `None` is everything.
+        selection: Option<Selection>,
+        /// How to write it.
+        format: CopyFormat,
+    },
+    /// Write everything that a result holds to a CSV file.
+    ExportResult {
+        /// The result.
+        result: ResultHandle,
+        /// Where to. An older file is replaced.
+        path: PathBuf,
+    },
+}
+
+/// What to run of a document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RunPart {
+    /// The statement at this position, in bytes.
+    At(usize),
+    /// Exactly this text, whatever is around it.
+    Selection(Span),
+    /// Every statement.
+    All,
 }
 
 impl fmt::Debug for Command {
@@ -234,10 +279,14 @@ impl fmt::Debug for Command {
             Self::Describe { .. } => "Describe",
             Self::Complete { .. } => "Complete",
             Self::Inspect { .. } => "Inspect",
-            Self::RunStatement { .. } => "RunStatement",
+            Self::Run { .. } => "Run",
+            Self::CloseSession { .. } => "CloseSession",
             Self::Cancel { .. } => "Cancel",
             Self::FetchRows { .. } => "FetchRows",
             Self::CloseResult { .. } => "CloseResult",
+            Self::SortResult { .. } => "SortResult",
+            Self::CopyResult { .. } => "CopyResult",
+            Self::ExportResult { .. } => "ExportResult",
         })
     }
 }

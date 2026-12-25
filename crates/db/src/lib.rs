@@ -17,8 +17,8 @@ mod uri;
 
 pub use connect::{ConnectSpec, HostPort, TlsMode, TlsSettings};
 pub use engine::{
-    Canceller, Capabilities, Engine, IntrospectScope, IntrospectStep, RunId, ServerInfo, Session,
-    Statement,
+    Canceller, Capabilities, Engine, IntrospectScope, IntrospectStep, RowLimitUse, RunId,
+    ServerInfo, Session, SessionContext, Statement,
 };
 pub use error::{DbError, ErrorKind, Stage};
 pub use queue::LoadQueue;

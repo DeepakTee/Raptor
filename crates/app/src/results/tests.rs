@@ -185,7 +185,7 @@ fn a_selection_is_copied_in_its_order() {
     let rows: [Row<'_>; 3] =
         [&[Some(b"1"), Some(b"x")], &[Some(b"2"), Some(b"y")], &[Some(b"3"), Some(b"z")]];
     let result = result(&[ValueKind::Integer, ValueKind::Text], &rows);
-    result.sort(Some(SortBy { column: 0, descending: true }), || true);
+    result.sort(Some(SortBy { column: 0, descending: true }));
     let selection = Selection { rows: vec![0..1, 2..9], columns: vec![1, 0, 7] };
     let mut out = Vec::new();
     let writer = Writer::new(&result, selection);
@@ -197,7 +197,7 @@ fn sorted(kind: ValueKind, values: &[Option<&str>], descending: bool) -> Vec<Opt
     let values: Vec<_> = values.iter().map(|value| [value.map(str::as_bytes)]).collect();
     let rows: Vec<Row<'_>> = values.iter().map(|row| &row[..]).collect();
     let result = result(&[kind], &rows);
-    result.sort(Some(SortBy { column: 0, descending }), || true);
+    result.sort(Some(SortBy { column: 0, descending }));
     let text = |value| match value {
         CellValue::Text(text) => Some(text),
         CellValue::Null => None,
@@ -229,12 +229,10 @@ fn equal_rows_stay_in_order_and_the_order_can_be_undone() {
     let second = || -> Vec<_> { (0..3).map(|row| result.value(row, 1).unwrap()).collect() };
     let texts = |all: [&str; 3]| all.map(|text| CellValue::Text(text.into())).to_vec();
     let before = second();
-    result.sort(Some(SortBy { column: 0, descending: true }), || true);
+    result.sort(Some(SortBy { column: 0, descending: true }));
     assert_eq!(second(), texts(["x", "z", "y"]));
-    // An order that is not wanted any more changes nothing.
-    result.sort(Some(SortBy { column: 0, descending: false }), || false);
     assert_eq!(result.sorted_by(), Some(SortBy { column: 0, descending: true }));
-    result.sort(None, || true);
+    result.sort(None);
     assert_eq!((second(), result.sorted_by()), (before, None));
 }
 
@@ -326,7 +324,7 @@ fn sorting_and_exporting_do_not_hold_up_readers() {
         std::thread::spawn(move || {
             for column in 0..4 {
                 let start = Instant::now();
-                result.sort(Some(SortBy { column, descending: false }), || true);
+                result.sort(Some(SortBy { column, descending: false }));
                 println!("sort by {:?}: {:?}", result.columns()[column].kind, start.elapsed());
             }
             let start = Instant::now();

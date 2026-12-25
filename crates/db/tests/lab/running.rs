@@ -6,9 +6,9 @@ use std::{
 };
 
 use raptor_db::{
-    Canceller, DbError, Direct, Engine, ErrorKind, HostPort, Limits, ResultPart, RowBatch, RunId,
-    RunSummary, Session, Statement, StopReason, Transport, block_on, mysql::MySqlEngine, sleep,
-    spawn,
+    Canceller, DbError, Direct, Engine, ErrorKind, HostPort, Limits, ResultPart, RowBatch,
+    RowLimitUse, RunId, RunSummary, Session, Statement, StopReason, Transport, block_on,
+    mysql::MySqlEngine, sleep, spawn,
 };
 
 use crate::{
@@ -54,7 +54,7 @@ fn rows(rows: u64) -> Limits {
 }
 
 fn statement(run: u64, text: &str) -> Statement {
-    Statement { run: RunId(run), text: text.into(), own_limit: false }
+    Statement { run: RunId(run), text: text.into(), row_limit: Default::default() }
 }
 
 async fn run_async(session: &mut dyn Session, statement: Statement, limits: Limits) -> Ran {
@@ -106,7 +106,7 @@ fn a_limit_hides_the_row_that_shows_there_are_more() {
         for count in [501, 1000] {
             let text = format!("SELECT n FROM lab.numbers LIMIT {count}");
             let mut own = statement(1, &text);
-            own.own_limit = true;
+            own.row_limit = RowLimitUse::Ignore;
             let ran = block_on(run_async(&mut *session, own, rows(500)));
             assert_eq!((ran.rows(), ran.ends()), (count, vec![StopReason::Complete]));
         }
@@ -507,4 +507,32 @@ fn the_time_that_running_adds_is_small() {
     assert!(measure("SELECT 1", "SELECT 1") < Duration::from_millis(20));
     let many = measure("500 of 100,000 rows", "SELECT n, 'some text' FROM lab.numbers");
     assert!(many < Duration::from_millis(20));
+}
+
+#[test]
+fn a_limit_does_not_shorten_what_is_written_elsewhere() {
+    for server in VERSIONS {
+        let mut session = connect(server, &login(lab::ROOT)).unwrap();
+        run(&mut *session, "SELECT 1", rows(5)).result.unwrap();
+        // The same rule, without a file to clean up.
+        let mut lifted = statement(1, "SELECT @@SESSION.sql_select_limit > 1000000");
+        lifted.row_limit = RowLimitUse::Lift;
+        let ran = block_on(run_async(&mut *session, lifted, rows(5)));
+        assert_eq!(ran.batches().next().unwrap().value(0, 0), Some(&b"1"[..]), "{server}");
+    }
+}
+
+#[test]
+fn the_context_of_a_session_is_known() {
+    let mut session = connect("MYSQL84", &spec()).unwrap();
+    let modes = "SET sql_mode = 'ANSI_QUOTES,NO_BACKSLASH_ESCAPES'";
+    run(&mut *session, modes, rows(5)).result.unwrap();
+    block_on(session.use_schema("billing")).unwrap();
+    let context = block_on(session.context()).unwrap();
+    assert_eq!(context.current_schema.as_deref(), Some("billing"));
+    assert!(context.settings.has_mode("ANSI_QUOTES"));
+    assert!(context.settings.has_mode("NO_BACKSLASH_ESCAPES"));
+    assert_eq!(session.server().settings, context.settings);
+    let error = block_on(session.use_schema("a`b")).unwrap_err();
+    assert!(error.message.contains("a`b") || error.code.is_some(), "{error}");
 }

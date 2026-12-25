@@ -69,6 +69,12 @@ pub enum Question {
     },
     /// A secret is needed and none is saved.
     Secret(SecretKind),
+    /// All open results together reach the memory limit. Go on and use more?
+    /// Closing results helps too. `Refuse` stops the statement (RES-2).
+    ResultsFull {
+        /// What they take now.
+        bytes: u64,
+    },
 }
 
 impl fmt::Debug for Question {
@@ -77,6 +83,7 @@ impl fmt::Debug for Question {
         match self {
             Self::HostKey { .. } => f.write_str("HostKey"),
             Self::Secret(kind) => f.debug_tuple("Secret").field(kind).finish(),
+            Self::ResultsFull { .. } => f.write_str("ResultsFull"),
         }
     }
 }
@@ -93,6 +100,8 @@ pub enum Answer {
         /// Save it in the Keychain, once it has worked.
         remember: bool,
     },
+    /// Yes, use more memory.
+    Continue,
     /// No. The job ends as cancelled.
     Refuse,
 }

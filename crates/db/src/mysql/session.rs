@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use mysql_async::{Conn, OptsBuilder, Row, SslOpts, prelude::Queryable};
+use mysql_async::{Conn, OptsBuilder, Row, SslOpts, from_row_opt, prelude::Queryable};
 use raptor_catalog::{CatalogDelta, NameCase, ServerSettings};
 use secrecy::ExposeSecret;
 
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits,
-    ResultSink, Route, RunSummary, ServerInfo, Session, Stage, Statement, TlsMode,
+    ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, TlsMode,
 };
 
 /// Notices a server that is gone, and keeps firewalls from forgetting us.
@@ -147,12 +147,16 @@ async fn log_in(conn: &mut Conn, spec: &ConnectSpec) -> Result<ServerInfo, DbErr
                 1 => NameCase::StoredLower,
                 _ => NameCase::ComparedLower,
             },
-            sql_modes: modes.split(',').filter(|m| !m.is_empty()).map(str::to_uppercase).collect(),
+            sql_modes: sql_modes(&modes),
         },
         version_text,
         connection_id,
         encrypted,
     })
+}
+
+fn sql_modes(text: &str) -> Vec<String> {
+    text.split(',').filter(|mode| !mode.is_empty()).map(str::to_uppercase).collect()
 }
 
 #[async_trait]
@@ -181,6 +185,21 @@ impl Session for MySqlSession {
 
     fn in_transaction(&self) -> bool {
         self.settings.in_transaction && self.conn.is_some()
+    }
+
+    async fn context(&mut self) -> Result<SessionContext, DbError> {
+        let text = "SELECT DATABASE(), @@SESSION.sql_mode";
+        let row = self.query(text).await?.into_iter().next();
+        let found: Option<(Option<String>, String)> = row.and_then(|r| from_row_opt(r).ok());
+        let (current_schema, modes) = found.ok_or_else(|| {
+            DbError::new(Stage::Statement, "The server gave an unexpected answer.")
+        })?;
+        self.server.settings.sql_modes = sql_modes(&modes);
+        Ok(SessionContext { current_schema, settings: self.server.settings.clone() })
+    }
+
+    async fn use_schema(&mut self, schema: &str) -> Result<(), DbError> {
+        self.query(&format!("USE `{}`", schema.replace('`', "``"))).await.map(drop)
     }
 
     async fn introspect(

@@ -1,7 +1,7 @@
 //! What each statement does. The table is in `data/mysql_statements.txt`.
 
 use raptor_catalog::{ServerSettings, ServerVersion};
-use raptor_sql::{Language, StatementFacts, StatementKind, mysql::MySql};
+use raptor_sql::{Language, RowLimit, StatementFacts, StatementKind, mysql::MySql};
 
 fn server(major: u16, minor: u16, modes: &[&str]) -> MySql {
     MySql::new(&ServerSettings {
@@ -249,5 +249,69 @@ fn attempts_to_change_the_transaction_mode() {
             StatementFacts { changes_transaction_mode: false, ..MySql::default().inspect(sql) },
             "{sql}"
         );
+    }
+}
+
+#[test]
+fn a_row_limit_is_only_for_queries_without_one() {
+    use RowLimit::{Applies, Harmful, Own};
+    for (sql, expected) in [
+        ("SELECT * FROM t", Applies),
+        ("SELECT * FROM t -- LIMIT 5", Applies),
+        ("SELECT * FROM (SELECT * FROM t LIMIT 5) x", Applies),
+        ("WITH x AS (SELECT 1 LIMIT 5) SELECT * FROM x", Applies),
+        ("(SELECT 1 LIMIT 5) UNION ALL (SELECT 2 LIMIT 5)", Applies),
+        ("(SELECT 1 LIMIT 5) ORDER BY 1", Applies),
+        ("SELECT `limit` FROM t", Applies),
+        ("TABLE t", Applies),
+        ("SELECT * FROM t FOR UPDATE", Applies),
+        ("SHOW TABLES", Applies),
+        ("SELECT * FROM t LIMIT 5", Own),
+        ("SELECT * FROM t LIMIT 5 OFFSET 10 FOR UPDATE", Own),
+        ("(SELECT * FROM t LIMIT 5)", Own),
+        ("((SELECT * FROM t LIMIT 5))", Own),
+        ("SELECT 1 UNION SELECT 2 LIMIT 1", Own),
+        ("WITH x AS (SELECT 1) SELECT * FROM x LIMIT 1", Own),
+        ("SHOW WARNINGS LIMIT 5", Own),
+        // Must not be stopped after some rows.
+        ("CALL p()", Own),
+        ("EXECUTE s", Own),
+        ("UPDATE t SET a = 1", Own),
+        ("SELECT 1; SELECT 2", Own),
+        // The limit would shorten the file, and change the plan.
+        ("SELECT * FROM t INTO OUTFILE '/x'", Harmful),
+        ("SELECT * INTO OUTFILE '/x' FROM t", Harmful),
+        ("EXPLAIN SELECT * FROM t", Harmful),
+        ("DESC t", Harmful),
+    ] {
+        assert_eq!(MySql::default().inspect(sql).row_limit, expected, "{sql}");
+    }
+}
+
+#[test]
+fn what_a_session_keeps_is_known() {
+    for (sql, keeps, context) in [
+        ("SELECT 1", false, false),
+        ("INSERT INTO t VALUES (1)", false, false),
+        ("UPDATE t SET a = 1", false, false),
+        ("CREATE TABLE t (a INT)", false, false),
+        ("COMMIT", false, false),
+        ("BEGIN", false, false),
+        ("USE shop", false, true),
+        ("DROP DATABASE shop", false, true),
+        ("SET @a = 1", true, true),
+        ("SET autocommit = 0", true, true),
+        ("SELECT @a := 1", true, false),
+        ("SELECT 1 INTO @a", true, false),
+        ("SELECT GET_LOCK('a', 1)", true, false),
+        ("UPDATE t SET a = (@n := @n + 1)", true, false),
+        ("CREATE TEMPORARY TABLE t (a INT)", true, false),
+        ("LOCK TABLES t READ", true, false),
+        ("CALL p()", true, false),
+        ("PREPARE s FROM 'SELECT 1'", true, true),
+        ("SELECT 1; SET @a = 1", true, true),
+    ] {
+        let facts = MySql::default().inspect(sql);
+        assert_eq!((facts.keeps_state, facts.changes_context), (keeps, context), "{sql}");
     }
 }

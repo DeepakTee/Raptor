@@ -2,7 +2,10 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -15,10 +18,12 @@ use raptor_store::{
 };
 
 use crate::{
-    Actor, Answer, EventKind, JobId, ProfileId, Question, ServiceError,
+    Actor, Answer, EventKind, JobId, ProfileId, Question, ServiceError, TabId,
     connection::Connection,
     jobs::{Jobs, Stop, lock},
     pool::Pool,
+    results::Results,
+    run::Tab,
 };
 
 /// Builds the query language for one server's settings.
@@ -33,18 +38,24 @@ pub struct EngineKind {
     pub dialect: Dialect,
 }
 
-/// How long things wait. Only tests change it.
+/// How long things wait, and how much they take. Only tests change it.
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
     /// The unit of a profile's idle time.
     pub minute: Duration,
     /// The least time between two refreshes when the window gets the focus.
     pub focus: Duration,
+    /// The bytes that all results may take before the user is asked (RES-2).
+    pub results: u64,
 }
 
 impl Default for Timing {
     fn default() -> Self {
-        Self { minute: Duration::from_secs(60), focus: Duration::from_secs(5 * 60) }
+        Self {
+            minute: Duration::from_secs(60),
+            focus: Duration::from_secs(5 * 60),
+            results: 1024 * 1024 * 1024,
+        }
     }
 }
 
@@ -62,6 +73,10 @@ pub(crate) struct Core {
     pub unsaved: Mutex<HashMap<ProfileId, Profile>>,
     pub known: Mutex<HashMap<ProfileId, Known>>,
     pub connections: Mutex<HashMap<ProfileId, Arc<Connection>>>,
+    /// Tabs that have run something.
+    pub tabs: Mutex<HashMap<TabId, Arc<Tab>>>,
+    last_run: AtomicU64,
+    pub results: Results,
     /// Accepted suggestions, latest first.
     pub recent: Mutex<HashMap<ProfileId, Vec<String>>>,
     questions: Mutex<HashMap<JobId, async_channel::Sender<Answer>>>,
@@ -128,12 +143,20 @@ impl Core {
             unsaved: Mutex::default(),
             known: Mutex::new(known),
             connections: Mutex::default(),
+            tabs: Mutex::default(),
+            last_run: AtomicU64::new(0),
+            results: Results::new(timing.results),
             recent: Mutex::default(),
             questions: Mutex::default(),
             completing: Mutex::default(),
             // One may wait for the user to unlock the Keychain.
             storage: Pool::new("storage", 3),
         }
+    }
+
+    /// A number for one execution.
+    pub fn next_run(&self) -> u64 {
+        self.last_run.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     pub fn engine(&self, name: &str) -> Result<EngineKind, ServiceError> {

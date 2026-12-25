@@ -12,22 +12,27 @@ use raptor_db::{
     spawn,
     ssh::{SshConfig, SshFiles},
 };
-use raptor_sql::{CompletionRequest, StatementFacts, TokenKind, mysql::MySql};
+use raptor_sql::{CompletionRequest, TokenKind, mysql::MySql};
 use raptor_store::{
     CacheStore, Folders, Keychain, Log, MemorySecrets, Profile, ProfileStore, RecentStore,
     ScratchStore, SecretKind, SecretStore, SessionStore, SettingsStore, StoreError,
 };
 
 use crate::{
-    Command, EventKind, EventStream, Inspection, JobId, PRODUCT_NAME, ProfileId, Request, Secret,
-    Service, ServiceError, Timing,
+    Command, CopyFormat, EventKind, EventStream, Inspection, JobId, PRODUCT_NAME, ProfileId,
+    Request, ResultHandle, RunPart, Secret, Selection, Service, ServiceError, StoredResult, Timing,
     connection::{Connection, Todo, Work},
     core::{Core, EngineKind, Files, Known},
     jobs::{Progress, Stop, lock, panicked},
     policy::{self, Circumstances},
     pool::Pool,
     profiles,
+    results::{self, Writer},
+    run::{self, Run},
 };
+
+/// Rows in one answer to `FetchRows`.
+const MOST_ROWS: u64 = 10_000;
 
 /// What a service starts with. The default knows every engine, and keeps
 /// nothing when it ends.
@@ -83,6 +88,8 @@ pub struct LocalService {
     commands: Pool,
     /// One more, so that a slow server or a Keychain prompt cannot hold up saving.
     files: Pool,
+    /// Sorting, copying and exporting.
+    results: Pool,
 }
 
 impl LocalService {
@@ -118,6 +125,7 @@ impl LocalService {
             completion: Pool::new("completion", 2),
             commands: Pool::new("commands", 1),
             files: Pool::new("files", 1),
+            results: Pool::new("results", 2),
         }
     }
 
@@ -147,22 +155,10 @@ impl LocalService {
         engines.map(|(name, kind)| (name.clone(), kind.engine.capabilities().clone())).collect()
     }
 
-    /// Refreshes what a statement may have changed, after it has succeeded.
-    /// Running statements calls this for every one that is
-    /// [`Ddl`](raptor_sql::StatementKind::Ddl).
-    pub fn refresh_after_ddl(
-        &self,
-        profile: &ProfileId,
-        current_schema: Option<&str>,
-        statement: &str,
-    ) -> JobId {
-        let (job, stop) = self.core.jobs.start();
-        let (core, profile) = (self.core.clone(), profile.clone());
-        let (current, statement) = (current_schema.map(String::from), statement.to_owned());
-        self.commands.spawn(move || {
-            core.jobs.run(job, || core.after_ddl(job, stop, &profile, current, &statement));
-        });
-        job
+    /// A result, for reading what is on the screen without waiting for an event.
+    /// Every call on it is quick.
+    pub fn result(&self, result: ResultHandle) -> Option<Arc<StoredResult>> {
+        self.core.results.get(result)
     }
 }
 
@@ -172,6 +168,9 @@ impl Drop for LocalService {
         self.core.jobs.cancel_all();
         for (_, connection) in lock(&self.core.connections).drain() {
             connection.abort.set();
+        }
+        for (_, tab) in lock(&self.core.tabs).drain() {
+            tab.abort();
         }
     }
 }
@@ -199,6 +198,10 @@ impl Service for LocalService {
         let pool = match request.command {
             Command::File(_) => &self.files,
             _ if quick => &self.completion,
+            Command::FetchRows { .. }
+            | Command::SortResult { .. }
+            | Command::CopyResult { .. }
+            | Command::ExportResult { .. } => &self.results,
             _ => &self.commands,
         };
         pool.spawn(move || core.jobs.run(job, || core.perform(job, stop, request)));
@@ -215,17 +218,19 @@ fn files(error: StoreError) -> ServiceError {
 }
 
 impl Core {
-    /// What the gate asks about a statement.
-    fn circumstances(&self, id: &ProfileId, text: &str) -> Circumstances {
-        let saved = self.profile(id).ok();
+    /// What the gate asks about statements.
+    fn circumstances(&self, id: &ProfileId, text: &str, part: RunPart) -> Circumstances {
+        // Without a language nothing can run anyway.
+        let planned = self.language(Some(id)).map(|language| run::plan(&*language, text, part));
+        Circumstances { read_only: self.is_read_only(id), planned: planned.unwrap_or_default() }
+    }
+
+    /// The stricter one, if the switch was changed while connected. If there is
+    /// no profile, nothing can run anyway.
+    pub fn is_read_only(&self, id: &ProfileId) -> bool {
         let connection = lock(&self.connections).get(id).cloned();
-        let language = self.language(Some(id));
-        // The stricter one, if the switch was changed while connected. If there
-        // is no profile, nothing can run anyway.
-        let read_only = saved.as_ref().is_none_or(|p| p.read_only)
-            || connection.is_some_and(|c| c.profile.read_only);
-        let facts = language.map_or_else(StatementFacts::default, |l| l.inspect(text));
-        Circumstances { read_only, facts }
+        self.profile(id).map_or(true, |p| p.read_only)
+            || connection.is_some_and(|c| c.profile.read_only)
     }
 
     fn language(&self, id: Option<&ProfileId>) -> Option<Arc<dyn raptor_sql::Language>> {
@@ -247,6 +252,10 @@ impl Core {
         let Some(store) = &self.files else { return Err(ServiceError::NotFound) };
         let profiles = store.profiles.list().map_err(files)?;
         profiles.into_iter().find(|p| p.id == id.0).ok_or(ServiceError::NotFound)
+    }
+
+    fn result(&self, result: ResultHandle) -> Result<Arc<StoredResult>, ServiceError> {
+        self.results.get(result).ok_or(ServiceError::NotFound)
     }
 
     fn connection(&self, id: &ProfileId) -> Result<Arc<Connection>, ServiceError> {
@@ -273,7 +282,7 @@ impl Core {
         stop: Stop,
         request: Request,
     ) -> Result<Progress, ServiceError> {
-        policy::check(&request, |profile, text| self.circumstances(profile, text))
+        policy::check(&request, |profile, text, part| self.circumstances(profile, text, part))
             .map_err(ServiceError::Refused)?;
         match request.command {
             Command::File(command) => self.perform_file(job, command)?,
@@ -392,10 +401,51 @@ impl Core {
                 }
                 self.jobs.emit(job, EventKind::Completed(list));
             }
-            Command::RunStatement { .. }
-            | Command::FetchRows { .. }
-            | Command::CloseResult { .. } => {
-                return Err(ServiceError::Internal("This command is not built yet.".into()));
+            Command::Run { tab, profile, current_schema, text, part, approved } => {
+                let limits = request.limits;
+                let run = Run { tab, profile, current_schema, text, part, approved, limits };
+                return self.run(job, stop, run);
+            }
+            Command::CloseSession { tab } => {
+                let closing = self.close_session(tab);
+                self.supervise(job, async move {
+                    closing.await;
+                    Ok(())
+                });
+                return Ok(Progress::HandedOver);
+            }
+            Command::FetchRows { result, start, count } => {
+                let stored = self.result(result)?;
+                let end = start.saturating_add(count.min(MOST_ROWS));
+                let rows = stored.rows(start..end);
+                self.jobs.emit(job, EventKind::Rows { result, start, rows });
+            }
+            Command::CloseResult { result } => self.results.close(result),
+            Command::SortResult { result, by } => self.result(result)?.sort(by),
+            Command::CopyResult { result, selection, format } => {
+                let stored = self.result(result)?;
+                let selection = selection.unwrap_or_else(|| Selection::all(&stored));
+                let mut text = Vec::new();
+                let language = self.language(None).ok_or(ServiceError::NotFound)?;
+                Writer::new(&stored, selection)
+                    .write(format, &*language, &mut text, &|| stop.is_set())
+                    .map_err(|_| ServiceError::Cancelled)?;
+                // The writer writes only text.
+                let text = String::from_utf8_lossy(&text).into_owned();
+                self.jobs.emit(job, EventKind::Copied(text));
+            }
+            Command::ExportResult { result, path } => {
+                let stored = self.result(result)?;
+                let language = self.language(None).ok_or(ServiceError::NotFound)?;
+                let (all, format) = (Selection::all(&stored), CopyFormat::Csv);
+                let complete = stored.is_complete();
+                let stopped = || stop.is_set();
+                let rows = results::export(&stored, all, format, &*language, &path, &stopped);
+                let rows = rows.map_err(|error| match error.kind() {
+                    std::io::ErrorKind::Interrupted => ServiceError::Cancelled,
+                    _ => ServiceError::Files(format!("The file cannot be written: {error}.")),
+                })?;
+                self.jobs.emit(job, EventKind::Exported { rows, complete });
             }
         }
         Ok(Progress::Done)
@@ -460,6 +510,7 @@ impl Core {
         let connection = lock(&self.connections).remove(&id);
         let core = self.clone();
         self.supervise(job, async move {
+            core.close_sessions_of(&id).await;
             if let Some(connection) = connection {
                 connection.close(&core).await;
                 core.jobs.emit(job, EventKind::Disconnected { profile: id.clone() });
@@ -528,12 +579,26 @@ impl Core {
         stop: Stop,
         id: ProfileId,
     ) -> Result<Progress, ServiceError> {
-        let profile = self.profile(&id)?;
+        let connection = self.connection_for(job, &id)?;
+        if connection.push(self, Todo { job, stop, work: Work::Connect }) {
+            Ok(Progress::HandedOver)
+        } else {
+            Err(ServiceError::NotConnected)
+        }
+    }
+
+    /// The connection that a profile uses, or a new one. Logs in nowhere.
+    pub fn connection_for(
+        self: &Arc<Self>,
+        job: JobId,
+        id: &ProfileId,
+    ) -> Result<Arc<Connection>, ServiceError> {
+        let profile = self.profile(id)?;
         let kind = self.engine(&profile.engine)?;
-        self.load_saved(job, &id, &profile);
+        self.load_saved(job, id, &profile);
         let mut connections = lock(&self.connections);
         // Changed settings count from the next time there is no session.
-        let old = connections.get(&id).filter(|c| c.profile == profile || c.is_open()).cloned();
+        let old = connections.get(id).filter(|c| c.profile == profile || c.is_open()).cloned();
         let connection = old.unwrap_or_else(|| {
             let new = Arc::new(Connection::new(id.clone(), profile, kind));
             new.start(self);
@@ -542,12 +607,7 @@ impl Core {
             }
             new
         });
-        drop(connections);
-        if connection.push(self, Todo { job, stop, work: Work::Connect }) {
-            Ok(Progress::HandedOver)
-        } else {
-            Err(ServiceError::NotConnected)
-        }
+        Ok(connection)
     }
 
     /// Uses the schema and names from the last time, until the server answers.
@@ -577,6 +637,8 @@ impl Core {
         let Some(connection) = lock(&self.connections).remove(&id) else { return Progress::Done };
         let core = self.clone();
         self.supervise(job, async move {
+            // First, because the tunnel closes with the connection.
+            core.close_sessions_of(&id).await;
             connection.close(&core).await;
             core.jobs.emit(job, EventKind::Disconnected { profile: id });
             Ok(())
@@ -597,6 +659,20 @@ impl Core {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Refreshes what a statement has changed, as a job of its own.
+    pub fn refresh_changed(
+        self: &Arc<Self>,
+        profile: &ProfileId,
+        current: Option<String>,
+        statement: &str,
+    ) {
+        if !lock(&self.connections).get(profile).is_some_and(|c| c.is_loading()) {
+            return;
+        }
+        let (job, stop) = self.jobs.start();
+        self.jobs.run(job, || self.after_ddl(job, stop, profile, current, statement));
     }
 
     /// Refreshes the current schema and every schema that the statement names.

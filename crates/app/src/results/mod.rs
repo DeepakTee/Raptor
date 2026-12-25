@@ -18,6 +18,7 @@ use std::{
 };
 
 use raptor_db::{ColumnMeta, RowBatch, StopReason};
+use serde::{Deserialize, Serialize};
 
 use crate::{CellValue, ResultHandle, jobs::lock};
 
@@ -45,7 +46,7 @@ struct Rows {
 }
 
 /// How a result ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum End {
     /// The server has sent all that was asked for.
     Done(StopReason),
@@ -103,11 +104,13 @@ impl Rows {
 pub struct StoredResult {
     columns: Vec<ColumnMeta>,
     rows: RwLock<Rows>,
+    /// Counts the times somebody asked for an order. Only the last one counts.
+    sorts: AtomicU64,
 }
 
 impl StoredResult {
     fn new(columns: Vec<ColumnMeta>) -> Self {
-        Self { columns, rows: RwLock::default() }
+        Self { columns, rows: RwLock::default(), sorts: AtomicU64::new(0) }
     }
 
     fn read<T>(&self, read: impl FnOnce(&Rows) -> T) -> T {
@@ -192,17 +195,15 @@ impl StoredResult {
     }
 
     /// Sorts the rows of this moment, or goes back to the server's order. Takes a
-    /// while: never call it on a main thread. Only the last order asked for
-    /// counts, so `is_wanted` is asked before it is used.
-    pub(crate) fn sort(&self, by: Option<SortBy>, is_wanted: impl Fn() -> bool) {
-        let Some(by) = by.filter(|by| by.column < self.columns.len()) else {
-            return self.change(|rows| rows.order = None);
-        };
-        let rows = self.snapshot();
-        let order = order::Order::new(&rows, by, self.columns[by.column].kind);
+    /// while: never call it on a main thread. A later call wins.
+    pub(crate) fn sort(&self, by: Option<SortBy>) {
+        let ticket = self.sorts.fetch_add(1, Ordering::Relaxed) + 1;
+        let order = by.filter(|by| by.column < self.columns.len()).map(|by| {
+            Arc::new(order::Order::new(&self.snapshot(), by, self.columns[by.column].kind))
+        });
         self.change(|rows| {
-            if is_wanted() {
-                rows.order = Some(Arc::new(order));
+            if self.sorts.load(Ordering::Relaxed) == ticket {
+                rows.order = order;
             }
         });
     }

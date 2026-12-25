@@ -52,6 +52,17 @@ pub trait Session: Send {
         false
     }
 
+    /// Asks the server what statements may have changed about this session.
+    /// Later statements see no other traces of it.
+    async fn context(&mut self) -> Result<SessionContext, DbError> {
+        Ok(SessionContext { current_schema: None, settings: self.server().settings.clone() })
+    }
+
+    /// Changes the default schema.
+    async fn use_schema(&mut self, _schema: &str) -> Result<(), DbError> {
+        Ok(())
+    }
+
     /// Reads part of the schema.
     async fn introspect(
         &mut self,
@@ -79,6 +90,15 @@ pub struct ServerInfo {
     pub encrypted: bool,
 }
 
+/// What a statement in a session means, besides its text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionContext {
+    /// Where names without a schema are looked up.
+    pub current_schema: Option<String>,
+    /// The settings that change how SQL is read, as they are now.
+    pub settings: ServerSettings,
+}
+
 /// Cancels what a session is running, from another task.
 #[async_trait]
 pub trait Canceller: Send + Sync {
@@ -99,9 +119,21 @@ pub struct Statement {
     pub run: RunId,
     /// The text to send.
     pub text: String,
-    /// The row limit is not for this statement: it has a `LIMIT` of its own, or
-    /// is not a query. Every row that it returns counts.
-    pub own_limit: bool,
+    /// What to do with a limit on its rows.
+    pub row_limit: RowLimitUse,
+}
+
+/// How a limit on rows is applied to a statement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RowLimitUse {
+    /// Cut the result.
+    #[default]
+    Cut,
+    /// Leave the result alone: it has a `LIMIT` of its own, or is not a query.
+    Ignore,
+    /// Also make sure that the server does not know of any limit, because it
+    /// would change what the statement does.
+    Lift,
 }
 
 impl fmt::Debug for Statement {

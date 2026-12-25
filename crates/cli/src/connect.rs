@@ -8,7 +8,7 @@ use std::{
 
 use raptor_app::{
     Actor, Answer, Command, EventKind, Folders, Limits, LocalService, Profile, ProfileId, Question,
-    Request, SecretKind, Service, Setup,
+    Request, SecretKind, Service, ServiceError, Setup,
 };
 use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 
@@ -29,10 +29,22 @@ pub fn service(folder: Option<String>) -> Result<LocalService, Problem> {
 pub fn perform(
     service: &dyn Service,
     command: Command,
-    mut seen: impl FnMut(EventKind),
+    seen: impl FnMut(EventKind),
 ) -> Result<(), Problem> {
-    let submit =
-        |command| service.submit(Request { actor: Actor::Cli, command, limits: Limits::default() });
+    match attempt(service, command, Limits::default(), seen)? {
+        Ok(()) => Ok(()),
+        Err(error) => Err(Problem::Failed(error.to_string())),
+    }
+}
+
+/// The same, with limits, and with the service's own error for the caller.
+pub fn attempt(
+    service: &dyn Service,
+    command: Command,
+    limits: Limits,
+    mut seen: impl FnMut(EventKind),
+) -> Result<Result<(), ServiceError>, Problem> {
+    let submit = |command| service.submit(Request { actor: Actor::Cli, command, limits });
     let events = service.events();
     let job = submit(command);
     while let Some(event) = events.next_blocking() {
@@ -40,8 +52,8 @@ pub fn perform(
             continue;
         }
         match event.kind {
-            EventKind::Finished { .. } => return Ok(()),
-            EventKind::Failed(error) => return Err(Problem::Failed(error.to_string())),
+            EventKind::Finished { .. } => return Ok(Ok(())),
+            EventKind::Failed(error) => return Ok(Err(error)),
             EventKind::Asked(question) => {
                 let answer = ask(&question).map_err(|_| {
                     Problem::Failed("There is nobody to answer the question.".into())
@@ -62,6 +74,11 @@ fn ask(question: &Question) -> io::Result<Answer> {
             let agrees = read_line()?.trim() == "yes";
             Ok(if agrees { Answer::TrustHost } else { Answer::Refuse })
         }
+        Question::ResultsFull { .. } => {
+            eprint!("The results take a lot of memory. Type `yes` to go on: ");
+            let agrees = read_line()?.trim() == "yes";
+            Ok(if agrees { Answer::Continue } else { Answer::Refuse })
+        }
         Question::Secret(kind) => {
             eprint!(
                 "{}: ",
@@ -77,7 +94,7 @@ fn ask(question: &Question) -> io::Result<Answer> {
     }
 }
 
-fn read_line() -> io::Result<String> {
+pub fn read_line() -> io::Result<String> {
     io::stderr().flush()?;
     let mut line = String::new();
     if io::stdin().lock().read_line(&mut line)? == 0 {

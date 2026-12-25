@@ -83,7 +83,19 @@ fn planted_markers_reach_no_file() {
         document_version: 1,
         trigger: CompletionTrigger::Invoked,
     });
-    app.wait(app.service.refresh_after_ddl(&id(&works), Some("shop"), sql));
+    for text in
+        ["SELECT 'MARKER-sql'", "SELECT `MARKER-sql`", "CREATE TABLE `MARKER-sql`.t (a INT)"]
+    {
+        let events = app.run(Command::Run {
+            tab: TabId(1),
+            profile: id(&works),
+            current_schema: None,
+            text: text.into(),
+            part: RunPart::All,
+            approved: Vec::new(),
+        });
+        seen += &format!("{events:?}");
+    }
     app.ok(Command::Disconnect { profile: id(&works) });
 
     // A crash whose text quotes all of it.

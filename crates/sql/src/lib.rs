@@ -16,5 +16,5 @@ pub use completion::{
 pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use language::Language;
 pub use span::Span;
-pub use statement::{StatementFacts, StatementKind, StatementSpan};
+pub use statement::{RowLimit, StatementFacts, StatementKind, StatementSpan};
 pub use token::{Token, TokenKind};

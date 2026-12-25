@@ -3,15 +3,19 @@
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
-use raptor_catalog::{LoadStage, SchemaChange};
+use raptor_catalog::{LoadStage, SchemaChange, ServerSettings};
 use raptor_db::{
     DbError, Direct, ErrorKind, IntrospectScope, IntrospectStep, LoadQueue, ServerInfo, Session,
     Stage, Transport, secrecy::SecretString, spawn, ssh::SshTunnel, timeout,
 };
+use raptor_sql::Language;
 use raptor_store::{Field, MemorySecrets, Profile, SecretKind, SecretStore, SshLogin};
 
 use crate::{
@@ -42,6 +46,8 @@ pub(crate) struct Connection {
     woken: async_channel::Receiver<()>,
     /// Ends the loader wherever it is.
     pub abort: Stop,
+    /// The loader has been asked for something.
+    loads: AtomicBool,
     /// Set once the loader has ended.
     ended: Stop,
 }
@@ -106,6 +112,7 @@ impl Connection {
             wake,
             woken,
             abort: Stop::default(),
+            loads: AtomicBool::new(false),
             ended: Stop::default(),
         }
     }
@@ -146,6 +153,7 @@ impl Connection {
         state.owed.retain(|&job| core.jobs.is_running(job));
         state.owed.push(todo.job);
         state.todo.push_back(todo);
+        self.loads.store(true, Ordering::Relaxed);
         drop(state);
         self.wake();
         true
@@ -154,6 +162,17 @@ impl Connection {
     fn wake(&self) {
         // Full means that it is awake already.
         let _ = self.wake.try_send(());
+    }
+
+    /// The query language for a session's settings.
+    pub fn language(&self, settings: &ServerSettings) -> Arc<dyn Language> {
+        (self.kind.dialect)(settings)
+    }
+
+    /// Whether the schema is being kept up to date, so not if somebody only runs
+    /// statements.
+    pub fn is_loading(&self) -> bool {
+        self.loads.load(Ordering::Relaxed)
     }
 
     pub fn move_to_front(&self, schema: &str) {

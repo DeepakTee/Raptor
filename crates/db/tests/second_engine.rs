@@ -136,8 +136,11 @@ fn a_different_engine_connects_runs_cancels_and_introspects() {
 
         let (out, results) = async_channel::bounded(4);
         let limits = Limits { rows: Some(3), ..Limits::default() };
-        let run =
-            |id, text: &str| Statement { run: RunId(id), text: text.into(), own_limit: false };
+        let run = |id, text: &str| Statement {
+            run: RunId(id),
+            text: text.into(),
+            row_limit: Default::default(),
+        };
         let summary = session.run(run(1, "10"), limits, out.clone()).await.unwrap();
         assert_eq!(summary.stopped, StopReason::RowLimit);
         assert!(matches!(results.recv().await, Ok(ResultPart::Columns(c)) if c.len() == 1));

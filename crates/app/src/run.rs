@@ -1,0 +1,603 @@
+//! Running statements: one session for each tab, and one gate for all of them.
+
+use std::{
+    sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant},
+};
+
+use raptor_catalog::ServerSettings;
+use raptor_db::{
+    DbError, ErrorKind, Limits, ResultPart, RowLimitUse, RunId, RunSummary, Session, Statement,
+    sleep, spawn, timeout,
+};
+use raptor_sql::{Language, RowLimit, Span, StatementFacts, StatementKind};
+use raptor_store::Profile;
+
+use crate::{
+    Answer, End, EventKind, JobId, ProfileId, Question, Refusal, RunPart, ServiceError, TabId,
+    TabSession,
+    connection::Connection,
+    core::Core,
+    jobs::{Progress, Stop, lock, panicked},
+    policy,
+};
+
+/// Groups of rows that may wait to be stored.
+const WAITING_GROUPS: usize = 4;
+/// How long a session may take to end by itself.
+const GOODBYE: Duration = Duration::from_secs(1);
+/// How much more all results may take each time the user agrees.
+const MORE_MEMORY: u64 = 512 * 1024 * 1024;
+/// After this much rest, a session proves that it works before it is used.
+const REST: Duration = Duration::from_secs(5);
+/// Between two attempts to stop a statement that has just begun.
+const AGAIN: Duration = Duration::from_millis(50);
+
+/// What `Command::Run` asks for.
+pub(crate) struct Run {
+    pub tab: TabId,
+    pub profile: ProfileId,
+    pub current_schema: Option<String>,
+    pub text: String,
+    pub part: RunPart,
+    pub approved: Vec<String>,
+    pub limits: Limits,
+}
+
+/// A statement that is to run.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Planned {
+    /// Where it is in the document.
+    pub span: Span,
+    /// Where the next one starts.
+    end: usize,
+    pub facts: StatementFacts,
+}
+
+/// Finds what to run.
+pub(crate) fn plan(language: &dyn Language, text: &str, part: RunPart) -> Vec<Planned> {
+    let (offset, inside) = match part {
+        RunPart::Selection(span) => (span.start, text.get(span.range()).unwrap_or_default()),
+        _ => (0, text),
+    };
+    let mut found = language.split(inside);
+    if let RunPart::At(cursor) = part {
+        let same_line = |from: usize| text.get(from..cursor).is_some_and(|t| !t.contains('\n'));
+        // The statement before counts while the cursor is still on its last line.
+        let before = found.iter().rposition(|s| s.extent.end <= cursor);
+        let around = found.iter().position(|s| s.extent.start <= cursor && cursor < s.extent.end);
+        let starts = around.is_some_and(|ix| found[ix].text.start <= cursor);
+        let chosen = match before {
+            Some(ix) if !starts && same_line(found[ix].extent.end) => Some(ix),
+            // Without a delimiter the last one goes on to the end.
+            Some(ix) if around.is_none() && found[ix].text.end == found[ix].extent.end => Some(ix),
+            _ => around,
+        };
+        found = chosen.map(|ix| vec![found[ix]]).unwrap_or_default();
+    }
+    let planned = found.into_iter().map(|statement| Planned {
+        span: Span::new(statement.text.start + offset, statement.text.end + offset),
+        end: statement.extent.end + offset,
+        facts: language.inspect(&inside[statement.text.range()]),
+    });
+    planned.collect()
+}
+
+/// A tab that has run something.
+#[derive(Default)]
+pub(crate) struct Tab {
+    /// Locked while something runs.
+    session: Arc<async_lock::Mutex<State>>,
+    /// What front ends know, and the job that runs.
+    seen: Mutex<Seen>,
+    /// Drops the session, whatever it does.
+    abort: Stop,
+}
+
+impl Tab {
+    /// Drops the session at once, for the end of the app.
+    pub fn abort(&self) {
+        self.abort.set();
+    }
+}
+
+#[derive(Default)]
+struct Seen {
+    profile: Option<ProfileId>,
+    state: TabSession,
+    job: Option<JobId>,
+}
+
+#[derive(Default)]
+struct State {
+    open: Option<Open>,
+    /// What the last session held when its connection was lost.
+    lost: Option<Lost>,
+}
+
+struct Lost {
+    profile: ProfileId,
+    transaction: bool,
+    kept: bool,
+}
+
+struct Open {
+    session: Box<dyn Session>,
+    connection: Arc<Connection>,
+    language: Arc<dyn Language>,
+    settings: ServerSettings,
+    schema: Option<String>,
+    /// It may hold something that a new session would lack.
+    keeps_state: bool,
+    used: Instant,
+}
+
+impl Core {
+    /// Starts a run whose statements the gate has let through.
+    pub fn run(
+        self: &Arc<Self>,
+        job: JobId,
+        stop: Stop,
+        run: Run,
+    ) -> Result<Progress, ServiceError> {
+        let connection = self.connection_for(job, &run.profile)?;
+        let tab = lock(&self.tabs).entry(run.tab).or_default().clone();
+        let state = tab.session.try_lock_arc().ok_or(ServiceError::Busy)?;
+        lock(&tab.seen).job = Some(job);
+        let core = self.clone();
+        let work = spawn(async move {
+            let mut work = Work { core, job, stop, tab, run, connection, state };
+            let result = work.perform().await;
+            work.settle();
+            result
+        });
+        let core = self.clone();
+        spawn(async move {
+            let result = work.await.unwrap_or_else(|_| Err(panicked()));
+            core.jobs.end(job, result.map(Some));
+        });
+        Ok(Progress::HandedOver)
+    }
+
+    /// Ends a tab's session. If something runs, it gets a moment to stop.
+    pub fn close_session(self: &Arc<Self>, id: TabId) -> impl Future<Output = ()> + Send + 'static {
+        let (core, tab) = (self.clone(), lock(&self.tabs).remove(&id));
+        async move {
+            let Some(tab) = tab else { return };
+            if let Some(job) = lock(&tab.seen).job {
+                core.jobs.cancel(job);
+            }
+            let state = timeout(GOODBYE, tab.session.lock()).await;
+            tab.abort.set();
+            let mut state = match state {
+                Some(state) => state,
+                None => tab.session.lock().await,
+            };
+            if let Some(open) = state.open.take() {
+                let _ = timeout(GOODBYE, open.session.close()).await;
+            }
+            core.show(&tab, id, TabSession::default());
+        }
+    }
+
+    /// Ends the sessions of every tab that uses a profile.
+    pub async fn close_sessions_of(self: &Arc<Self>, profile: &ProfileId) {
+        let uses = |tab: &Tab| lock(&tab.seen).profile.as_ref() == Some(profile);
+        let tabs =
+            lock(&self.tabs).iter().filter(|(_, tab)| uses(tab)).map(|(id, _)| *id).collect();
+        let tabs: Vec<TabId> = tabs;
+        let closing: Vec<_> = tabs.into_iter().map(|id| spawn(self.close_session(id))).collect();
+        for closed in closing {
+            let _ = closed.await;
+        }
+    }
+
+    /// Tells front ends about a session if it has changed.
+    fn show(&self, tab: &Tab, id: TabId, state: TabSession) {
+        let mut seen = lock(&tab.seen);
+        let Some(profile) = seen.profile.clone().filter(|_| seen.state != state) else { return };
+        seen.state = state.clone();
+        // It belongs to no job that a front end knows, if the session closes.
+        let job = seen.job.unwrap_or(JobId(0));
+        self.jobs.emit(job, EventKind::SessionChanged { tab: id, profile, state });
+    }
+
+    /// Closes a session that has not been used for a while and holds nothing.
+    fn close_when_idle(self: &Arc<Self>, tab: &Arc<Tab>, id: TabId, after: Duration) {
+        let (core, tab) = (Arc::downgrade(self), Arc::downgrade(tab));
+        let still_there = |weak: &Weak<Tab>| weak.upgrade();
+        spawn(async move {
+            sleep(after).await;
+            let (Some(core), Some(tab)) = (core.upgrade(), still_there(&tab)) else { return };
+            // If something runs, that run starts another wait.
+            let Some(mut state) = tab.session.try_lock() else { return };
+            let idle = state.open.take_if(|open| {
+                open.used.elapsed() >= after && !open.keeps_state && !open.session.in_transaction()
+            });
+            if let Some(open) = idle {
+                let _ = timeout(GOODBYE, open.session.close()).await;
+                core.show(&tab, id, TabSession::default());
+            }
+        });
+    }
+}
+
+struct Work {
+    core: Arc<Core>,
+    job: JobId,
+    stop: Stop,
+    tab: Arc<Tab>,
+    run: Run,
+    connection: Arc<Connection>,
+    state: async_lock::MutexGuardArc<State>,
+}
+
+impl Work {
+    async fn perform(&mut self) -> Result<RunSummary, ServiceError> {
+        self.prepare().await?;
+        let mut language = self.open()?.language.clone();
+        // This session may read SQL in another way than the schema's settings
+        // say, so everything is looked at again.
+        let mut planned = self.plan(&*language, self.run.part)?;
+        let mut last = RunSummary::default();
+        let mut at = 0;
+        while let Some(next) = planned.get(at).cloned() {
+            if self.stop.is_set() {
+                return Err(ServiceError::Cancelled);
+            }
+            last = self.statement(&next).await?;
+            at += 1;
+            let now = self.open()?.language.clone();
+            if !Arc::ptr_eq(&now, &language) && at < planned.len() {
+                planned = self.plan(&*now, self.run.part)?;
+                // It must go on exactly where this one has ended.
+                at = planned.iter().take_while(|p| p.end <= next.end).count();
+                if at == 0 || planned[at - 1].end != next.end {
+                    return Err(ServiceError::MeaningChanged);
+                }
+            }
+            language = now;
+        }
+        Ok(last)
+    }
+
+    fn open(&mut self) -> Result<&mut Open, ServiceError> {
+        self.state.open.as_mut().ok_or(ServiceError::NotConnected)
+    }
+
+    /// Finds the statements and asks the gate.
+    fn plan(&self, language: &dyn Language, part: RunPart) -> Result<Vec<Planned>, ServiceError> {
+        let planned = plan(language, &self.run.text, part);
+        let read_only = self.core.is_read_only(&self.run.profile)
+            || self.state.open.as_ref().is_some_and(|open| open.connection.profile.read_only);
+        policy::check_statements(&self.run.text, &planned, read_only, &self.run.approved)
+            .map_err(ServiceError::Refused)?;
+        if planned.is_empty() { Err(ServiceError::NothingToRun) } else { Ok(planned) }
+    }
+
+    /// Makes sure that the session works and is where it should be.
+    async fn prepare(&mut self) -> Result<(), ServiceError> {
+        let other = |open: &Open| open.connection.id != self.run.profile;
+        if self.state.open.as_ref().is_some_and(other) {
+            let open = self.state.open.take_if(|open| !open.session.in_transaction());
+            let open = open.ok_or(ServiceError::Refused(Refusal::OpenTransaction))?;
+            let _ = timeout(GOODBYE, open.session.close()).await;
+        }
+        self.state.lost.take_if(|lost| lost.profile != self.run.profile);
+        lock(&self.tab.seen).profile = Some(self.run.profile.clone());
+        if self.state.open.as_ref().is_some_and(|open| open.used.elapsed() > REST) {
+            let transaction = self.open()?.session.in_transaction();
+            let (stop, tab) = (self.stop.clone(), self.tab.clone());
+            let ping = self.open()?.session.ping();
+            let answer = tab.abort.or(stop.or(ping)).await;
+            match answer {
+                Ok(Ok(Ok(()))) => {}
+                Ok(Ok(Err(_))) => self.lose(transaction),
+                _ => {
+                    // Half a question may be on its way.
+                    self.lose(transaction);
+                    return Err(ServiceError::Cancelled);
+                }
+            }
+        }
+        if self.state.open.is_none() {
+            self.connect().await?;
+        }
+        let wanted = self.run.current_schema.clone();
+        let open = self.open()?;
+        if let Some(schema) = wanted.filter(|schema| open.schema.as_ref() != Some(schema)) {
+            let transaction = open.session.in_transaction();
+            match open.session.use_schema(&schema).await {
+                Ok(()) => open.schema = Some(schema),
+                Err(error) => {
+                    if error.kind == ErrorKind::ConnectionLost {
+                        self.lose(transaction);
+                    }
+                    return Err(ServiceError::Database(error));
+                }
+            }
+        }
+        self.show();
+        Ok(())
+    }
+
+    async fn connect(&mut self) -> Result<(), ServiceError> {
+        let mut profile = Profile::clone(&self.connection.profile);
+        // The saved switch may have been turned on since.
+        profile.read_only |= self.core.is_read_only(&self.run.profile);
+        if let Some(schema) = &self.run.current_schema {
+            profile.default_schema = Some(schema.clone());
+        }
+        let opening = self.core.open(&self.connection, &profile, self.job, &self.stop);
+        let session = self.tab.abort.or(opening).await??;
+        let settings = session.server().settings.clone();
+        self.state.open = Some(Open {
+            session,
+            connection: self.connection.clone(),
+            language: self.connection.language(&settings),
+            settings,
+            schema: profile.default_schema.filter(|schema| !schema.is_empty()),
+            keeps_state: false,
+            used: Instant::now(),
+        });
+        if let Some(lost) = self.state.lost.take() {
+            self.show();
+            if lost.transaction || lost.kept {
+                return Err(ServiceError::SessionLost { transaction: lost.transaction });
+            }
+            self.core.jobs.emit(self.job, EventKind::Reconnected { tab: self.run.tab });
+        }
+        Ok(())
+    }
+
+    /// Notes what a lost connection takes with it, for the next run (CON-9).
+    fn lose(&mut self, transaction: bool) {
+        if let Some(open) = self.state.open.take() {
+            let kept = open.keeps_state;
+            let profile = open.connection.id.clone();
+            self.state.lost = Some(Lost { profile, transaction, kept });
+        }
+        self.show();
+    }
+
+    fn show(&self) {
+        let state = self.state.open.as_ref().map_or_else(TabSession::default, |open| TabSession {
+            open: true,
+            in_transaction: open.session.in_transaction(),
+            current_schema: open.schema.clone(),
+        });
+        self.core.show(&self.tab, self.run.tab, state);
+    }
+
+    /// Runs one statement, and follows what it changes.
+    async fn statement(&mut self, planned: &Planned) -> Result<RunSummary, ServiceError> {
+        let Planned { span, facts, .. } = *planned;
+        self.core.jobs.emit(self.job, EventKind::StatementStarted { span });
+        let transaction = self.open()?.session.in_transaction();
+        let result = self.send(span, facts).await;
+        let open = self.open()?;
+        open.used = Instant::now();
+        open.keeps_state |= facts.keeps_state;
+        let summary = match result {
+            Ok(Ok(summary)) => summary,
+            Ok(Err(mut error)) => {
+                if error.kind == ErrorKind::ConnectionLost {
+                    self.lose(transaction);
+                } else {
+                    self.show();
+                }
+                error.position = error.position.map(|position| position + span.start);
+                let cancelled = error.kind == ErrorKind::Cancelled;
+                let database = ServiceError::Database(error);
+                return Err(if cancelled { ServiceError::Cancelled } else { database });
+            }
+            // The tab closes.
+            Err(error) => {
+                self.state.open = None;
+                return Err(error);
+            }
+        };
+        let event = EventKind::StatementFinished { span, summary: summary.clone() };
+        self.core.jobs.emit(self.job, event);
+        if facts.kind == StatementKind::Ddl {
+            let schema = self.open()?.schema.clone();
+            let text = &self.run.text[span.range()];
+            self.core.refresh_changed(&self.run.profile, schema, text);
+        }
+        if facts.changes_context {
+            self.follow().await?;
+        }
+        self.show();
+        Ok(summary)
+    }
+
+    /// Reads the default schema and the settings again.
+    async fn follow(&mut self) -> Result<(), ServiceError> {
+        let connection = self.connection.clone();
+        let open = self.open()?;
+        let transaction = open.session.in_transaction();
+        match open.session.context().await {
+            Ok(context) => {
+                open.schema = context.current_schema;
+                if open.settings != context.settings {
+                    open.language = connection.language(&context.settings);
+                    open.settings = context.settings;
+                }
+                Ok(())
+            }
+            Err(error) => {
+                // Without it, the gate could not trust itself. The statement has
+                // run, so only what follows fails.
+                self.lose(transaction);
+                Err(ServiceError::Database(error))
+            }
+        }
+    }
+
+    /// Sends a statement and stores what it returns. Fails if the tab closes.
+    async fn send(
+        &mut self,
+        span: Span,
+        facts: StatementFacts,
+    ) -> Result<Result<RunSummary, DbError>, ServiceError> {
+        let run = RunId(self.core.next_run());
+        let statement = Statement {
+            run,
+            text: self.run.text[span.range()].to_owned(),
+            row_limit: match facts.row_limit {
+                RowLimit::Applies => RowLimitUse::Cut,
+                RowLimit::Own => RowLimitUse::Ignore,
+                RowLimit::Harmful => RowLimitUse::Lift,
+            },
+        };
+        let (sender, parts) = async_channel::bounded(WAITING_GROUPS);
+        let storing = spawn(store(self.core.clone(), self.job, self.stop.clone(), parts));
+        let ended = Stop::default();
+        let (limits, abort) = (self.run.limits, self.tab.clone());
+        let (core, job, stop, over) =
+            (self.core.clone(), self.job, self.stop.clone(), ended.clone());
+        let session = &mut self.open()?.session;
+        let canceller = session.canceller();
+        spawn(async move {
+            if over.or(stop.wait()).await.is_err() {
+                return;
+            }
+            // The first attempt may come before the statement has begun.
+            while !over.is_set() {
+                if let Err(error) = canceller.cancel(run).await {
+                    if !over.is_set() {
+                        core.jobs.emit(job, EventKind::NotStopped(error));
+                    }
+                    return;
+                }
+                let _ = over.or(sleep(AGAIN)).await;
+            }
+        });
+        let result = abort.abort.or(session.run(statement, limits, sender)).await;
+        ended.set();
+        // Everything has been sent, so this only waits for the last rows.
+        let _ = storing.await;
+        result
+    }
+
+    /// The last step, however the run has ended.
+    fn settle(&mut self) {
+        lock(&self.tab.seen).job = None;
+        let minutes = self.connection.profile.idle_minutes;
+        // Zero turns it off.
+        if self.state.open.is_some() && minutes > 0 {
+            let after = self.core.timing.minute.saturating_mul(minutes);
+            self.core.close_when_idle(&self.tab, self.run.tab, after);
+        }
+    }
+}
+
+/// Stores the results of one statement as they arrive.
+async fn store(
+    core: Arc<Core>,
+    job: JobId,
+    stop: Stop,
+    parts: async_channel::Receiver<ResultPart>,
+) {
+    let results = &core.results;
+    let mut current = None;
+    while let Ok(part) = parts.recv().await {
+        match (part, &current) {
+            (ResultPart::Columns(columns), _) => {
+                let (result, stored) = results.open(columns.clone());
+                core.jobs.emit(job, EventKind::ResultStarted { result, columns });
+                current = Some((result, stored));
+            }
+            (ResultPart::Rows(rows), Some((result, stored))) => {
+                // Meanwhile the server waits, because nobody reads.
+                while results.is_full() {
+                    let question = Question::ResultsFull { bytes: results.memory() };
+                    match core.ask(job, &stop, question).await {
+                        Ok(Answer::Continue) => results.allow(MORE_MEMORY),
+                        _ => {
+                            stop.set();
+                            break;
+                        }
+                    }
+                }
+                if stop.is_set() && results.is_full() {
+                    break;
+                }
+                let total = results.push(stored, rows);
+                core.jobs.emit(job, EventKind::RowsStored { result: *result, total });
+            }
+            (ResultPart::End(why), Some((result, stored))) => {
+                results.end(stored, End::Done(why));
+                core.jobs
+                    .emit(job, EventKind::ResultEnded { result: *result, end: End::Done(why) });
+                current = None;
+            }
+            // Nothing else comes, and rows without columns make no sense.
+            _ => {}
+        }
+    }
+    if let Some((result, stored)) = current {
+        results.end(&stored, End::Broken);
+        core.jobs.emit(job, EventKind::ResultEnded { result, end: End::Broken });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use raptor_sql::mysql::MySql;
+
+    use super::*;
+
+    /// Runs with the cursor at `|`, and returns what would run.
+    fn at_cursor(marked: &str) -> Option<String> {
+        let cursor = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        let planned = plan(&MySql::default(), &text, RunPart::At(cursor));
+        assert!(planned.len() <= 1);
+        planned.first().map(|p| text[p.span.range()].to_owned())
+    }
+
+    #[test]
+    fn the_statement_at_the_cursor_is_the_one_people_mean() {
+        for (text, expected) in [
+            ("|SELECT 1; SELECT 2;", Some("SELECT 1")),
+            ("SELECT 1|; SELECT 2;", Some("SELECT 1")),
+            ("SELECT 1;| SELECT 2;", Some("SELECT 1")),
+            ("SELECT 1; |SELECT 2;", Some("SELECT 2")),
+            ("SELECT 1;|SELECT 2;", Some("SELECT 2")),
+            ("SELECT 1; SELECT 2;|", Some("SELECT 2")),
+            ("SELECT 1; SELECT 2;  |", Some("SELECT 2")),
+            ("SELECT 1; -- one|\nSELECT 2;", Some("SELECT 1")),
+            ("SELECT 1;\n|SELECT 2;", Some("SELECT 2")),
+            ("SELECT 1;\n\n|\n\nSELECT 2;", Some("SELECT 2")),
+            ("SELECT 1;\n-- tw|o\nSELECT 2;", Some("SELECT 2")),
+            ("SELECT 1;\nSELECT 2|\n", Some("SELECT 2")),
+            // The last one has no delimiter, so it is still being written.
+            ("SELECT 1;\nSELECT 2\n\n|", Some("SELECT 2")),
+            // Far from a finished one, nothing runs by surprise.
+            ("DELETE FROM t;\n\n|", None),
+            ("SELECT ';|', 1; SELECT 2", Some("SELECT ';', 1")),
+            ("|", None),
+            ("-- not|hing", None),
+        ] {
+            assert_eq!(at_cursor(text).as_deref(), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_selection_runs_exactly_as_it_is() {
+        let text = "SELECT 1; SELECT é, 2 FROM t; SELECT 3";
+        let run = |from: &str, to: &str| {
+            let span = Span::new(text.find(from).unwrap(), text.find(to).unwrap() + to.len());
+            let planned = plan(&MySql::default(), text, RunPart::Selection(span));
+            planned.iter().map(|p| &text[p.span.range()]).collect::<Vec<_>>()
+        };
+        assert_eq!(run("SELECT é", "2"), ["SELECT é, 2"]);
+        assert_eq!(run("SELECT 1", "FROM t"), ["SELECT 1", "SELECT é, 2 FROM t"]);
+        assert_eq!(run("; SELECT é", ";"), [""; 0]);
+        // Half a letter, or beyond the end.
+        for span in [Span::new(18, 19), Span::new(0, 999)] {
+            assert_eq!(plan(&MySql::default(), text, RunPart::Selection(span)), []);
+        }
+    }
+}

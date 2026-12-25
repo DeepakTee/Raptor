@@ -37,4 +37,22 @@ Drawing.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built on 25 Dec 2026 in `crates/app/src/run.rs` and `policy.rs`, with `raptor-cli run`.
+
+- **One command:** `Run` takes the document and says which part to run: at the cursor, a selection or everything. Limits come with the request, so "no limit" and "load all rows" are the same command with other limits.
+- **Sessions:** one per tab, opened on first run through the profile's shared tunnel. An idle one closes after the profile's idle time, unless a transaction is open or it may hold variables, temporary tables or locks.
+- **The gate:** decisions 91 and 92. It refuses the whole run or lets all of it through.
+- **After a statement:** the default schema and `sql_mode` are read again if they may have changed. DDL refreshes the schema, if the profile is loading one.
+- **Events:** `StatementStarted`, `StatementFinished`, `ResultStarted`, `RowsStored`, `ResultEnded`, `SessionChanged`, `Reconnected`, `NotStopped`, `Copied`, `Exported`.
+
+Tested with 16 tests against a server in memory, 7 against real servers and 1 of the real CLI binary. The lab tests cover separate transactions in two tabs, `autocommit = 0`, killed sessions, DDL refresh, 500 and 501 rows, and cancelling directly and through SSH. A read-only profile refused 24 writes, most of them disguised as reads, on 8.0, 8.4 and 9.7, and the table stayed as it was.
+
+Not tested: 1 GB of real results, a question that waits longer than `net_write_timeout`, and sleep during a run.
+
+For other tasks:
+
+- **"Load all rows" must say that the query runs again before it sends the command** (M4-4). The service cannot know whether the user was told.
+- Closing a tab, changing its connection, disconnecting and quitting end a session. The front end asks first if `TabSession::in_transaction` is set. Then it sends `CloseSession`.
+- `LocalService::result` gives direct access to a result for drawing. `refresh_after_ddl` is gone, since the service does this itself.
+- `SampleServer` can answer statements (`SampleState::answers`), for window tests.
+- `db` has new session methods, `context` and `use_schema`, and `Statement::row_limit` replaces `own_limit`.

@@ -15,17 +15,16 @@ mod policy;
 mod pool;
 mod profiles;
 mod question;
-// The service uses it from M4-3 on.
-#[cfg_attr(not(test), expect(dead_code, unused_imports))]
 mod results;
+mod run;
 #[cfg(feature = "samples")]
 pub mod samples;
 mod service;
 mod tabs;
 
 pub use self::core::{Dialect, EngineKind, Timing};
-pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, TabId};
-pub use event::{CellValue, Event, EventKind, Inspection, Refusal, ServiceError};
+pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, RunPart, TabId};
+pub use event::{CellValue, Event, EventKind, Inspection, Refusal, ServiceError, TabSession};
 pub use files::{
     FileCommand, FileEvent, KeepText, OpenFile, ReadSettings, Restored, SaveProblem, SaveText,
 };
