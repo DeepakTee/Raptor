@@ -79,6 +79,8 @@ pub struct LocalService {
     core: Arc<Core>,
     /// Kept apart from other work, so that nothing can hold up typing.
     completion: Pool,
+    /// One thread, so that commands take effect in the order they were sent.
+    commands: Pool,
 }
 
 impl LocalService {
@@ -102,7 +104,11 @@ impl LocalService {
             setup.timing,
             known.collect(),
         );
-        Self { core: Arc::new(core), completion: Pool::new("completion", 2) }
+        Self {
+            core: Arc::new(core),
+            completion: Pool::new("completion", 2),
+            commands: Pool::new("commands", 1),
+        }
     }
 
     /// A profile's schema as it is now. Never waits.
@@ -128,7 +134,7 @@ impl LocalService {
         let (job, stop) = self.core.jobs.start();
         let (core, profile) = (self.core.clone(), profile.clone());
         let (current, statement) = (current_schema.map(String::from), statement.to_owned());
-        self.core.storage.spawn(move || {
+        self.commands.spawn(move || {
             core.jobs.run(job, || core.after_ddl(job, stop, &profile, current, &statement));
         });
         job
@@ -162,7 +168,7 @@ impl Service for LocalService {
             self.core.jobs.run(job, || core.perform(job, stop, request));
             return job;
         }
-        let pool = if quick { &self.completion } else { &self.core.storage };
+        let pool = if quick { &self.completion } else { &self.commands };
         pool.spawn(move || core.jobs.run(job, || core.perform(job, stop, request)));
         job
     }

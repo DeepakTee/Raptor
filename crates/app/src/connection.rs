@@ -539,12 +539,12 @@ impl Loader {
                     return Ok(true);
                 }
                 if self.waiting.is_empty() {
-                    self.everything(job).await?;
+                    self.everything(job, stop).await?;
                 }
                 Ok(false)
             }
             Work::Everything => {
-                self.everything(job).await?;
+                self.everything(job, stop).await?;
                 Ok(false)
             }
             Work::Schemas(names) => {
@@ -552,7 +552,7 @@ impl Loader {
                 Ok(true)
             }
             Work::Part(step, scope) => {
-                self.read(job, step, scope).await?;
+                self.read(job, stop, step, scope).await?;
                 Ok(true)
             }
         }
@@ -591,8 +591,9 @@ impl Loader {
     }
 
     /// Reads names, and puts every schema in the queue.
-    async fn everything(&mut self, job: JobId) -> Result<(), ServiceError> {
-        let complete = self.read(job, IntrospectStep::Names, IntrospectScope::AllSchemas).await?;
+    async fn everything(&mut self, job: JobId, stop: &Stop) -> Result<(), ServiceError> {
+        let complete =
+            self.read(job, stop, IntrospectStep::Names, IntrospectScope::AllSchemas).await?;
         let Some(catalog) = self.core.catalog(&self.connection.id) else { return Ok(()) };
         let names = catalog.schemas().map(|s| s.name().to_owned());
         let names = names.filter(|name| !complete.contains(name));
@@ -608,7 +609,8 @@ impl Loader {
         stop: &Stop,
         names: Vec<String>,
     ) -> Result<(), ServiceError> {
-        let complete = self.read(job, IntrospectStep::Names, IntrospectScope::AllSchemas).await?;
+        let complete =
+            self.read(job, stop, IntrospectStep::Names, IntrospectScope::AllSchemas).await?;
         let Some(catalog) = self.core.catalog(&self.connection.id) else { return Ok(()) };
         let mut wanted: Vec<String> = Vec::new();
         let asked = names.iter().filter_map(|name| catalog.schema(name));
@@ -625,7 +627,7 @@ impl Loader {
                 return Err(ServiceError::Cancelled);
             }
             let scope = IntrospectScope::Schema(name);
-            if let Err(error) = self.read(job, IntrospectStep::Structure, scope).await {
+            if let Err(error) = self.read(job, stop, IntrospectStep::Structure, scope).await {
                 failed.get_or_insert(error);
                 if self.session.is_none() {
                     break;
@@ -644,10 +646,17 @@ impl Loader {
             result = self.ready(job, &stop).await;
         }
         if result.is_ok() {
-            let scope = IntrospectScope::Schema(name);
-            result = self.read(job, IntrospectStep::Structure, scope).await.map(drop);
+            let scope = IntrospectScope::Schema(name.clone());
+            result = self.read(job, &stop, IntrospectStep::Structure, scope).await.map(drop);
         }
         let Err(error) = result else { return };
+        if error == ServiceError::Cancelled {
+            // Other jobs may still wait for it.
+            let mut state = lock(&self.connection.state);
+            state.queue.add(name.clone());
+            state.queue.move_to_front(&name);
+            return;
+        }
         for waiting in &mut self.waiting {
             waiting.failed.get_or_insert_with(|| error.clone());
         }
@@ -662,6 +671,7 @@ impl Loader {
     async fn read(
         &mut self,
         job: JobId,
+        stop: &Stop,
         step: IntrospectStep,
         scope: IntrospectScope,
     ) -> Result<HashSet<String>, ServiceError> {
@@ -671,7 +681,12 @@ impl Loader {
             _ => None,
         };
         let whole_part = !matches!(scope, IntrospectScope::Object { .. });
-        match session.introspect(step, scope).await {
+        let Ok(result) = stop.or(session.introspect(step, scope)).await else {
+            // Half an answer is still on its way, so it cannot be used again.
+            self.lose();
+            return Err(ServiceError::Cancelled);
+        };
+        match result {
             Ok(delta) => {
                 let complete = delta.changes.iter().filter_map(|change| match change {
                     SchemaChange::Structure(def) => Some(def.name.clone()),

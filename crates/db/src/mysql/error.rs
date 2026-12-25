@@ -26,7 +26,8 @@ pub(super) fn connecting(error: Error) -> DbError {
         ),
         Error::Driver(DriverError::UnknownAuthPlugin { .. }) => DbError::new(
             Stage::DatabaseLogin,
-            "The server asks for a way to log in that is not supported.",
+            "The server asks for a way to log in that is not supported. It also does so when the \
+             user name does not exist.",
         ),
         Error::Driver(DriverError::ConnectionClosed) => {
             DbError::new(Stage::DatabaseReach, "The server closed the connection.")
@@ -54,6 +55,12 @@ fn unreachable(error: &std::io::Error) -> String {
         _ if error.to_string().contains("lookup") => "There is no host with this name.".into(),
         kind => format!("The server cannot be reached: {kind}."),
     }
+}
+
+/// Before connecting, because the driver's own error does not say which file.
+pub(super) fn no_authority() -> DbError {
+    DbError::new(Stage::DatabaseReach, "The CA file does not exist or cannot be read.")
+        .with_kind(ErrorKind::TlsRefused)
 }
 
 /// Explains what is wrong with a certificate, from the TLS library's text.

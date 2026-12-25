@@ -36,7 +36,7 @@ ring = "=0.17.14"
 secrecy = "=0.10.3"
 serde = { version = "=1.0.230", features = ["derive", "rc"] }
 serde_json = "=1.0.157"
-tokio = { version = "=1.55.0", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "fs"] }
 toml = "=1.2.3"
 
 # Tests only.

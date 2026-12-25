@@ -41,12 +41,12 @@ The single record of what is done. If asked to "continue", start here.
 - [x] [M2-5: SSH tunnel](docs/tasks/M2-5-ssh.md) (after M2-1)
 - [x] [M2-6: Introspection](docs/tasks/M2-6-introspection.md) (after M2-4)
 - [x] [M2-7: Connection service](docs/tasks/M2-7-connection-service.md) (after M2-2, M2-3, M2-4, M2-5, M2-6)
-- [~] [M2-8: Connection failure suite](docs/tasks/M2-8-failure-suite.md) (after M2-7)
-- [ ] **M2 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+- [x] [M2-8: Connection failure suite](docs/tasks/M2-8-failure-suite.md) (after M2-7)
+- [x] **M2 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ## M3: editor and tabs
 
-- [ ] [M3-1: Window shell and themes](docs/tasks/M3-1-shell-themes.md) (after M2 gate)
+- [~] [M3-1: Window shell and themes](docs/tasks/M3-1-shell-themes.md) (after M2 gate)
 - [ ] [M3-2: File storage](docs/tasks/M3-2-file-storage.md) (after M2 gate)
 - [ ] [M3-3: Editor and live completion](docs/tasks/M3-3-editor.md) (after M3-1)
 - [ ] [M3-4: Tabs and session restore](docs/tasks/M3-4-tabs.md) (after M3-1, M3-2)

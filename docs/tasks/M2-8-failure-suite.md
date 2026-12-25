@@ -34,4 +34,8 @@ New features.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** 13 tests in `crates/app/tests/connection_failures/`, run by `scripts/db-tests.sh`. All pass on 8.0, 8.4 and 9.7. Cases, removed protections, fixes and measurements are in [M2-connection.md](../reports/M2-connection.md).
+
+**Not as asked:** the agent that built the connection layer also wrote this suite.
+
+**For other tasks:** commands now run one after the other, in the order they were sent. `Complete`, `Describe`, `Cancel`, `Answer` and `Suspend` do not wait for the others.

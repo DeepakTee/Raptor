@@ -599,6 +599,42 @@ fn a_connection_can_be_cancelled_while_it_asks() {
 }
 
 #[test]
+fn loading_can_be_cancelled_while_the_server_is_silent() {
+    let app = app();
+    let (sender, gate) = async_channel::unbounded::<()>();
+    app.server(|s| s.gate = Some(gate));
+    let first = app.send(Command::Connect { profile: app.id() });
+    while app.server(|s| s.log.len()) < 3 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let second = app.send(app.refresh(IntrospectScope::AllSchemas));
+    app.send(Command::Cancel { job: first });
+    assert_eq!(app.all(first).pop(), Some(EventKind::Failed(ServiceError::Cancelled)));
+    // The other job goes on, on a new session.
+    app.server(|s| s.gate = None);
+    drop(sender);
+    assert!(matches!(app.all(second).pop(), Some(EventKind::Finished { .. })));
+    assert_eq!(app.columns("shop", "orders"), ["id", "total"]);
+}
+
+#[test]
+fn commands_take_effect_in_the_order_they_were_sent() {
+    let app = app();
+    for _ in 0..50 {
+        let mut profile = app.profile.clone();
+        profile.id = Profile::new("", "fake", "", 1).id;
+        let id = ProfileId(profile.id.clone());
+        let secrets = vec![(SecretKind::DatabasePassword, "".into())];
+        app.send(Command::SaveProfile { profile: Box::new(profile), secrets });
+        let connect = app.send(Command::Connect { profile: id.clone() });
+        app.send(Command::DeleteProfile { profile: id });
+        // Deleting may cut it short, but it was there.
+        let last = app.all(connect).pop();
+        assert_ne!(last, Some(EventKind::Failed(ServiceError::NotFound)));
+    }
+}
+
+#[test]
 fn testing_a_connection_saves_nothing() {
     let app = app_with(Timing::default(), Arc::new(MemorySecrets::default()));
     app.server(|s| s.password = "pw".into());

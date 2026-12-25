@@ -61,6 +61,7 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 50. **An unsaved profile leaves nothing on disk**, also no schema cache (M2-7).
 51. **The CLI refuses a URI with a password in it**, because other programs can see arguments and shells keep them (M2-7).
 52. **New direct dependencies:** `async-lock` in `app` and `rustix` in `cli` (to hide a typed password). Both were in the tree already (M2-7).
+53. **Commands run one at a time, in the order they were sent**, except those that must not wait: completion, describing, cancelling, answering and closing tunnels. Slow work, such as connecting, is handed over and does not hold up the next command (M2-8).
 
 ## Open for the owner
 

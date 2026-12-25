@@ -32,12 +32,18 @@ Always: format, `clippy`, tests, `cargo deny` and `scripts/check-arch.sh` pass; 
 - `scripts/check-arch.sh` proves the dependencies. Every statement type has a test in `classify`.
 
 ## M2: connection and introspection
-- [ ] The CLI connects from a profile and from a JDBC URI, directly and through SSH, and suggests correctly
-- [ ] All TLS and tunnel failure cases pass; a changed SSH host key is refused
-- [ ] Cache, stale state and refresh after DDL work; the test-only fake engine needs no change in `app` or `catalog`
-- [ ] The planted-marker search finds no secret in configs, logs or crash files
-- [ ] The CLI works only through `app`
-- [ ] Cached catalog loads in 200 ms; introspection takes 1 s of app time; idle memory is within 250 MB
+- [x] The CLI connects from a profile and from a JDBC URI, directly and through SSH, and suggests correctly
+- [x] All TLS and tunnel failure cases pass; a changed SSH host key is refused
+- [x] Cache, stale state and refresh after DDL work; the test-only fake engine needs no change in `app` or `catalog`
+- [x] The planted-marker search finds no secret in configs, logs or crash files
+- [x] The CLI works only through `app`
+- [x] Cached catalog loads in 200 ms; introspection takes 1 s of app time; idle memory is within 250 MB
+
+**Result: passed, 25 Dec 2026**, on the owner's M3 Pro, by the same agent that built the milestone. Details: `docs/reports/M2-connection.md`.
+
+- CLI: same suggestions as for the sample catalog, by profile and by URI, directly and through SSH. `scripts/check-arch.sh` proves that it links only to `app`.
+- Failures: 13 tests through the service and 34 below it. Removing a protection makes a test fail, except for the search for a password in clear, where the driver's own protection cannot be removed.
+- Speed: cached catalog in 69 ms (77 ms at worst), introspection with 130 ms of app time, idle memory 45 to 75 MB without a window.
 
 ## M3: editor and tabs
 - [ ] Live completion works in the app, including during introspection

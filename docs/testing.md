@@ -3,7 +3,7 @@
 | Command | Covers | Needs |
 | --- | --- | --- |
 | `scripts/check.sh` | Format, architecture, `clippy`, all tests except the database ones, `cargo deny` | Nothing |
-| `scripts/db-tests.sh` | MySQL 8.0, 8.4 and 9.7, TLS and SSH | Docker |
+| `scripts/db-tests.sh` | Sessions, tunnels, connection failures and the command-line tool, on MySQL 8.0, 8.4 and 9.7 | Docker |
 | `scripts/instructions.sh` | CPU instructions of completion and splitting | Docker, or Linux on arm64 with `valgrind` |
 | `scripts/fuzz.sh` | Random input for the pure parsers | A nightly compiler and `cargo-fuzz` |
 

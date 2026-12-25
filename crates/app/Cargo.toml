@@ -9,6 +9,8 @@ publish.workspace = true
 [features]
 # Sample catalogs, for the command-line tool and tests.
 samples = ["raptor-catalog/test-support"]
+# Tests that need the lab: scripts/db-tests.sh
+db-tests = []
 
 [dependencies]
 async-channel.workspace = true
@@ -25,6 +27,14 @@ tempfile.workspace = true
 raptor-app = { workspace = true, features = ["samples"] }
 pollster.workspace = true
 serde_json.workspace = true
+
+[[test]]
+name = "connection_failures"
+required-features = ["db-tests"]
+
+[[example]]
+name = "measure_connection"
+required-features = ["db-tests"]
 
 [lints]
 workspace = true

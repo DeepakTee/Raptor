@@ -1,6 +1,9 @@
 //! One login to a MySQL server.
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use async_trait::async_trait;
 use mysql_async::{Conn, OptsBuilder, Row, SslOpts, consts::StatusFlags, prelude::Queryable};
@@ -17,21 +20,30 @@ use crate::{
 /// Rows are sent on in groups of at most this many, or this many bytes.
 const BATCH_ROWS: usize = 1024;
 const BATCH_BYTES: usize = 1024 * 1024;
+/// Notices a server that is gone, and keeps firewalls from forgetting us.
+const KEEPALIVE: Duration = Duration::from_secs(30);
 
 pub(super) struct MySqlSession {
     /// `None` once the connection is lost.
     conn: Option<Conn>,
     server: ServerInfo,
+    /// How long the server may take to answer when it has nothing to do.
+    patience: Duration,
     /// Keeps a tunnel open for as long as this session lives (CON-3).
     _route: Route,
 }
 
 impl MySqlSession {
     pub async fn connect(spec: &ConnectSpec, route: Route) -> Result<Self, DbError> {
+        if let (true, Some(file)) = (spec.tls.mode != TlsMode::Off, &spec.tls.ca_file)
+            && tokio::fs::File::open(file).await.is_err()
+        {
+            return Err(error::no_authority());
+        }
         let work = async {
             let mut conn = Conn::new(options(spec, &route)).await.map_err(error::connecting)?;
             let server = log_in(&mut conn, spec).await?;
-            Ok(Self { conn: Some(conn), server, _route: route })
+            Ok(Self { conn: Some(conn), server, patience: spec.timeout, _route: route })
         };
         crate::timeout(spec.timeout, work).await.unwrap_or_else(|| {
             Err(DbError::new(Stage::DatabaseReach, "The server did not answer in time.")
@@ -79,6 +91,7 @@ fn options(spec: &ConnectSpec, route: &Route) -> OptsBuilder {
     OptsBuilder::default()
         .ip_or_hostname(route.dial.host.clone())
         .tcp_port(route.dial.port)
+        .tcp_keepalive(Some(KEEPALIVE))
         // The driver skips TLS on a Unix socket, and would switch to one (CON-1).
         .prefer_socket(false)
         .user(Some(spec.user.clone()))
@@ -174,7 +187,9 @@ impl Session for MySqlSession {
 
     async fn ping(&mut self) -> Result<(), DbError> {
         let conn = self.conn.as_mut().ok_or_else(gone)?;
-        let result = conn.ping().await.map_err(error::running);
+        // Without an answer the network is gone, though nothing says so.
+        let result = crate::timeout(self.patience, conn.ping()).await;
+        let result = result.map_or_else(|| Err(gone()), |r| r.map_err(error::running));
         self.close_if_lost(&result);
         result
     }
