@@ -7,8 +7,8 @@ use crate::{
     mysql::{
         MySql,
         lexer::{Lexer, is_name_byte},
-        split::split_tokens,
     },
+    split::split_tokens,
 };
 
 /// The most a statement may nest (CMP-2).

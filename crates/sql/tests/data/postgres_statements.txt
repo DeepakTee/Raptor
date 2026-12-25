@@ -1,0 +1,118 @@
+# What each statement of PostgreSQL does: kind | statement
+read | SELECT 1
+read | SELECT * FROM a JOIN b USING (id) WHERE a.x IN (1, 2) ORDER BY 1
+read | SELECT count(*), sum(x) FILTER (WHERE x > 0) FROM t GROUP BY GROUPING SETS ((a), (b))
+read | SELECT row_number() OVER (PARTITION BY (a) ORDER BY b) FROM t
+read | SELECT rank() OVER w FROM t WINDOW w AS (PARTITION BY a)
+read | SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x) FROM t
+read | SELECT a::numeric(10,2), CAST(b AS varchar(5)), c::geometry(1, 2) FROM t
+read | SELECT delete, "update", t.insert FROM t
+read | SELECT count(update), max(delete) FROM t
+read | SELECT * FROM generate_series(1, 10) AS g (n)
+read | SELECT * FROM generate_series(1, 10) g (n)
+read | SELECT pg_catalog.now(), now(), current_date, coalesce(a, b), left('abc', 2)
+read | SELECT 'DELETE FROM t', $$ DELETE FROM t $$ -- DELETE FROM t
+read | SELECT extract(epoch FROM a), substring(b FROM 1 FOR 2), position('a' IN b) FROM t
+read | SELECT data->>'a', tags && ARRAY['x'], data ? 'b' FROM t
+read | (SELECT 1) UNION ALL (SELECT 2)
+read | WITH x (a) AS (SELECT 1), y (b) AS (SELECT 2) SELECT * FROM x, y
+read | WITH RECURSIVE x (n) AS (SELECT 1 UNION SELECT n + 1 FROM x) SELECT * FROM x
+read | WITH x AS MATERIALIZED (SELECT 1) SELECT * FROM x
+read | VALUES (1), (2)
+read | TABLE t
+read | SHOW search_path
+read | EXPLAIN SELECT 1
+read | EXPLAIN (SELECT 1)
+read | EXPLAIN DELETE FROM t
+read | EXPLAIN (FORMAT json) DELETE FROM t
+read | EXPLAIN ANALYZE SELECT 1
+read | EXPLAIN (ANALYZE, BUFFERS) SELECT count(*) FROM t
+write | INSERT INTO t (a, b) VALUES (1, 2)
+write | INSERT INTO a.t (a) SELECT 1 RETURNING id
+write | INSERT INTO t VALUES (1) ON CONFLICT (id) DO UPDATE SET a = 1
+write | UPDATE t SET a = 1 WHERE id = 1
+write | DELETE FROM t WHERE id = 1
+write | MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE
+write | WITH x AS (DELETE FROM t WHERE id = 1 RETURNING *) SELECT * FROM x
+write | WITH x AS (SELECT 1) DELETE FROM t WHERE id = 1
+write | WITH RECURSIVE x (a) AS (SELECT 1 UNION SELECT a + 1 FROM x) SEARCH DEPTH FIRST BY a SET b DELETE FROM t WHERE id = 1
+write | WITH x AS (WITH y AS (SELECT 1) UPDATE t SET a = 1 WHERE id = 1 RETURNING 1) TABLE x
+write | WITH x AS (INSERT INTO t VALUES (1) RETURNING 1) SELECT 1
+write | SELECT * FROM t FOR UPDATE
+write | SELECT * FROM t FOR NO KEY UPDATE OF t
+write | SELECT * FROM t FOR KEY SHARE SKIP LOCKED
+write | SELECT nextval('s')
+write | EXPLAIN ANALYZE DELETE FROM t WHERE id = 1
+write | EXPLAIN (ANALYZE) DELETE FROM t WHERE id = 1
+write | EXPLAIN (VERBOSE, "analyze") DELETE FROM t WHERE id = 1
+write | EXPLAIN ANALYSE VERBOSE UPDATE t SET a = 1 WHERE id = 1
+write | COPY t FROM STDIN
+write | COPY (SELECT 1) TO PROGRAM 'x'
+write | CALL p()
+write | DO $$ BEGIN DELETE FROM t; END $$
+write | VACUUM FULL t
+write | ANALYZE t
+write | REINDEX TABLE t
+write | CLUSTER t
+write | CHECKPOINT
+write | REFRESH MATERIALIZED VIEW v
+write | LOCK TABLE t
+write | NOTIFY c, 'x'
+write | LOAD 'x'
+write | COMMIT PREPARED 'x'
+write | ROLLBACK PREPARED 'x'
+write | PREPARE TRANSACTION 'x'
+ddl | CREATE TABLE t (id int)
+ddl | CREATE TABLE t AS SELECT 1
+ddl | CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1; SELECT 2; END
+ddl | CREATE RULE r AS ON INSERT TO t DO (SELECT 1; DELETE FROM t)
+ddl | SELECT 1 INTO t
+ddl | SELECT * INTO TEMP t FROM x
+ddl | ALTER TABLE t ADD COLUMN a int
+ddl | ALTER SYSTEM SET work_mem = '1MB'
+ddl | DROP TABLE t
+ddl | TRUNCATE t
+ddl | GRANT SELECT ON t TO r
+ddl | REVOKE ALL ON t FROM r
+ddl | COMMENT ON TABLE t IS 'x'
+ddl | SECURITY LABEL ON TABLE t IS 'x'
+ddl | REASSIGN OWNED BY a TO b
+ddl | IMPORT FOREIGN SCHEMA a FROM SERVER b INTO c
+session | BEGIN
+session | BEGIN ISOLATION LEVEL SERIALIZABLE
+session | START TRANSACTION
+session | COMMIT
+session | END
+session | ROLLBACK
+session | ROLLBACK TO SAVEPOINT a
+session | ABORT
+session | SAVEPOINT a
+session | RELEASE a
+session | SET search_path TO a, b
+session | SET LOCAL work_mem = '1MB'
+session | SET ROLE r
+session | RESET work_mem
+session | DISCARD ALL
+session | DECLARE c CURSOR FOR SELECT 1
+session | FETCH 10 FROM c
+session | CLOSE c
+session | PREPARE p AS SELECT 1
+session | DEALLOCATE p
+session | LISTEN c
+session | UNLISTEN *
+unknown | EXECUTE p
+unknown | EXPLAIN EXECUTE p
+unknown | SELECT my_function(1)
+unknown | SELECT public.now()
+unknown | SELECT "now"()
+unknown | SELECT a.pg_catalog.now()
+unknown | SELECT set_config('a.b', 'c', false)
+unknown | SELECT pg_terminate_backend(1)
+unknown | SELECT query_to_xml('DELETE FROM t', true, true, '')
+unknown | SELECT lo_unlink(1)
+unknown | SELECT * FROM t, LATERAL my_function(t.id)
+unknown | SELECT * FROM ROWS FROM (my_function(1) AS (a int))
+unknown | EXPLAIN SELECT my_function(1)
+unknown | DECLARE c CURSOR FOR SELECT my_function(1)
+unknown | FROBNICATE t
+unknown | "SELECT" 1

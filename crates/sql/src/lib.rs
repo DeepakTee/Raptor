@@ -1,12 +1,16 @@
 //! Lexer, splitter, parser, scope and completion. Pure: no UI, Tokio, network or driver.
 //!
-//! Callers hold a [`Language`] and never name a dialect. MySQL lives in [`mysql`].
+//! Callers hold a [`Language`] and never name a dialect. They live in [`mysql`] and
+//! [`postgres`].
 
 mod completion;
 mod diagnostic;
 mod language;
 pub mod mysql;
+mod part;
+pub mod postgres;
 mod span;
+mod split;
 mod statement;
 mod token;
 

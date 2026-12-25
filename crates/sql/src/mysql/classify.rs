@@ -8,36 +8,11 @@ use super::{
     lexer::Lexer,
     words::{FunctionEffect, function_effect, is_grammar_word, needs_adjacent_parenthesis},
 };
-use crate::{RowLimit, StatementFacts, StatementKind, TokenKind};
+use crate::{
+    RowLimit, StatementFacts, StatementKind, TokenKind,
+    part::{Part, columns_of_cte, names_access_mode},
+};
 use StatementKind::{Ddl, Read, Session, Unknown, Write};
-
-/// A token that is not trivia.
-#[derive(Clone, Copy)]
-struct Part<'a> {
-    kind: TokenKind,
-    text: &'a str,
-    /// How many parentheses are open around it. Both of a pair have the depth
-    /// outside.
-    depth: usize,
-    /// It touches the token before it.
-    adjacent: bool,
-}
-
-impl Part<'_> {
-    /// Whether it is this keyword, given in upper case.
-    fn is(&self, word: &str) -> bool {
-        matches!(self.kind, TokenKind::ReservedWord | TokenKind::Word)
-            && self.text.eq_ignore_ascii_case(word)
-    }
-
-    fn is_any(&self, words: &[&str]) -> bool {
-        words.iter().any(|word| self.is(word))
-    }
-
-    fn is_symbol(&self, symbol: &str) -> bool {
-        matches!(self.kind, TokenKind::Punctuation | TokenKind::Operator) && self.text == symbol
-    }
-}
 
 pub(super) fn inspect(text: &str, dialect: &MySql) -> StatementFacts {
     let (parts, doubtful) = parts(text, dialect);
@@ -248,20 +223,6 @@ fn safety(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
     }
 }
 
-impl StatementKind {
-    /// The kind with more consequences.
-    fn max_with(self, other: Self) -> Self {
-        let rank = |kind| match kind {
-            Read => 0,
-            Session => 1,
-            Unknown => 2,
-            Write => 3,
-            Ddl => 4,
-        };
-        if rank(other) > rank(self) { other } else { self }
-    }
-}
-
 /// A query, which might still write.
 fn query(parts: &[Part<'_>], dialect: &MySql) -> StatementKind {
     let mut kind = effects(parts, dialect);
@@ -332,14 +293,6 @@ fn effects(parts: &[Part<'_>], dialect: &MySql) -> StatementKind {
     kind
 }
 
-/// Whether these parentheses are followed by `AS (`, as in a list of CTEs.
-fn columns_of_cte(parts: &[Part<'_>]) -> bool {
-    let depth = parts[0].depth;
-    let close = parts.iter().skip(1).position(|p| p.is_symbol(")") && p.depth == depth);
-    let after = |n| close.and_then(|close| parts.get(close + 1 + n));
-    after(1).is_some_and(|p| p.is("AS")) && after(2).is_some_and(|p| p.is_symbol("("))
-}
-
 /// `WITH … SELECT`, `UPDATE` or `DELETE`.
 fn with(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
     match main_of_with(parts) {
@@ -369,11 +322,6 @@ fn explain(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
     };
     // EXPLAIN INTO @variable
     of(if options.iter().any(|p| p.is("INTO")) { kind.max_with(Session) } else { kind })
-}
-
-/// `READ WRITE` or `READ ONLY`.
-fn names_access_mode(parts: &[Part<'_>]) -> bool {
-    parts.windows(2).any(|pair| pair[0].is("READ") && pair[1].is_any(&["WRITE", "ONLY"]))
 }
 
 fn set(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {

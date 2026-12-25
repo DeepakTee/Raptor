@@ -10,9 +10,8 @@ use super::{
     lexer::Lexer,
     parser::{self, BlockKind, Clause, ColumnName, Input, Item, Origin, unquote},
     scope::{self, Relation, Scope},
-    split::split_tokens,
 };
-use crate::{Diagnostic, DiagnosticKind, Span, Token, TokenKind};
+use crate::{Diagnostic, DiagnosticKind, Span, Token, TokenKind, split::split_tokens};
 
 /// Statements whose names are all read as tables and columns.
 const CHECKED: &[&str] =

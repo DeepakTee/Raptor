@@ -30,6 +30,20 @@ pub enum StatementKind {
     Unknown,
 }
 
+impl StatementKind {
+    /// The kind with more consequences.
+    pub(crate) fn max_with(self, other: Self) -> Self {
+        let rank = |kind| match kind {
+            Self::Read => 0,
+            Self::Session => 1,
+            Self::Unknown => 2,
+            Self::Write => 3,
+            Self::Ddl => 4,
+        };
+        if rank(other) > rank(self) { other } else { self }
+    }
+}
+
 /// What the safety checks need to know about a statement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct StatementFacts {
