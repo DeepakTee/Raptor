@@ -30,6 +30,9 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 19. **`StatementKind::Write` covers everything that reaches outside the session**, such as `CALL`, `KILL`, `SET GLOBAL`, `LOCK TABLES` and `INTO OUTFILE`. A read-only profile then allows only `Read` and `Session`, minus transaction mode changes (SEC-3, M1-1).
 20. **Types that hold user data hide it in `Debug` output** (commands, events, errors, statements, connection details), so a careless log line cannot leak it (SEC-2, M1-1).
 21. **`async-channel` carries events and result rows.** It works with any async runtime, so `app` and front ends need no Tokio (M1-1).
+22. **Load stages are `Names` and `Structure` per schema; the source stage is per object.** Definitions load one at a time on demand, so a schema-wide "source" stage would never be reached (CAT-4, M1-2).
+23. **Schema, table and trigger names follow `lower_case_table_names`; column, index and routine names always ignore case.** That is how MySQL compares them (CAT-5, M1-2).
+24. **If a stage 1 refresh finds different names, that schema returns to `Names`** until stage 2 runs. Known columns stay usable, but nothing is reported as missing meanwhile (CAT-4, M1-2).
 
 ## Open for the owner
 

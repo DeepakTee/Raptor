@@ -6,11 +6,22 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Sample schemas and a generated large catalog, for tests and benchmarks only.
+test-support = []
+
 [dependencies]
+arc-swap.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
+raptor-catalog = { path = ".", features = ["test-support"] }
 serde_json.workspace = true
+
+[[example]]
+name = "measure"
+required-features = ["test-support"]
 
 [lints]
 workspace = true

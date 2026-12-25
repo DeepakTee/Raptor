@@ -118,6 +118,11 @@ impl ObjectDef {
             extra: ExtraDetails::new(),
         }
     }
+
+    /// Its kind and name.
+    pub fn object_name(&self) -> ObjectName {
+        ObjectName { kind: self.kind, name: self.name.clone() }
+    }
 }
 
 /// A column.

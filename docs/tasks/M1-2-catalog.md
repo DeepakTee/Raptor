@@ -35,4 +35,27 @@ Disk cache (M2-2) and loading from a server (M2-6).
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** snapshot, three name indexes, delta builder, atomic-swap holder (`Catalog`), views for reading, and the `test-support` feature. Property tests compare every index with a linear search. Sharing is proven by comparing the addresses of names in unchanged schemas.
+
+**Measured** on an M3 Pro, release build, 5,000 tables and 100,000 columns in 5 schemas (4,000 tables in the largest). Repeat with `cargo run --release -p raptor-catalog --features test-support --example measure`.
+
+| What | Median | p95 |
+| --- | --- | --- |
+| Table by name | 0.12 us | 0.17 us |
+| Tables by prefix (105 found) | 0.21 us | 0.21 us |
+| Tables by word start (247 found) | 0.29 ms | 0.30 ms |
+| Columns by prefix (1,833 found) | 1.4 us | 1.6 us |
+| Columns by word start (1,448 found) | 1.04 ms | 1.05 ms |
+| Foreign keys to a table | 0.96 us | 1.04 us |
+| Refresh of a 250-table schema | 3.1 ms | 3.2 ms |
+
+Memory: 7.5 MB, against 23.0 MB for the plain definitions. Building the whole catalog takes 59 ms.
+
+**For other tasks:**
+
+- Word-start search over every column of a 4,000-table schema takes about 1 ms. Completion should search the columns in scope first and rarely needs the whole schema.
+- `SchemaView::stage` says whether empty columns mean "none" or "not loaded".
+- `match_name` grades a match as exact, prefix, word start or fuzzy, for ranking. Fuzzy has no index.
+- `SchemaView::def` returns what `SchemaChange::Structure` takes, for the disk cache (M2-2).
+- `Catalog::apply` builds on the calling thread. Call it from a background thread.
+- The generated names have few distinct words, so real schemas may take more memory.
