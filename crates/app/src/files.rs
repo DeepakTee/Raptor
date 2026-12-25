@@ -85,6 +85,8 @@ pub struct SaveText {
     pub replaces: Replaces,
     /// How to replace it.
     pub how: How,
+    /// The files of the other tabs. It must not be one of them.
+    pub others: Vec<PathBuf>,
 }
 
 /// What happened to files.
@@ -186,6 +188,8 @@ pub enum SaveProblem {
     FolderNotWritable,
     /// It is write-protected. Save it elsewhere?
     FileNotWritable,
+    /// Another tab has it.
+    OpenElsewhere,
 }
 
 fn damaged(error: impl fmt::Display) -> ServiceError {
@@ -268,7 +272,11 @@ impl Files {
     }
 
     fn save(&self, request: SaveText) -> Result<FileEvent, ServiceError> {
-        let SaveText { from, path, text, format, replaces, how } = request;
+        let SaveText { from, path, text, format, replaces, how, others } = request;
+        if others.iter().any(|other| same_file(other, &path)) {
+            let problem = SaveProblem::OpenElsewhere;
+            return Ok(FileEvent::NotSaved { path, problem });
+        }
         if self.scratch.owns(&path) {
             return Err(damaged("This folder is for unsaved queries. Choose another one."));
         }

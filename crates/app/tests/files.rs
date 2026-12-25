@@ -62,6 +62,7 @@ impl Window {
             format: file.format,
             replaces,
             how: How::Safely,
+            others: Vec::new(),
         };
         self.ask(FileCommand::Save(request)).unwrap().unwrap()
     }
@@ -142,6 +143,7 @@ fn saving_a_scratch_file_moves_it() {
         format: scratch.format,
         replaces: Replaces::Anything,
         how: How::Safely,
+        others: Vec::new(),
     };
     assert!(window.ask(FileCommand::Save(request)).is_err());
     assert!(scratch.path.exists(), "it stays until the new file is safe");

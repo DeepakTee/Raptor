@@ -16,6 +16,7 @@ mod pool;
 mod profiles;
 mod question;
 mod service;
+mod tabs;
 
 pub use self::core::{Dialect, EngineKind, Timing};
 pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, TabId};
@@ -27,6 +28,7 @@ pub use local::{LocalService, Setup};
 pub use profiles::usual_tls;
 pub use question::{Answer, Question, Secret};
 pub use service::{EventStream, Service};
+pub use tabs::{Ask, Choice, Step, Tab, Tabs, Texts, Why};
 
 // Front ends may depend only on this crate (DECISIONS.md entry 5).
 pub use raptor_catalog as catalog;
