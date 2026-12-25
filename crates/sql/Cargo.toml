@@ -11,9 +11,14 @@ raptor-catalog.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
 raptor-catalog = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
+
+[[bench]]
+name = "completion"
+harness = false
 
 [lints]
 workspace = true

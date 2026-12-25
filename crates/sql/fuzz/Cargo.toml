@@ -1,0 +1,45 @@
+[package]
+name = "raptor-sql-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+raptor-catalog = { path = "../../catalog", features = ["test-support"] }
+raptor-sql = { path = ".." }
+
+# Its own workspace: it needs a nightly compiler, and the project does not.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "lexer"
+path = "fuzz_targets/lexer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "splitter"
+path = "fuzz_targets/splitter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "classifier"
+path = "fuzz_targets/classifier.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "completion"
+path = "fuzz_targets/completion.rs"
+test = false
+doc = false
+bench = false

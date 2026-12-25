@@ -34,4 +34,12 @@ New completion features.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** four fuzz targets with `scripts/fuzz.sh`, `criterion` benches, the instruction-count check with `scripts/instructions.sh`, a CI job for each, and a test that runs the real command-line tool on the PRD's cases (left from M1-6).
+
+**Measured:** completion 1.23 ms at p95 and 4.0 ms at worst; after 2,000 lines 2.97 ms and 5.6 ms (targets 10 and 50 ms). Details, fuzz results and the slowdown proof: `docs/reports/M1-performance.md`.
+
+**Found and fixed:** the lexer from M1-3 hung on a custom delimiter inside an executable comment.
+
+**Not tested:** the GitHub jobs, because the repository has no remote yet. The scripts they call run here.
+
+**For other tasks:** add a target to `scripts/fuzz.sh` when a new parser reads outside input, as M2-3 does.

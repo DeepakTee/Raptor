@@ -19,10 +19,17 @@ Always: format, `clippy`, tests, `cargo deny` and `scripts/check-arch.sh` pass; 
 - Minimum macOS version: 15, accepted by the owner without a test. Only 26.5.1 was run.
 
 ## M1: completion engine
-- [ ] All PRD cases and at least 150 more pass
-- [ ] Ten minutes of fuzzing finds no panic or hang
-- [ ] Completion is within 10 ms at the 95th percentile and 50 ms at worst, on the large catalog
-- [ ] `sql` and `catalog` have no UI, network or Tokio dependency; `classify` covers every MySQL statement type
+- [x] All PRD cases and at least 150 more pass
+- [x] Ten minutes of fuzzing finds no panic or hang
+- [x] Completion is within 10 ms at the 95th percentile and 50 ms at worst, on the large catalog
+- [x] `sql` and `catalog` have no UI, network or Tokio dependency; `classify` covers every MySQL statement type
+
+**Result: passed, 25 Dec 2026**, on the owner's M3 Pro, by the same agent that built the milestone. Details: `docs/reports/M1-performance.md`.
+
+- Cases: 368 of 368 pass, far more than the PRD's own plus 150.
+- Fuzzing: ten minutes for each of the four targets, clean. It found one hang before that, now fixed.
+- Speed: 1.23 ms at the 95th percentile and 4.0 ms at worst for a query alone; 2.97 ms and 5.6 ms after 2,000 lines.
+- `scripts/check-arch.sh` proves the dependencies. Every statement type has a test in `classify`.
 
 ## M2: connection and introspection
 - [ ] The CLI connects from a profile and from a JDBC URI, directly and through SSH, and suggests correctly

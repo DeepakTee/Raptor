@@ -58,8 +58,9 @@ impl<'a> Lexer<'a> {
         &self.bytes[self.at..]
     }
 
+    /// Whether a delimiter is next. Inside an executable comment none counts.
     fn at_delimiter(&self) -> bool {
-        self.rest().starts_with(self.delimiter.as_bytes())
+        !self.in_executable_comment && self.rest().starts_with(self.delimiter.as_bytes())
     }
 
     fn skip_while(&mut self, accept: impl Fn(u8) -> bool) {
@@ -303,7 +304,7 @@ impl<'a> Lexer<'a> {
             self.skip_while(is_space);
             return (TokenKind::Whitespace, true);
         }
-        if self.at_delimiter() && !self.in_executable_comment {
+        if self.at_delimiter() {
             self.at += self.delimiter.len();
             return (TokenKind::Delimiter, true);
         }
@@ -392,6 +393,11 @@ impl Iterator for Lexer<'_> {
         let start = self.at;
         let (kind, closed) =
             if self.client_command() { (TokenKind::ClientCommand, true) } else { self.scan() };
+        debug_assert!(self.at > start, "every token has a length");
+        if self.at == start {
+            // A bug, but one that must not hang the app.
+            self.at += self.text[start..].chars().next().map_or(1, char::len_utf8);
+        }
         let text = &self.bytes[start..self.at];
         let token = Token { kind, span: Span::new(start, self.at), closed };
         if matches!(kind, TokenKind::Delimiter | TokenKind::ClientCommand) {
