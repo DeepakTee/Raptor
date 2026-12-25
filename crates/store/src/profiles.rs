@@ -26,6 +26,9 @@ pub struct Profile {
     /// The database user.
     #[serde(default)]
     pub user: String,
+    /// The database on the server, for engines whose sessions see only one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<String>,
     /// The schema a new tab starts in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_schema: Option<String>,
@@ -84,6 +87,7 @@ impl Profile {
             host: host.into(),
             port,
             user: String::new(),
+            database: None,
             default_schema: None,
             color: None,
             read_only: false,

@@ -19,6 +19,29 @@ x-mysql: &mysql
     timeout: 5s
     retries: 120
 
+x-postgres: &postgres
+  environment:
+    POSTGRES_PASSWORD: lab-root-password
+    PGDATA: /var/lib/postgresql/lab
+  tmpfs: [/var/lib/postgresql]
+  volumes:
+    - ./postgres:/docker-entrypoint-initdb.d:ro
+    - ./run/tls:/tls:ro
+  # The server refuses a key that others can read.
+  entrypoint:
+    - bash
+    - -c
+    - >-
+      install -o postgres -m 600 /tls/server.key /tmp/server.key &&
+      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.pem
+      -c ssl_key_file=/tmp/server.key -c fsync=off
+  healthcheck:
+    # Over TCP: the server that runs the setup scripts listens on no port.
+    test: pg_isready -h 127.0.0.1 -U postgres
+    interval: 1s
+    timeout: 5s
+    retries: 120
+
 services:
   mysql80:
     <<: *mysql
@@ -75,6 +98,40 @@ services:
       --ssl-key=/tls/server.key --skip-log-bin --innodb-flush-log-at-trx-commit=0
       --innodb-buffer-pool-size=64M
     ports: ["127.0.0.1::3306"]
+    networks: [edge, private]
+
+  # The oldest that is supported. Without TLS.
+  pg90:
+    build:
+      context: postgres90
+      args:
+        IMAGE: ${DEBIAN:?}
+        SUM: ${POSTGRES90_SUM:?}
+    environment:
+      POSTGRES_PASSWORD: lab-root-password
+    volumes: ["./postgres:/docker-entrypoint-initdb.d:ro"]
+    healthcheck:
+      # It is older than `pg_isready`.
+      test: "psql -h 127.0.0.1 -U postgres -d lab -c 'SELECT 1'"
+      interval: 1s
+      timeout: 5s
+      retries: 120
+    ports: ["127.0.0.1::5432"]
+    networks: [edge, private]
+  pg96:
+    <<: *postgres
+    image: ${POSTGRES96:?}
+    ports: ["127.0.0.1::5432"]
+    networks: [edge, private]
+  pg14:
+    <<: *postgres
+    image: ${POSTGRES14:?}
+    ports: ["127.0.0.1::5432"]
+    networks: [edge, private]
+  pg18:
+    <<: *postgres
+    image: ${POSTGRES18:?}
+    ports: ["127.0.0.1::5432"]
     networks: [edge, private]
 
   ssh: &ssh

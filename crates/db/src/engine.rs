@@ -150,6 +150,8 @@ pub struct Capabilities {
     pub display_name: String,
     /// The port to fill in for a new connection.
     pub default_port: u16,
+    /// A session sees one database of the server, so a profile must name it.
+    pub databases: bool,
     /// Tables are grouped in schemas.
     pub schemas: bool,
     /// Tables can declare foreign keys.

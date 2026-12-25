@@ -156,7 +156,9 @@ impl CatalogSnapshot {
 }
 
 fn position(objects: &[ObjectDef], name: &ObjectName) -> Option<usize> {
-    objects.iter().position(|o| o.kind == name.kind && o.name == name.name)
+    objects
+        .iter()
+        .position(|o| o.kind == name.kind && o.name == name.name && o.variant == name.variant)
 }
 
 /// A schema after stage 1. Objects that are still there keep what was known.
@@ -175,7 +177,12 @@ fn with_names(old: Option<Arc<SchemaPart>>, names: SchemaNames) -> Arc<SchemaPar
     let mut known: HashMap<_, _> = objects.into_iter().map(|o| (o.object_name(), o)).collect();
     let objects = wanted
         .into_iter()
-        .map(|n| known.remove(&n).unwrap_or_else(|| ObjectDef::new(n.kind, n.name)))
+        .map(|n| {
+            known.remove(&n).unwrap_or_else(|| ObjectDef {
+                variant: n.variant,
+                ..ObjectDef::new(n.kind, n.name)
+            })
+        })
         .collect();
     Arc::new(SchemaPart::build(SchemaDef { name, objects, ignores_case, extra }, LoadStage::Names))
 }

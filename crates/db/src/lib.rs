@@ -5,9 +5,11 @@
 //! functions from work started with [`spawn`].
 
 mod connect;
+mod control;
 mod engine;
 mod error;
 pub mod mysql;
+pub mod postgres;
 mod queue;
 mod result;
 mod runtime;

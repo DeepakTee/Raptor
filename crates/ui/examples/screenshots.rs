@@ -124,7 +124,7 @@ fn main() {
         wait(&mut cx);
         let tree = cx.update(|cx| view.read(cx).tree().clone());
         let reveal = |kind, name: &str, cx: &mut HeadlessAppContext| {
-            let object = ObjectName { kind, name: name.into() };
+            let object = ObjectName::new(kind, name);
             let _ = cx.update_window(window.into(), |_, window, cx| {
                 tree.update(cx, |tree, cx| tree.reveal("shop", object, window, cx));
             });

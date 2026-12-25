@@ -40,7 +40,7 @@ def is_ui(name):
     return name == "gpui" or name.startswith(("gpui-", "gpui_"))
 
 def is_io(name):
-    return name in {"tokio", "mysql_async", "mio", "hyper", "reqwest", "russh"}
+    return name in {"tokio", "mysql_async", "postgres-protocol", "rustls", "mio", "hyper", "reqwest", "russh"}
 
 forbidden = {
     "raptor-app": is_ui,

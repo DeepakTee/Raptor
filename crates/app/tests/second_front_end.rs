@@ -78,7 +78,7 @@ where
 #[test]
 fn every_command_survives_serialization() {
     let profile = ProfileId("local".into());
-    let object = ObjectName { kind: ObjectKind::Table, name: "orders".into() };
+    let object = ObjectName::new(ObjectKind::Table, "orders");
     let mut saved = Box::new(Profile::new("Local", "mysql", "db.example.com", 3306));
     saved.ssh = Some(SshProfile {
         host: "bastion".into(),

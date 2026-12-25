@@ -49,6 +49,7 @@ impl Run {
 pub(crate) struct Object {
     pub kind: ObjectKind,
     pub name: Text,
+    pub variant: Text,
     pub parent: Option<Text>,
     pub comment: Text,
     pub returns: Option<Text>,
@@ -206,7 +207,7 @@ pub(crate) struct SchemaPart {
     pub ignores_case: bool,
     pub stage: LoadStage,
     pub texts: Texts,
-    /// Ordered by kind, then name.
+    /// Ordered by kind, then name, then variant.
     pub objects: Vec<Object>,
     /// Grouped by object, in table order.
     pub columns: Vec<Column>,
@@ -254,11 +255,14 @@ fn run(start: usize, end: usize) -> Run {
 
 impl SchemaPart {
     /// Builds a part. The order of `def.objects` does not matter; if two have the
-    /// same kind and name, the first one counts.
+    /// same kind, name and variant, the first one counts.
     pub(crate) fn build(def: SchemaDef, stage: LoadStage) -> Self {
         let SchemaDef { name, objects: mut defs, ignores_case, extra } = def;
-        defs.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
-        defs.dedup_by(|a, b| a.kind == b.kind && a.name == b.name);
+        fn key(def: &ObjectDef) -> (ObjectKind, &str, &str) {
+            (def.kind, &def.name, &def.variant)
+        }
+        defs.sort_by(|a, b| key(a).cmp(&key(b)));
+        defs.dedup_by(|a, b| key(a) == key(b));
 
         let mut texts = TextsBuilder::default();
         let mut lists = Vec::new();
@@ -338,6 +342,7 @@ impl SchemaPart {
             objects.push(Object {
                 kind: def.kind,
                 name: texts.add(&def.name),
+                variant: texts.add(&def.variant),
                 parent: def.parent.as_deref().map(|p| texts.add(p)),
                 comment: texts.add(&def.comment),
                 returns: def.returns.as_deref().map(|r| texts.add(r)),
@@ -400,6 +405,7 @@ impl SchemaPart {
         ObjectDef {
             kind: object.kind,
             name: text(object.name),
+            variant: text(object.variant),
             parent: object.parent.map(text),
             comment: text(object.comment),
             columns: object

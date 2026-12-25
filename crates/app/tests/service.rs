@@ -169,7 +169,7 @@ fn describe_reads_the_catalog() {
     let describe = |profile: &str, name: &str| Command::Describe {
         profile: ProfileId(profile.into()),
         schema: "shop".into(),
-        object: ObjectName { kind: ObjectKind::Table, name: name.into() },
+        object: ObjectName::new(ObjectKind::Table, name),
     };
     let job = submit(&service, Actor::Cli, describe("shop", "orders"));
     let found = events(&stream, job);

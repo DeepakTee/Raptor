@@ -56,12 +56,12 @@ impl<'a> SchemaView<'a> {
 
     /// Finds a table or view by name, comparing case the way the server does.
     pub fn relation(self, name: &str) -> Option<ObjectView<'a>> {
-        self.named(name, |kind| kind.is_relation())
+        self.named(name, |o| o.kind().is_relation())
     }
 
     /// Finds an object by kind and name, comparing case the way the server does.
     pub fn object(self, name: &ObjectName) -> Option<ObjectView<'a>> {
-        self.named(&name.name, |kind| kind == name.kind)
+        self.named(&name.name, |o| o.kind() == name.kind && o.variant() == name.variant)
     }
 
     /// Objects whose name starts with `prefix`, ignoring case, in name order.
@@ -110,7 +110,7 @@ impl<'a> SchemaView<'a> {
         Some(ColumnView { object: self.object_at(column.object)?, position: index, column })
     }
 
-    fn named(self, name: &str, kind: impl Fn(ObjectKind) -> bool) -> Option<ObjectView<'a>> {
+    fn named(self, name: &str, wanted: impl Fn(ObjectView<'a>) -> bool) -> Option<ObjectView<'a>> {
         let case_matters = |kind| {
             !matches!(kind, ObjectKind::Procedure | ObjectKind::Function)
                 && !self.snapshot.settings().name_case.ignores_case()
@@ -120,7 +120,7 @@ impl<'a> SchemaView<'a> {
         found
             .iter()
             .filter_map(|&index| self.object_at(index))
-            .find(|o| kind(o.kind()) && (o.name() == name || !case_matters(o.kind())))
+            .find(|&o| wanted(o) && (o.name() == name || !case_matters(o.kind())))
     }
 }
 
@@ -151,6 +151,16 @@ impl<'a> ObjectView<'a> {
     /// Its name, without quotes.
     pub fn name(self) -> &'a str {
         self.part().texts.get(self.object.name)
+    }
+
+    /// See [`ObjectName::variant`].
+    pub fn variant(self) -> &'a str {
+        self.part().texts.get(self.object.variant)
+    }
+
+    /// Its kind, name and variant.
+    pub fn object_name(self) -> ObjectName {
+        ObjectName { kind: self.kind(), name: self.name().into(), variant: self.variant().into() }
     }
 
     /// The table a trigger belongs to.

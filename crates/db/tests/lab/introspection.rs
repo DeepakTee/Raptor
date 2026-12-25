@@ -20,7 +20,7 @@ fn schema(name: &str) -> IntrospectScope {
 }
 
 fn object(schema: &str, kind: ObjectKind, name: &str) -> IntrospectScope {
-    let object = ObjectName { kind, name: name.into() };
+    let object = ObjectName::new(kind, name);
     IntrospectScope::Object { schema: schema.into(), object }
 }
 
@@ -36,7 +36,7 @@ fn load(session: &mut dyn Session, schemas: &[&str]) -> CatalogSnapshot {
 
 fn find(catalog: &CatalogSnapshot, schema: &str, kind: ObjectKind, name: &str) -> ObjectDef {
     let schema = catalog.schema(schema).unwrap_or_else(|| panic!("no schema {schema}"));
-    let found = schema.object(&ObjectName { kind, name: name.into() });
+    let found = schema.object(&ObjectName::new(kind, name));
     found.unwrap_or_else(|| panic!("no {name}")).def()
 }
 

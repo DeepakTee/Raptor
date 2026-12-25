@@ -24,6 +24,7 @@ impl Default for MySqlEngine {
             capabilities: Capabilities {
                 display_name: "MySQL".into(),
                 default_port: 3306,
+                databases: false,
                 schemas: true,
                 foreign_keys: true,
                 routines: true,

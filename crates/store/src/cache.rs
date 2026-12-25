@@ -12,7 +12,7 @@ use crate::{Folders, StoreError, files};
 
 /// Change it whenever the format or any catalog type changes. Old files are then
 /// deleted and the schema is read from the server again.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const MARK: &[u8; 8] = b"raptor\0c";
 const HEADER: usize = MARK.len() + 4 + 4;
 
@@ -141,7 +141,7 @@ mod tests {
     fn sample() -> CatalogSnapshot {
         let other = SchemaNames {
             name: "names_only".into(),
-            objects: vec![ObjectName { kind: ObjectKind::View, name: "v".into() }],
+            objects: vec![ObjectName::new(ObjectKind::View, "v")],
         };
         let shop = snapshot(shop_and_billing());
         let mut all: Vec<_> = shop

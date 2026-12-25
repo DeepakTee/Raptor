@@ -21,6 +21,7 @@ pub fn login((user, password): (&str, &str)) -> ConnectSpec {
     ConnectSpec {
         user: user.into(),
         password: Some(password.into()),
+        database: None,
         default_schema: None,
         tls: TlsSettings { mode: TlsMode::Verify, ca_file: Some(lab::authority()) },
         read_only: false,

@@ -40,6 +40,8 @@ pub struct ConnectSpec {
     pub user: String,
     /// The password, if there is one.
     pub password: Option<SecretString>,
+    /// The database to log in to, for an engine whose sessions see only one.
+    pub database: Option<String>,
     /// The schema to start in.
     pub default_schema: Option<String>,
     /// How to protect the connection.
@@ -71,6 +73,7 @@ mod tests {
         let spec = ConnectSpec {
             user: "MARKER-user".into(),
             password: Some("MARKER-password".into()),
+            database: Some("MARKER-database".into()),
             default_schema: Some("MARKER-schema".into()),
             tls: TlsSettings { mode: TlsMode::Verify, ca_file: Some("MARKER-path".into()) },
             read_only: true,

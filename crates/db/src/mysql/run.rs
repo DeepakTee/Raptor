@@ -6,18 +6,18 @@
 
 use std::{
     pin::pin,
-    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use async_trait::async_trait;
 use mysql_async::{Conn, Opts, OptsBuilder, consts::StatusFlags, prelude::Queryable};
-use tokio::sync::Notify;
 
 use super::{columns, error};
 use crate::{
-    Canceller, DbError, ErrorKind, Limits, ResultPart, ResultSink, Route, RowBatch, RowLimitUse,
-    RunId, RunSummary, Stage, Statement, StopReason, Warning,
+    DbError, ErrorKind, Limits, ResultPart, ResultSink, RowBatch, RowLimitUse, RunSummary, Stage,
+    Statement, StopReason, Warning,
+    control::{Control, Kill, Killer, Running, Why},
 };
 
 /// Rows are sent on in groups of at most this many, or this many bytes.
@@ -27,188 +27,46 @@ const BATCH_BYTES: u64 = 1024 * 1024;
 const BATCH_TIME: Duration = Duration::from_millis(50);
 /// What a value costs besides its bytes.
 const VALUE: u64 = RowBatch::VALUE_COST as u64;
-/// How long a cancel may take before the user hears about it (RUN-6).
-const CANCEL_PATIENCE: Duration = Duration::from_secs(5);
 /// The value of `sql_select_limit` that means "no limit".
 const NO_LIMIT: u64 = u64::MAX;
 /// Warnings that are read for one statement.
 const WARNINGS: usize = 100;
 
-/// Why a run is to stop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Why {
-    User,
-    /// It has taken longer than its time limit.
-    Time,
-    /// The result is as large as it may be.
-    Memory,
-    /// The server sends rows beyond the limit.
-    Rows,
-    /// Nobody reads the result any more.
-    Unread,
-}
-
-#[derive(Default)]
-struct State {
-    run: Option<RunId>,
-    why: Option<Why>,
-    /// A `KILL` is on its way, and nobody knows whether it has hit yet.
-    sending: bool,
-    /// A `KILL` was sent during this run.
-    sent: bool,
-}
-
-/// What a session and those who stop it share.
-pub(super) struct Control {
-    /// For the connection that sends the `KILL`.
+/// Sends `KILL QUERY` over a connection of its own.
+pub(super) struct KillQuery {
     options: Opts,
     connection_id: u64,
-    patience: Duration,
-    state: Mutex<State>,
-    changed: Notify,
-    /// Keeps a tunnel open for as long as the session lives (CON-3).
-    _route: Route,
 }
 
-impl Control {
-    pub fn new(
-        options: OptsBuilder,
-        connection_id: u64,
-        patience: Duration,
-        route: Route,
-    ) -> Arc<Self> {
+impl KillQuery {
+    pub fn new(options: OptsBuilder, connection_id: u64) -> Self {
         // The schema may be gone by then.
-        let options = options.db_name(None::<String>).into();
-        let (state, changed) = (Mutex::default(), Notify::new());
-        Arc::new(Self { options, connection_id, patience, state, changed, _route: route })
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Waits until the state is as wanted.
-    async fn until(&self, wanted: impl Fn(&mut State) -> bool) {
-        loop {
-            // Made before looking, so that no change is missed.
-            let changed = self.changed.notified();
-            if wanted(&mut self.state()) {
-                return;
-            }
-            changed.await;
-        }
-    }
-
-    fn begin(self: &Arc<Self>, run: RunId) -> Running {
-        *self.state() = State { run: Some(run), ..State::default() };
-        Running { control: self.clone(), run }
-    }
-
-    /// Stops a run over a connection of its own. Returns once `KILL` was sent,
-    /// or if the run has ended by itself.
-    async fn kill(self: Arc<Self>, run: RunId, why: Why) -> Result<(), DbError> {
-        let connecting = crate::timeout(self.patience, Conn::new(self.options.clone())).await;
-        let mut conn = connecting.ok_or_else(late)?.map_err(error::connecting)?;
-        let is_current = {
-            let mut state = self.state();
-            let is_current = state.run == Some(run) && !state.sending;
-            if is_current {
-                state.why.get_or_insert(why);
-                (state.sending, state.sent) = (true, true);
-            }
-            is_current
-        };
-        let mut result = Ok(());
-        if is_current {
-            self.changed.notify_waiters();
-            let text = format!("KILL QUERY {}", self.connection_id);
-            let killed = crate::timeout(self.patience, conn.query_drop(text)).await;
-            result = killed.ok_or_else(late).and_then(|r| r.map_err(error::running));
-            self.state().sending = false;
-            self.changed.notify_waiters();
-        }
-        let _ = conn.disconnect().await;
-        result
+        Self { options: options.db_name(None::<String>).into(), connection_id }
     }
 }
-
-fn late() -> DbError {
-    DbError::new(Stage::Statement, "The server did not answer in time.")
-        .with_kind(ErrorKind::TimedOut)
-}
-
-/// Stops runs from outside. Keeps nothing open.
-pub(super) struct Stopper(pub Weak<Control>);
 
 #[async_trait]
-impl Canceller for Stopper {
-    async fn cancel(&self, run: RunId) -> Result<(), DbError> {
-        let Some(control) = self.0.upgrade() else { return Ok(()) };
-        if control.state().run != Some(run) {
-            return Ok(());
-        }
-        // On its own, because half a `KILL` would leave the session waiting.
-        let killed = crate::spawn(control.clone().kill(run, Why::User)).await;
-        killed.unwrap_or_else(|_| Err(late()))?;
-        let ended = control.until(|state| state.run != Some(run));
-        crate::timeout(CANCEL_PATIENCE, ended).await.ok_or_else(|| {
-            let text = "The server has not stopped the statement yet.";
-            DbError::new(Stage::Statement, text).with_kind(ErrorKind::StillRunning)
-        })
+impl Killer for KillQuery {
+    async fn prepare(&self) -> Result<Box<dyn Kill>, DbError> {
+        let conn = Conn::new(self.options.clone()).await.map_err(error::connecting)?;
+        Ok(Box::new(ReadyToKill { conn, connection_id: self.connection_id }))
     }
 }
 
-/// A run, from its start until the server has ended it.
-struct Running {
-    control: Arc<Control>,
-    run: RunId,
+struct ReadyToKill {
+    conn: Conn,
+    connection_id: u64,
 }
 
-impl Drop for Running {
-    /// Also if the work was stopped halfway.
-    fn drop(&mut self) {
-        *self.control.state() = State::default();
-        self.control.changed.notify_waiters();
-    }
-}
-
-impl Running {
-    fn why(&self) -> Option<Why> {
-        self.control.state().why
+#[async_trait]
+impl Kill for ReadyToKill {
+    async fn kill(&mut self) -> Result<(), DbError> {
+        let text = format!("KILL QUERY {}", self.connection_id);
+        self.conn.query_drop(text).await.map_err(error::running)
     }
 
-    /// Stops it from inside. Does not wait.
-    fn stop(&self, why: Why) {
-        {
-            let mut state = self.control.state();
-            if state.why.is_some() {
-                return;
-            }
-            state.why = Some(why);
-        }
-        self.control.changed.notify_waiters();
-        // If this fails, the rest is read and thrown away.
-        drop(crate::spawn(self.control.clone().kill(self.run, why)));
-    }
-
-    /// Ends it. No `KILL` can start after this, and none is on its way. Says why
-    /// it was to stop, and whether a `KILL` was sent.
-    async fn end(self) -> (Option<Why>, bool) {
-        let mut found = (None, false);
-        let cell = Mutex::new(&mut found);
-        self.control
-            .until(|state| {
-                if state.sending {
-                    return false;
-                }
-                state.run = None;
-                if let Ok(mut found) = cell.lock() {
-                    **found = (state.why, state.sent);
-                }
-                true
-            })
-            .await;
-        found
+    async fn close(self: Box<Self>) {
+        let _ = self.conn.disconnect().await;
     }
 }
 
@@ -463,7 +321,7 @@ impl Stream<'_> {
 
     /// Waits while the reader is behind (CNC-4), but not longer than the run.
     async fn send(&mut self, part: ResultPart) {
-        let stopped = self.running.control.until(|state| state.why.is_some());
+        let stopped = self.running.stopped();
         let sent = tokio::select! {
             biased;
             () = stopped => {

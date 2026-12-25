@@ -134,6 +134,14 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 118. **JSON has numbers with every digit, and nested JSON as it is.** Programs that read numbers as floating point, such as JavaScript, may round large ones. A number that JSON does not allow, such as `007`, is text. A name that appears twice gets a number (`id`, `id_2`), so that no value is lost.
 119. **The history measures only on this side**: the total time, the time until the first result, the time to read the rows, and the size of the values. Rows examined or index use would need more statements in the user's session, which could change what `SHOW WARNINGS` or `ROW_COUNT()` answer. The first time includes the network.
 
+120. **PostgreSQL is added on the branch `postgres`**, which the owner asked for on 25 Dec 2026, from version 9.0 on. This changes the PRD's scope, which has MySQL only. `master` stays as it is for the two-week trial.
+121. **PostgreSQL uses `postgres-protocol` and a small client of ours**, not `tokio-postgres`. That driver hides the column types of text results and whether a transaction is open. Both are needed.
+122. **Rows of PostgreSQL are fetched in groups from a portal.** A result is cut by not asking for more. A cancel would work too, but it makes the user's open transaction fail.
+123. **PostgreSQL before 9.3 cannot be reached with TLS.** Seen on 9.2: it shares no cipher with `rustls`, which has no weaker ones to turn on. The error says so and suggests SSH with TLS off.
+124. **An object has a `variant` besides kind and name**: the argument types of a function, or the table of a trigger. PostgreSQL allows a name several times. It is empty for MySQL. The schema cache has version 3.
+125. **The definition of a PostgreSQL table is put together here**, because the server has no statement for it. Its first line says so.
+126. **The test lab builds PostgreSQL 9.0 from source**, checked against the published checksum. Docker cannot read its official image any more.
+
 ## Open for the owner
 
 - License. Needed before the first public commit.

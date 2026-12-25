@@ -199,7 +199,7 @@ impl Place {
 }
 
 pub fn name_of(object: ObjectView<'_>) -> ObjectName {
-    ObjectName { kind: object.kind(), name: object.name().into() }
+    object.object_name()
 }
 
 /// What the user has opened and closed. Groups are open unless closed; the rest
@@ -343,7 +343,7 @@ mod tests {
     }
 
     fn table(name: &str) -> Place {
-        Place::object("shop", ObjectName { kind: ObjectKind::Table, name: name.into() })
+        Place::object("shop", ObjectName::new(ObjectKind::Table, name))
     }
 
     #[test]

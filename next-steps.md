@@ -73,6 +73,15 @@ The single record of what is done. If asked to "continue", start here.
 
 - [x] Query history, and copying in a format to choose (`DECISIONS.md` entries 111 to 118)
 
+## PostgreSQL, on the branch `postgres`
+
+Asked for by the owner. See `DECISIONS.md` entries 120 to 126.
+
+- [x] Sessions, TLS, running, cancelling and introspection, tested on 9.0, 9.6, 14 and 18
+- [ ] Lexer, splitter and classifier
+- [ ] Parser, scope and completion
+- [ ] Connection URIs, the choice of engine and the database in the form, and the command-line tool. Only then is the engine offered
+
 ## Owner
 
 - [ ] Choose a license, before the first public commit

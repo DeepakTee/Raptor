@@ -5,6 +5,7 @@
 mod introspection;
 #[path = "../../../../testlab/lab.rs"]
 mod lab;
+mod postgres;
 mod running;
 mod servers;
 mod sessions;

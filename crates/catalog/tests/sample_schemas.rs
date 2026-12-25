@@ -109,7 +109,7 @@ fn routine_names_ignore_case_and_kinds_do_not_collide() {
     let changes = vec![SchemaChange::Structure(schema)];
     let catalog = snapshot(CatalogDelta { settings: None, changes });
     let schema = catalog.schema("s").unwrap();
-    let find = |kind| schema.object(&ObjectName { kind, name: "refresh".into() }).unwrap();
+    let find = |kind| schema.object(&ObjectName::new(kind, "refresh")).unwrap();
     assert_eq!(find(ObjectKind::Procedure).parameters().len(), 1);
     assert_eq!(find(ObjectKind::Function).name(), "Refresh");
     assert_eq!(schema.relation("refresh").unwrap().kind(), ObjectKind::Table);

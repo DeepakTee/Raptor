@@ -36,6 +36,7 @@ pub(crate) fn spec(profile: &Profile, password: SecretString) -> ConnectSpec {
     ConnectSpec {
         user: profile.user.clone(),
         password: Some(password).filter(|p| !p.expose_secret().is_empty()),
+        database: profile.database.clone().filter(|d| !d.is_empty()),
         default_schema: profile.default_schema.clone().filter(|s| !s.is_empty()),
         tls: TlsSettings { mode: mode(profile.tls.mode), ca_file: profile.tls.ca_file.clone() },
         read_only: profile.read_only,

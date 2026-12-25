@@ -9,11 +9,12 @@ use secrecy::ExposeSecret;
 
 use super::{
     error,
-    run::{self, Control, Settings, Stopper},
+    run::{self, KillQuery, Settings},
 };
 use crate::{
     Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits,
     ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, TlsMode,
+    control::{Control, Stopper},
 };
 
 /// Notices a server that is gone, and keeps firewalls from forgetting us.
@@ -41,7 +42,8 @@ impl MySqlSession {
             let mut conn = Conn::new(options(spec, &route)).await.map_err(error::connecting)?;
             let server = log_in(&mut conn, spec).await?;
             let (id, patience) = (server.connection_id, spec.timeout);
-            let control = Control::new(options(spec, &route), id, patience, route);
+            let killer = KillQuery::new(options(spec, &route), id);
+            let control = Control::new(Box::new(killer), patience, route);
             let settings = Settings::default();
             Ok(Self { conn: Some(conn), server, patience, control, settings })
         };

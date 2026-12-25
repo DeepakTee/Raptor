@@ -96,7 +96,7 @@ impl Session for NumbersSession {
         _: IntrospectStep,
         _: IntrospectScope,
     ) -> Result<CatalogDelta, DbError> {
-        let numbers = ObjectName { kind: ObjectKind::Table, name: "numbers".into() };
+        let numbers = ObjectName::new(ObjectKind::Table, "numbers");
         let schema = SchemaNames { name: "main".into(), objects: vec![numbers] };
         Ok(CatalogDelta { settings: None, changes: vec![SchemaChange::Names(vec![schema])] })
     }
@@ -114,6 +114,7 @@ fn a_different_engine_connects_runs_cancels_and_introspects() {
         let engine: Box<dyn Engine> = Box::new(Numbers(Capabilities {
             display_name: "Numbers".into(),
             default_port: 1,
+            databases: false,
             schemas: false,
             foreign_keys: false,
             routines: false,
@@ -125,6 +126,7 @@ fn a_different_engine_connects_runs_cancels_and_introspects() {
         let spec = ConnectSpec {
             user: "me".into(),
             password: None,
+            database: None,
             default_schema: None,
             tls: TlsSettings::default(),
             read_only: false,

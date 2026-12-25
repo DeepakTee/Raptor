@@ -13,14 +13,21 @@ db-tests = []
 [dependencies]
 async-channel.workspace = true
 async-trait.workspace = true
+bytes.workspace = true
 data-encoding.workspace = true
+fallible-iterator.workspace = true
 mysql_async.workspace = true
+postgres-protocol.workspace = true
 raptor-catalog.workspace = true
 ring.workspace = true
 russh.workspace = true
+rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true
+socket2.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true

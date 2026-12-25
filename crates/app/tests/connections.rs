@@ -66,6 +66,7 @@ impl Engine for FakeEngine {
             std::sync::LazyLock::new(|| Capabilities {
                 display_name: "Fake".into(),
                 default_port: 1,
+                databases: false,
                 schemas: true,
                 foreign_keys: false,
                 routines: false,
@@ -389,6 +390,7 @@ fn a_new_engine_needs_no_change_in_app_or_catalog() {
         let spec = ConnectSpec {
             user: String::new(),
             password: None,
+            database: None,
             default_schema: None,
             tls: Default::default(),
             read_only: false,

@@ -54,13 +54,23 @@ pub struct SchemaNames {
     pub objects: Vec<ObjectName>,
 }
 
-/// An object's name and kind, which together identify it within a schema.
+/// What identifies an object within a schema.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ObjectName {
     /// What it is.
     pub kind: ObjectKind,
     /// Its name, without quotes.
     pub name: String,
+    /// Tells objects of one kind and name apart: a function's argument types, or
+    /// a trigger's table. Empty where the server allows a name only once.
+    pub variant: String,
+}
+
+impl ObjectName {
+    /// The name of an object that has no variants.
+    pub fn new(kind: ObjectKind, name: impl Into<String>) -> Self {
+        Self { kind, name: name.into(), variant: String::new() }
+    }
 }
 
 /// A schema with its full structure.
@@ -84,6 +94,8 @@ pub struct ObjectDef {
     pub kind: ObjectKind,
     /// Its name, without quotes.
     pub name: String,
+    /// See [`ObjectName::variant`].
+    pub variant: String,
     /// The table a trigger belongs to.
     pub parent: Option<String>,
     /// The comment stored with it. Untrusted text.
@@ -110,6 +122,7 @@ impl ObjectDef {
         Self {
             kind,
             name: name.into(),
+            variant: String::new(),
             parent: None,
             comment: String::new(),
             columns: Vec::new(),
@@ -124,7 +137,7 @@ impl ObjectDef {
 
     /// Its kind and name.
     pub fn object_name(&self) -> ObjectName {
-        ObjectName { kind: self.kind, name: self.name.clone() }
+        ObjectName { kind: self.kind, name: self.name.clone(), variant: self.variant.clone() }
     }
 }
 

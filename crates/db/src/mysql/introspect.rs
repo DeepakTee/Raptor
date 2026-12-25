@@ -123,7 +123,7 @@ async fn names(session: &mut MySqlSession) -> Result<Vec<SchemaChange>, DbError>
             let (schema, name, kind) = (row.text(), row.text(), kind(&row.text()));
             // Made since the first query. The next refresh finds it.
             if let Some(objects) = found.get_mut(&schema) {
-                objects.push(ObjectName { kind, name });
+                objects.push(ObjectName::new(kind, name));
             }
         }
     }
@@ -375,7 +375,7 @@ async fn routines(
         .await?
         .map(|mut row| {
             let kind = kind(&row.text());
-            let of = ObjectName { kind, name: row.text() };
+            let of = ObjectName::new(kind, row.text());
             (of, row.number(), row.text(), row.text(), row.text())
         })
         .collect();

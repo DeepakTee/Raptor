@@ -15,7 +15,7 @@ fn one(change: SchemaChange) -> CatalogDelta {
 }
 
 fn table_name(name: &str) -> ObjectName {
-    ObjectName { kind: ObjectKind::Table, name: name.into() }
+    ObjectName::new(ObjectKind::Table, name)
 }
 
 /// Names live inside a schema's part, so the same address means the same part.
