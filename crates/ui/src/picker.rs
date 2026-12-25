@@ -95,7 +95,7 @@ impl Item {
     /// Also finds the line by this text, and shows its start below the list.
     pub fn text(mut self, text: &str) -> Self {
         let start = text.char_indices().nth(SEARCHED).map_or(text, |(at, _)| &text[..at]);
-        self.words = format!("{start} {}", self.detail).to_lowercase();
+        self.words = format!("{} {start} {}", self.label, self.detail).to_lowercase();
         let lines = start.lines().take(PREVIEW).map(|line| line.replace('\t', "    "));
         self.preview = lines.collect::<Vec<_>>().join("\n").into();
         self

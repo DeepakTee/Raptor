@@ -13,11 +13,11 @@ use raptor_db::{
     spawn,
     ssh::{SshConfig, SshFiles},
 };
-use raptor_sql::{CompletionRequest, TokenKind, mysql::MySql, postgres::Postgres};
+use raptor_sql::{CompletionRequest, NamedQuery, TokenKind, mysql::MySql, postgres::Postgres};
 use raptor_store::{
-    CacheStore, CatalogSource, Folders, HistoryStore, Keychain, Log, MemorySecrets, Profile,
-    ProfileStore, RecentStore, ScratchStore, SecretKind, SecretStore, SessionStore, SettingsStore,
-    StoreError,
+    CacheStore, CatalogSource, FavoriteStore, Folders, HistoryStore, Keychain, Log, MemorySecrets,
+    Profile, ProfileStore, RecentStore, ScratchStore, SecretKind, SecretStore, SessionStore,
+    SettingsStore, StoreError,
 };
 
 use crate::{
@@ -119,6 +119,7 @@ impl LocalService {
                 cache_writer: Mutex::default(),
                 recent: RecentStore::new(&folders),
                 history: HistoryStore::new(&folders),
+                favorites: FavoriteStore::new(&folders),
                 log: Log::new(&folders),
             })
         });
@@ -208,7 +209,11 @@ impl Service for LocalService {
         }
         let pool = match request.command {
             Command::File(_) => &self.files,
-            Command::ListHistory | Command::ClearHistory => &self.core.history,
+            Command::ListHistory
+            | Command::ClearHistory
+            | Command::ListFavorites
+            | Command::SaveFavorite { .. }
+            | Command::DeleteFavorite { .. } => &self.core.history,
             _ if quick => &self.completion,
             Command::FetchRows { .. }
             | Command::SortResult { .. }
@@ -407,6 +412,11 @@ impl Core {
                     None => self.language(profile.as_ref()).ok_or(ServiceError::NotFound)?,
                 };
                 let recent = profile.and_then(|p| lock(&self.recent).get(&p).cloned());
+                let favorites = self.known_favorites();
+                let favorites: Vec<_> = favorites
+                    .iter()
+                    .map(|f| NamedQuery { alias: &f.alias, name: &f.name, text: &f.statement })
+                    .collect();
                 let request = CompletionRequest {
                     text: &text,
                     cursor,
@@ -415,6 +425,7 @@ impl Core {
                     server_version: catalog.settings().version,
                     current_schema: current_schema.as_deref(),
                     recent: &recent.unwrap_or_default(),
+                    favorites: &favorites,
                     trigger,
                     cancelled: &|| stop.is_set(),
                 };
@@ -447,6 +458,9 @@ impl Core {
                     store.history.clear().map_err(files)?;
                 }
             }
+            Command::ListFavorites => self.list_favorites(job)?,
+            Command::SaveFavorite { favorite } => self.save_favorite(job, *favorite)?,
+            Command::DeleteFavorite { id } => self.delete_favorite(job, &id)?,
             Command::FetchRows { result, start, count } => {
                 let stored = self.result(result)?;
                 let end = start.saturating_add(count.min(MOST_ROWS));

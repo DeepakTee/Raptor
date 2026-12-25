@@ -117,6 +117,12 @@ entries! {
     ShowHistory, "Query History…", Query, ["cmd-y"];
     /// Forgets the statements that were run.
     ClearHistory, "Clear Query History…", Query, [];
+    /// Keeps the current statement or the selection under a name.
+    AddFavorite, "Add to Favorites…", Query, ["cmd-d"];
+    /// Lists the favorite queries.
+    ShowFavorites, "Favorites…", Query, ["cmd-shift-d"];
+    /// Changes or deletes a favorite query.
+    EditFavorite, "Edit Favorite…", Query, [];
     /// Chooses how many rows a query may return.
     ChooseLimit, "Row Limit…", Query, [];
     /// Runs the query of the result again, without a limit.

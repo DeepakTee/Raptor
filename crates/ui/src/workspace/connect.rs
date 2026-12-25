@@ -6,6 +6,7 @@ use raptor_app::{Answer, JobId, Question, Secret, SecretKind};
 use super::*;
 use crate::{
     connections::{ConnectionForm, Connections, ConnectionsEvent, FormEvent},
+    favorites::FavoriteForm,
     schema_tree::{Closed as DetailsClosed, Details, TreeEvent, relations},
     status::Link,
 };
@@ -17,6 +18,8 @@ pub enum Sheet {
     Form(Entity<ConnectionForm>),
     /// A closer look at an object.
     Details(Entity<Details>),
+    /// The form for a favorite query.
+    Favorite(Entity<FavoriteForm>),
 }
 
 impl Workspace {

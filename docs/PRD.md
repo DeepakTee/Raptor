@@ -31,7 +31,7 @@ Version 1 covers connecting, browsing the schema, writing SQL and reading result
 | Connection | Connection form, optional JDBC URI, TLS, SSH tunnel, saved profiles | Cloud IAM login, SSH one-time codes, multi-host JDBC URIs |
 | Schema | Tables, views, columns, keys, indexes, routines, triggers | Visual table designer, ER diagrams |
 | Editor | Tabs, highlighting, autocomplete, find and replace | SQL formatter, refactoring, AI features |
-| Results | Virtualized grid, copy in several formats, sort of loaded rows, CSV export, query history | Editing cells, charts |
+| Results | Virtualized grid, copy in several formats, sort of loaded rows, CSV export, query history, favorite queries | Editing cells, charts |
 | App | Light and dark themes, well-known themes, a choice of font, user theme files, session restore | Windows, Linux, Intel Macs, plugins, sync, accounts, telemetry |
 
 Do not build anything in the right-hand column, even if it looks quick. Record the idea in the repository’s `LATER.md` instead.
@@ -253,7 +253,7 @@ This is the core of the product: suggestions must be right while the SQL is stil
 | `USING (` | Columns common to both sides |
 | Select list `*` | Action to expand into a column list |
 | After an `ENUM` column and `=` or `IN (` | The allowed values |
-| Statement start | Statement keywords and snippets |
+| Statement start | Statement keywords, favorite queries by their alias, and snippets |
 
 Each entry shows an icon, the name, and its type or owning table. Key columns are marked. Column comments appear in a side panel for the selected entry.
 
@@ -339,6 +339,7 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - Truncate long cells in the grid and show the full value in a side viewer, with JSON indented.
 - Select cells, rows or ranges. Copy them or the whole result as CSV, TSV, JSON, a Markdown table or `INSERT` statements. CSV and TSV with or without column names.
 - **Query history:** list the statements that were run, latest first, with connection, outcome, duration and age. For the selected one, also the time until the first result, the time to read the rows and their size. Search by text. Choosing one opens it in a new tab and never runs it. The user can clear the list.
+- **Favorite queries:** keep the selection or the current statement under a name and an alias of one word. Typing the alias where a statement begins offers the query by its name, with its text beside it, and accepting inserts all of it. A list finds favorites by name, alias or text and opens one in a new tab. Nothing runs by itself. Favorites can be changed and deleted, and serve all connections.
 - Clicking a header sorts the loaded rows only. Label it that way when the result is limited.
 - Errors show MySQL’s code and message, and underline the position in the editor when the server gives one.
 

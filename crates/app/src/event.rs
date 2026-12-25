@@ -3,10 +3,12 @@ use std::{fmt, time::SystemTime};
 use raptor_catalog::{CatalogVersion, ObjectDef};
 use raptor_db::{ColumnMeta, DbError, RunSummary};
 use raptor_sql::{CompletionList, Diagnostic, Span, StatementKind, StatementSpan, Token};
-use raptor_store::{PastRun, Profile};
+use raptor_store::{Favorite, PastRun, Profile};
 use serde::{Deserialize, Serialize};
 
-use crate::{End, FileEvent, JobId, ProfileId, Question, ResultHandle, Secret, TabId};
+use crate::{
+    End, FavoriteProblem, FileEvent, JobId, ProfileId, Question, ResultHandle, Secret, TabId,
+};
 
 /// Something that happened while doing a job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -134,6 +136,8 @@ pub enum EventKind {
     },
     /// The answer to `ListHistory`, latest first.
     History(Vec<PastRun>),
+    /// Every favorite query, now or after a change.
+    Favorites(Vec<Favorite>),
     /// The answer to `CopyResult`.
     Copied(String),
     /// A result was written to a file.
@@ -186,6 +190,7 @@ impl fmt::Debug for EventKind {
             Self::Reconnected { .. } => f.write_str("Reconnected"),
             Self::ResultEnded { .. } => f.write_str("ResultEnded"),
             Self::History(_) => f.write_str("History"),
+            Self::Favorites(_) => f.write_str("Favorites"),
             Self::Copied(_) => f.write_str("Copied"),
             Self::Exported { .. } => f.write_str("Exported"),
             Self::ResultStarted { .. } => f.write_str("ResultStarted"),
@@ -270,6 +275,8 @@ pub enum ServiceError {
     MeaningChanged,
     /// A connection URI makes no sense, and why.
     BadUri(String),
+    /// A favorite query cannot be kept like this.
+    BadFavorite(FavoriteProblem),
     /// One of the app's own files cannot be read or written, and why.
     Files(String),
     /// A bug in the app. The text holds no user data.
@@ -290,6 +297,7 @@ impl fmt::Debug for ServiceError {
             Self::SessionLost { .. } => f.write_str("SessionLost"),
             Self::MeaningChanged => f.write_str("MeaningChanged"),
             Self::BadUri(_) => f.write_str("BadUri"),
+            Self::BadFavorite(problem) => f.debug_tuple("BadFavorite").field(problem).finish(),
             Self::Files(text) => f.debug_tuple("Files").field(text).finish(),
             Self::Internal(text) => f.debug_tuple("Internal").field(text).finish(),
         }
@@ -327,6 +335,7 @@ impl fmt::Display for ServiceError {
             Self::MeaningChanged => f.write_str(
                 "A statement has changed how SQL is read. Run the rest of the text separately.",
             ),
+            Self::BadFavorite(problem) => problem.fmt(f),
             Self::BadUri(text) | Self::Files(text) | Self::Internal(text) => f.write_str(text),
         }
     }

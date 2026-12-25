@@ -77,6 +77,7 @@ pub fn ask(
         server_version: catalog.settings().version,
         current_schema: Some(schema),
         recent: &[],
+        favorites: &[],
         trigger: CompletionTrigger::Invoked,
         cancelled: &|| false,
     };

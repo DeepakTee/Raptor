@@ -10,7 +10,7 @@ use raptor_db::{
     DbError, ErrorKind, Limits, ResultPart, RowLimitUse, RunId, RunSummary, Session, Statement,
     sleep, spawn, timeout,
 };
-use raptor_sql::{Language, RowLimit, Span, StatementFacts, StatementKind};
+use raptor_sql::{Language, RowLimit, Span, StatementFacts, StatementKind, StatementSpan};
 use raptor_store::{PastEnd, PastRun, Profile};
 
 use crate::{
@@ -54,6 +54,26 @@ pub(crate) struct Planned {
     pub facts: StatementFacts,
 }
 
+/// The statement that people mean with the cursor at a place, if there is one.
+pub fn statement_at(
+    text: &str,
+    statements: &[StatementSpan],
+    cursor: usize,
+) -> Option<StatementSpan> {
+    let same_line = |from: usize| text.get(from..cursor).is_some_and(|t| !t.contains('\n'));
+    // The statement before counts while the cursor is still on its last line.
+    let before = statements.iter().rfind(|s| s.extent.end <= cursor);
+    let around = statements.iter().find(|s| s.extent.start <= cursor && cursor < s.extent.end);
+    let starts = around.is_some_and(|s| s.text.start <= cursor);
+    let chosen = match before {
+        Some(last) if !starts && same_line(last.extent.end) => Some(last),
+        // Without a delimiter the last one goes on to the end.
+        Some(last) if around.is_none() && last.text.end == last.extent.end => Some(last),
+        _ => around,
+    };
+    chosen.copied()
+}
+
 /// Finds what to run.
 pub(crate) fn plan(language: &dyn Language, text: &str, part: RunPart) -> Vec<Planned> {
     let (offset, inside) = match part {
@@ -62,18 +82,7 @@ pub(crate) fn plan(language: &dyn Language, text: &str, part: RunPart) -> Vec<Pl
     };
     let mut found = language.split(inside);
     if let RunPart::At(cursor) = part {
-        let same_line = |from: usize| text.get(from..cursor).is_some_and(|t| !t.contains('\n'));
-        // The statement before counts while the cursor is still on its last line.
-        let before = found.iter().rposition(|s| s.extent.end <= cursor);
-        let around = found.iter().position(|s| s.extent.start <= cursor && cursor < s.extent.end);
-        let starts = around.is_some_and(|ix| found[ix].text.start <= cursor);
-        let chosen = match before {
-            Some(ix) if !starts && same_line(found[ix].extent.end) => Some(ix),
-            // Without a delimiter the last one goes on to the end.
-            Some(ix) if around.is_none() && found[ix].text.end == found[ix].extent.end => Some(ix),
-            _ => around,
-        };
-        found = chosen.map(|ix| vec![found[ix]]).unwrap_or_default();
+        found = statement_at(text, &found, cursor).into_iter().collect();
     }
     let planned = found.into_iter().map(|statement| Planned {
         span: Span::new(statement.text.start + offset, statement.text.end + offset),

@@ -37,6 +37,10 @@ pub(super) const CONTEXT: &str = "Suggestions";
 const ROW: Pixels = px(24.);
 const WIDTH: Pixels = px(420.);
 const COMMENT: Pixels = px(240.);
+/// As wide, but for a whole query.
+const QUERY: Pixels = px(320.);
+/// Lines of it that are shown.
+const LINES: usize = 12;
 /// Rows that are shown at once.
 const SHOWN: usize = 10;
 
@@ -122,6 +126,7 @@ fn icon(kind: ItemKind) -> &'static str {
         ItemKind::Routine => "icons/workflow.svg",
         ItemKind::Keyword => "icons/a-large-small.svg",
         ItemKind::Snippet => "icons/list.svg",
+        ItemKind::Favorite => "icons/star.svg",
         ItemKind::Value => "icons/quote.svg",
         ItemKind::JoinCondition => "icons/link.svg",
         ItemKind::AllColumns => "icons/asterisk.svg",
@@ -144,11 +149,18 @@ pub(super) fn draw(
             let caret = editor.upgrade()?.read(cx).prepaint_caret_geometry()?;
             let left = caret.cursor_bounds().origin.x + caret.scroll_offset().x;
             let top = caret.cursor_bounds().origin.y + caret.scroll_offset().y;
-            let comment = rows.iter().find(|(row, _)| *row == selected);
-            let comment = comment.and_then(|(_, item)| item.comment.clone());
+            let chosen = rows.iter().find(|(row, _)| *row == selected).map(|(_, item)| item);
+            let is_query = chosen.is_some_and(|item| item.kind == ItemKind::Favorite);
+            let comment = chosen.and_then(|item| item.comment.clone());
+            let side = if is_query { QUERY } else { COMMENT };
             let window_size = window.viewport_size();
-            let width = if comment.is_some() { WIDTH + COMMENT } else { WIDTH };
-            let height = ROW * rows.len() as f32 + px(2.);
+            let width = if comment.is_some() { WIDTH + side } else { WIDTH };
+            let mut height = ROW * rows.len() as f32 + px(2.);
+            if let Some(text) = comment.as_ref().filter(|_| is_query) {
+                // One suggestion alone would leave room for one line only.
+                let lines = text.lines().count().min(LINES) as f32;
+                height = height.max(caret.line_height() * lines + px(18.));
+            }
             let below = top + caret.line_height() + px(4.);
             // Above the line if there is no room below, and never past the edge.
             let top = if below + height > window_size.height && top > height + px(4.) {
@@ -158,7 +170,8 @@ pub(super) fn draw(
             };
             let left = left.min(window_size.width - width - px(8.)).max(px(8.));
             let mut list =
-                list(rows, selected, count, comment, height, this, cx).into_any_element();
+                list(rows, selected, count, comment.map(|text| (text, is_query)), height, this, cx)
+                    .into_any_element();
             list.prepaint_as_root(point(left, top), AvailableSpace::min_size(), window, cx);
             Some(list)
         },
@@ -175,7 +188,8 @@ fn list(
     rows: Vec<(usize, CompletionItem)>,
     selected: usize,
     count: usize,
-    comment: Option<String>,
+    // And whether it is a whole query.
+    comment: Option<(String, bool)>,
     height: Pixels,
     this: WeakEntity<SqlEditor>,
     cx: &App,
@@ -247,17 +261,29 @@ fn list(
                     })
             },
         )))
-        .when_some(comment, |list, comment| {
+        .when_some(comment, |list, (comment, is_query)| {
             list.child(
                 div()
-                    .w(COMMENT)
+                    .w(if is_query { QUERY } else { COMMENT })
                     .h(height)
                     .p_2()
                     .border_l_1()
                     .border_color(colors.line)
                     .overflow_hidden()
                     .text_color(colors.muted)
-                    .child(comment),
+                    .map(|side| {
+                        if !is_query {
+                            return side.child(comment);
+                        }
+                        let lines = comment.lines().take(LINES).map(|line| {
+                            // An empty line would have no height.
+                            let line = if line.is_empty() { " " } else { line };
+                            div().truncate().child(line.replace('\t', "    "))
+                        });
+                        side.font_family(look.code_font.clone())
+                            .text_size(look.code_size)
+                            .children(lines)
+                    }),
             )
         })
 }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What Raptor is
 
-A native macOS (Apple silicon only) SQL client for MySQL 8.0+ and, on the branch `postgres`, PostgreSQL 9.0+, written in Rust. Its core bet is autocomplete good enough to replace DataGrip for daily query writing; speed is the second selling point. The first user is an engineer who writes MySQL at work every day. Version 1 succeeds when the owner does all their MySQL query work in it for two weeks without needing another client to write a query.
+A native macOS (Apple silicon only) SQL client for MySQL 8.0+ and PostgreSQL 9.0+, written in Rust. Its core bet is autocomplete good enough to replace DataGrip for daily query writing; speed is the second selling point. The first user is an engineer who writes MySQL at work every day. Version 1 succeeds when the owner does all their MySQL query work in it for two weeks without needing another client to write a query.
 
 Version 1 covers connecting (direct and SSH), schema browsing, `.sql` tabs, autocomplete, running queries and reading results. It excludes other databases (PostgreSQL was added later, `DECISIONS.md` entry 120), cell editing, a SQL formatter, charts, plugins, telemetry, AI features and MCP. Put such ideas in `LATER.md`; do not build them.
 

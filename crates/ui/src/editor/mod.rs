@@ -15,8 +15,8 @@ use gpui_kit::{
 };
 use lsp_types::CompletionItem as KitItem;
 use raptor_app::{
-    Command, CompletionList, CompletionTrigger, Diagnostic, EventKind, Inspection, ProfileId, Span,
-    StatementSpan,
+    Command, CompletionList, CompletionTrigger, Diagnostic, EventKind, Inspection, ItemKind,
+    ProfileId, Span, StatementSpan,
 };
 
 use self::{highlight::Colored, popup::Popup, provider::Shared};
@@ -600,7 +600,10 @@ impl SqlEditor {
                 state.set_selected_range(start + cursor..start + cursor, cx);
             }
         });
-        if let Some(profile) = self.profile.clone() {
+        // Only names from the schema are remembered.
+        if item.kind != ItemKind::Favorite
+            && let Some(profile) = self.profile.clone()
+        {
             Backend::send(cx, Command::Accept { profile, label: item.label }, |_, _| {});
         }
         cx.notify();

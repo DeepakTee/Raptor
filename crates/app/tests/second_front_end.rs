@@ -137,6 +137,9 @@ fn every_command_survives_serialization() {
         Command::Cancel { job: JobId(4) },
         Command::ListHistory,
         Command::ClearHistory,
+        Command::ListFavorites,
+        Command::SaveFavorite { favorite: Box::new(Favorite::new("n", "a", "SELECT 1")) },
+        Command::DeleteFavorite { id: "1".into() },
         Command::FetchRows { result: ResultHandle(1), start: 0, count: 100 },
         Command::CloseResult { result: ResultHandle(1) },
     ] {
@@ -194,6 +197,8 @@ fn every_event_survives_serialization() {
             first: None,
             bytes: Some(3),
         }]),
+        EventKind::Favorites(vec![Favorite::new("n", "a", "SELECT 1")]),
+        EventKind::Failed(ServiceError::BadFavorite(FavoriteProblem::AliasTaken)),
         EventKind::ResultEnded { result, end: End::Done(StopReason::RowLimit) },
         EventKind::Exported { rows: 1, complete: false },
         EventKind::Failed(ServiceError::SessionLost { transaction: true }),
@@ -262,6 +267,12 @@ fn debug_output_holds_no_user_data() {
         fingerprint: "MARKER".into(),
     });
     let answer = Answer::Secret { secret: "MARKER".into(), remember: true };
+    let favorite = Favorite::new("MARKER", "MARKER", "MARKER");
+    let kept = EventKind::Favorites(vec![favorite.clone()]);
+    let keep = request(Command::SaveFavorite { favorite: Box::new(favorite) });
+    for text in [format!("{kept:?}"), format!("{keep:?}")] {
+        assert!(!text.contains("MARKER"), "{text}");
+    }
     for text in [format!("{test:?}"), format!("{asked:?}"), format!("{answer:?}")] {
         assert!(!text.contains("MARKER"), "{text}");
     }

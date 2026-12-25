@@ -154,6 +154,16 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 133. **Sixteen well-known themes come with the app**, which the owner asked for. The editor's background and the hues of text are the originals'; some shades for hovering, selections and lines are ours. Where a color misses the 4.5:1 of the PRD, only its lightness differs; Solarized, Atom One Light and Catppuccin Latte differ most.
 134. **The font list shows installed fixed-width fonts**, and the bundled one first. It asks Core Text (`core-text`, which `gpui` already uses) in the background. The interface keeps the system font.
 
+## Favorite queries
+
+135. **A query can be kept under a name and an alias**, which the owner asked for on 25 Dec 2026. Both are needed. The alias is one word, and no two favorites share one, so that what was typed always means one query.
+136. **An alias is offered only where a statement begins**, not inside one, where it could push a column aside. After an empty line it is offered too, because people leave out the `;` there. Only the alias is matched, not the name.
+137. **Favorites belong to no connection.** One list serves MySQL and PostgreSQL, so a query may be offered where it does not run.
+138. **Favorites are in `config/favorites.toml`**, which can also be edited by hand. If it makes no sense it is never replaced, completion goes on without favorites, and the list says what is wrong. A change made by hand while the app runs counts once the list is opened.
+139. **Choosing a favorite from the list opens it in a new tab**, like the history. Typing the alias is the way to insert one.
+
+140. **The branch `postgres` went into `master`** on 25 Dec 2026, as the owner decided. This replaces the part of entry 120 that keeps `master` as it was for the two-week trial.
+
 ## Open for the owner
 
 - License. Needed before the first public commit.

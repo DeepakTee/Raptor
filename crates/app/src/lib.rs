@@ -8,6 +8,7 @@ mod command;
 mod connection;
 mod core;
 mod event;
+mod favorites;
 mod files;
 mod jobs;
 mod local;
@@ -25,6 +26,7 @@ mod tabs;
 pub use self::core::{Dialect, EngineKind, Timing};
 pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, RunPart, TabId};
 pub use event::{CellValue, Event, EventKind, Inspection, Refusal, ServiceError, TabSession};
+pub use favorites::FavoriteProblem;
 pub use files::{
     FileCommand, FileEvent, KeepText, OpenFile, ReadSettings, Restored, SaveProblem, SaveText,
 };
@@ -32,6 +34,7 @@ pub use local::{LocalService, Setup};
 pub use profiles::usual_tls;
 pub use question::{Answer, Question, Secret};
 pub use results::{CopyFormat, End, Selection, Shown, SortBy, StoredResult, indent_json};
+pub use run::statement_at;
 pub use service::{EventStream, Service};
 pub use tabs::{Ask, Choice, Step, Tab, Tabs, Texts, Why};
 
@@ -47,9 +50,9 @@ pub use raptor_sql::{
 };
 
 pub use raptor_store::{
-    Autosave, ClosedScratch, Folders, How, Instance, LineEnding, PastEnd, PastRun, Profile,
-    Replaces, SecretKind, SessionState, Settings, SshJump, SshLogin, SshProfile, Stamp, TabState,
-    TextFormat, ThemeFile, TlsChoice, TlsProfile, WindowPlace, record_crashes, same_file,
+    Autosave, ClosedScratch, Favorite, Folders, How, Instance, LineEnding, PastEnd, PastRun,
+    Profile, Replaces, SecretKind, SessionState, Settings, SshJump, SshLogin, SshProfile, Stamp,
+    TabState, TextFormat, ThemeFile, TlsChoice, TlsProfile, WindowPlace, record_crashes, same_file,
 };
 
 /// The product name. Every front end reads it from here.

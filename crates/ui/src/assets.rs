@@ -25,6 +25,7 @@ icons![
     "list",
     "quote",
     "square-function",
+    "star",
     "table-2",
     "workflow",
 ];

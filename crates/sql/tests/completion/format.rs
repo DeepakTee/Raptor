@@ -70,6 +70,7 @@ fn kind(name: &str) -> Result<ItemKind, String> {
         "routine" => ItemKind::Routine,
         "keyword" => ItemKind::Keyword,
         "snippet" => ItemKind::Snippet,
+        "favorite" => ItemKind::Favorite,
         "value" => ItemKind::Value,
         "join condition" => ItemKind::JoinCondition,
         "all columns" => ItemKind::AllColumns,

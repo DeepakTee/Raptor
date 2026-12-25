@@ -5,6 +5,7 @@
 mod autosave;
 mod cache;
 mod document;
+mod favorites;
 mod files;
 mod history;
 mod instance;
@@ -22,6 +23,7 @@ pub use cache::{CacheStore, CachedCatalog, CatalogSource};
 pub use document::{
     Document, How, LineEnding, OpenError, Replaces, SaveError, Stamp, TextFormat, same_file, save,
 };
+pub use favorites::{Favorite, FavoriteStore};
 pub use files::export;
 pub use history::{HistoryStore, PastEnd, PastRun};
 pub use instance::Instance;

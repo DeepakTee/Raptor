@@ -13,8 +13,8 @@ use raptor_catalog::{Catalog, CatalogDelta, CatalogSnapshot, ServerSettings};
 use raptor_db::{Engine, ssh::SshFiles};
 use raptor_sql::Language;
 use raptor_store::{
-    CacheStore, CatalogSource, Field, HistoryStore, Log, MemorySecrets, Profile, ProfileStore,
-    RecentStore, ScratchStore, SecretStore, SessionStore, SettingsStore,
+    CacheStore, CatalogSource, Favorite, FavoriteStore, Field, HistoryStore, Log, MemorySecrets,
+    Profile, ProfileStore, RecentStore, ScratchStore, SecretStore, SessionStore, SettingsStore,
 };
 
 use crate::{
@@ -79,13 +79,15 @@ pub(crate) struct Core {
     pub results: Results,
     /// Accepted suggestions, latest first.
     pub recent: Mutex<HashMap<ProfileId, Vec<String>>>,
+    /// The favorite queries, once they are read.
+    pub favorites: Mutex<Option<Arc<Vec<Favorite>>>>,
     questions: Mutex<HashMap<JobId, async_channel::Sender<Answer>>>,
     /// The completion that each kind of front end waits for (CNC-3).
     pub completing: Mutex<HashMap<Actor, Stop>>,
     /// Files and Keychain.
     pub storage: Pool,
-    /// The statements that were run. One thread, so that a list has everything
-    /// that ended before it was asked for.
+    /// The statements that were run, and the favorites. One thread, so that a list
+    /// has everything that ended before it was asked for.
     pub history: Pool,
 }
 
@@ -97,6 +99,7 @@ pub(crate) struct Files {
     pub cache_writer: Mutex<()>,
     pub recent: RecentStore,
     pub history: HistoryStore,
+    pub favorites: FavoriteStore,
     /// Tabs' text that the user has not saved.
     pub scratch: ScratchStore,
     pub session: SessionStore,
@@ -149,6 +152,7 @@ impl Core {
             last_run: AtomicU64::new(0),
             results: Results::new(timing.results),
             recent: Mutex::default(),
+            favorites: Mutex::default(),
             questions: Mutex::default(),
             completing: Mutex::default(),
             // One may wait for the user to unlock the Keychain.

@@ -77,12 +77,8 @@ impl Workspace {
     fn use_again(&mut self, run: &PastRun, window: &mut Window, cx: &mut Context<Self>) {
         let id = ProfileId(run.profile.clone());
         let exists = self.connections.read(cx).get(&id).is_some();
-        let (profile, schema) = if exists {
-            (Some(id), run.schema.clone())
-        } else {
-            let front = self.tabs.read(cx).active();
-            (self.front_profile(cx), front.and_then(|tab| tab.schema.clone()))
-        };
+        let (profile, schema) =
+            if exists { (Some(id), run.schema.clone()) } else { self.front_source(cx) };
         let text = run.statement.clone();
         self.tabs.update(cx, |tabs, cx| {
             tabs.act(window, cx, |tabs, _, _| tabs.new_tab_with(text, profile, schema));

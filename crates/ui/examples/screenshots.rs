@@ -175,6 +175,14 @@ fn main() {
         take("history", &mut cx);
         press("escape cmd-alt-] cmd-3 cmd-shift-c", &mut cx);
         take("copy-as", &mut cx);
+        press("escape cmd-2 cmd-up cmd-d", &mut cx);
+        press("L a t e s t space o r d e r s", &mut cx);
+        press("tab l a t e s t", &mut cx);
+        take("favorite-form", &mut cx);
+        press("enter cmd-down enter enter l a", &mut cx);
+        take("favorite", &mut cx);
+        press("escape cmd-shift-d", &mut cx);
+        take("favorites", &mut cx);
     }
 }
 

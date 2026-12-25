@@ -1,6 +1,7 @@
 //! The main window: where everything is, and what the actions do.
 
 mod connect;
+mod favorites;
 mod history;
 mod run;
 
@@ -708,6 +709,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::show_closed))
             .on_action(cx.listener(Self::show_history))
             .on_action(cx.listener(Self::clear_history))
+            .on_action(cx.listener(Self::add_favorite))
+            .on_action(cx.listener(Self::show_favorites))
+            .on_action(cx.listener(Self::edit_favorite))
             .map(|root| self.tab_actions(root, cx))
             .map(|root| self.connection_actions(root, cx))
             .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
@@ -788,6 +792,7 @@ impl Render for Workspace {
                 let sheet = match sheet {
                     Sheet::Form(form) => form.into_any_element(),
                     Sheet::Details(details) => details.into_any_element(),
+                    Sheet::Favorite(form) => form.into_any_element(),
                 };
                 this.child(
                     deferred(

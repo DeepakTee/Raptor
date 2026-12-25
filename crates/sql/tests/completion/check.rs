@@ -50,6 +50,7 @@ fn ask(
         server_version: catalog.settings().version,
         current_schema: case.schema.as_deref(),
         recent: &case.recent,
+        favorites: &[],
         trigger,
         cancelled: &|| false,
     };

@@ -9,6 +9,7 @@ pub mod connections;
 pub mod controls;
 pub mod dialog;
 pub mod editor;
+pub mod favorites;
 mod fonts;
 pub mod picker;
 pub mod results;
@@ -42,6 +43,7 @@ pub fn init(service: Arc<LocalService>, cx: &mut App) {
     set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx);
     actions::install(cx);
     picker::init(cx);
+    favorites::init(cx);
     editor::init(cx);
     dialog::init(cx);
     connections::init(cx);

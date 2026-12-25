@@ -72,8 +72,9 @@ The single record of what is done. If asked to "continue", start here.
 ## Asked for by the owner after M5
 
 - [x] Query history, and copying in a format to choose (`DECISIONS.md` entries 111 to 118)
+- [x] Favorite queries with a name and an alias (`DECISIONS.md` entries 135 to 139)
 
-## PostgreSQL, on the branch `postgres`
+## PostgreSQL
 
 Asked for by the owner. See `DECISIONS.md` entries 120 to 132.
 
@@ -81,7 +82,7 @@ Asked for by the owner. See `DECISIONS.md` entries 120 to 132.
 - [x] Lexer, splitter and classifier
 - [x] Parser, scope and completion
 - [x] Connection URIs, the choice of engine and the database in the form, and the command-line tool
-- [ ] The owner tries it, then decides when the branch goes into `master`
+- [x] The owner decided to bring the branch into `master` (`DECISIONS.md` entry 140)
 
 ## Owner
 

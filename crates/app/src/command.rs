@@ -3,7 +3,7 @@ use std::{fmt, path::PathBuf};
 use raptor_catalog::ObjectName;
 use raptor_db::{IntrospectScope, IntrospectStep, Limits};
 use raptor_sql::{CompletionTrigger, Span};
-use raptor_store::{Profile, SecretKind};
+use raptor_store::{Favorite, Profile, SecretKind};
 use serde::{Deserialize, Serialize};
 
 use crate::{Answer, CopyFormat, FileCommand, Secret, Selection, SortBy};
@@ -209,6 +209,18 @@ pub enum Command {
     ListHistory,
     /// Forget every statement that was run.
     ClearHistory,
+    /// List the queries that the user keeps under a name.
+    ListFavorites,
+    /// Keep a query, or replace the one with its id.
+    SaveFavorite {
+        /// The query and its names.
+        favorite: Box<Favorite>,
+    },
+    /// Forget one of them.
+    DeleteFavorite {
+        /// Its id.
+        id: String,
+    },
     /// Read rows from a stored result.
     FetchRows {
         /// The result.
@@ -291,6 +303,9 @@ impl fmt::Debug for Command {
             Self::Cancel { .. } => "Cancel",
             Self::ListHistory => "ListHistory",
             Self::ClearHistory => "ClearHistory",
+            Self::ListFavorites => "ListFavorites",
+            Self::SaveFavorite { .. } => "SaveFavorite",
+            Self::DeleteFavorite { .. } => "DeleteFavorite",
             Self::FetchRows { .. } => "FetchRows",
             Self::CloseResult { .. } => "CloseResult",
             Self::SortResult { .. } => "SortResult",

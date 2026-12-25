@@ -81,7 +81,7 @@ impl Profile {
     /// A profile with the usual settings, and an id that no other has.
     pub fn new(name: impl Into<String>, engine: impl Into<String>, host: &str, port: u16) -> Self {
         Self {
-            id: new_id(),
+            id: files::new_id(),
             name: name.into(),
             engine: engine.into(),
             host: host.into(),
@@ -111,15 +111,6 @@ impl fmt::Debug for Profile {
             .field("ssh", &self.ssh.is_some())
             .finish_non_exhaustive()
     }
-}
-
-/// Unique for this user: the time in nanoseconds and the process.
-fn new_id() -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let nanoseconds = now.map_or(0, |now| now.as_nanos());
-    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let number = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    format!("{nanoseconds:x}-{:x}-{number:x}", std::process::id())
 }
 
 /// How to protect the connection.
@@ -237,13 +228,7 @@ impl ProfileStore {
     }
 
     fn change(&self, change: impl FnOnce(&mut Vec<Profile>)) -> Result<(), StoreError> {
-        // Two windows or a command-line tool may do this at the same time.
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.path.with_extension("lock"))?;
-        lock.lock()?;
+        let _lock = files::lock(&self.path)?;
         // Fails, and so changes nothing, if the file makes no sense.
         let mut document = self.read()?;
         change(&mut document.profile);
@@ -441,7 +426,7 @@ enabled = false
 
     #[test]
     fn ids_differ() {
-        let ids: std::collections::HashSet<_> = (0..1000).map(|_| new_id()).collect();
+        let ids: std::collections::HashSet<_> = (0..1000).map(|_| files::new_id()).collect();
         assert_eq!(ids.len(), 1000);
     }
 }

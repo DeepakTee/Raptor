@@ -121,6 +121,7 @@ fn kind(kind: ItemKind) -> &'static str {
         ItemKind::Routine => "routine",
         ItemKind::Keyword => "keyword",
         ItemKind::Snippet => "snippet",
+        ItemKind::Favorite => "favorite",
         ItemKind::Value => "value",
         ItemKind::JoinCondition => "join condition",
         ItemKind::AllColumns => "all columns",

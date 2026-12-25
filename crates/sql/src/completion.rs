@@ -15,6 +15,17 @@ pub enum CompletionTrigger {
     Invoked,
 }
 
+/// A query that the user keeps under a name, and the word to type for it.
+#[derive(Clone, Copy)]
+pub struct NamedQuery<'a> {
+    /// The word to type.
+    pub alias: &'a str,
+    /// What the user calls it.
+    pub name: &'a str,
+    /// The query.
+    pub text: &'a str,
+}
+
 /// Everything completion depends on, apart from the catalog (CMP-1).
 #[derive(Clone, Copy)]
 pub struct CompletionRequest<'a> {
@@ -32,6 +43,8 @@ pub struct CompletionRequest<'a> {
     pub current_schema: Option<&'a str>,
     /// Labels the user accepted before, most recent first.
     pub recent: &'a [String],
+    /// The user's favorite queries.
+    pub favorites: &'a [NamedQuery<'a>],
     /// Why completion was asked for.
     pub trigger: CompletionTrigger,
     /// Returns true once a newer request has replaced this one (CNC-3).
@@ -75,6 +88,8 @@ pub enum ItemKind {
     Keyword,
     /// Several words with places to fill in.
     Snippet,
+    /// A whole query that the user keeps.
+    Favorite,
     /// An allowed value of the column being compared.
     Value,
     /// A complete join condition.

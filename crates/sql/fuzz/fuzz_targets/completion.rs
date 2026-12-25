@@ -14,6 +14,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         server_version: SHOP.settings().version,
         current_schema: Some("shop"),
         recent: &[],
+        favorites: &[],
         trigger: if data[0] & 16 == 0 {
             CompletionTrigger::Invoked
         } else {

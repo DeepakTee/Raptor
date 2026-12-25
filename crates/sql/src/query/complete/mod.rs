@@ -190,6 +190,7 @@ impl<'a> Finder<'a> {
         if self.has_qualifier() {
             return self.after_dot();
         }
+        self.favorites();
         let block = self.block_kind();
         let words = self.dialect.keywords();
         match self.scope.position().clone() {
@@ -879,9 +880,46 @@ impl<'a> Finder<'a> {
             if self.matches_word(label).is_some() {
                 let mut entry = item(label.into(), text.replace('|', ""), ItemKind::Snippet);
                 entry.cursor = text.find('|');
-                self.ready(1, HERE, order, false, entry);
+                self.ready(2, HERE, order, false, entry);
             }
         }
+    }
+
+    /// The user's own queries, found by their alias, where a statement begins.
+    fn favorites(&mut self) {
+        let group = match self.scope.position() {
+            Position::Nothing => return,
+            Position::StatementStart => 1,
+            // Whoever leaves an empty line begins something new, although the
+            // `;` before it is missing. What fits the grammar comes first.
+            _ if !self.typed().is_empty() && self.after_empty_line() => u8::MAX,
+            _ => return,
+        };
+        for (order, favorite) in self.request.favorites.iter().enumerate() {
+            let Some(matched) = self.matches_word(favorite.alias) else { continue };
+            let entry = move || CompletionItem {
+                detail: Some(favorite.alias.into()),
+                comment: comment(favorite.text),
+                ..item(favorite.name.into(), favorite.text.into(), ItemKind::Favorite)
+            };
+            self.found.push(Candidate {
+                matched,
+                group,
+                distance: HERE,
+                unlinked: true,
+                recent: usize::MAX,
+                order: (0, order),
+                label: favorite.name,
+                is_name: false,
+                item: Box::new(entry),
+            });
+        }
+    }
+
+    /// Whether the word at the cursor is the first after an empty line.
+    fn after_empty_line(&self) -> bool {
+        let before = &self.request.text[..self.scope.typed.replace.start];
+        before[before.trim_end().len()..].matches('\n').count() > 1
     }
 
     // Adding.

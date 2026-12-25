@@ -17,6 +17,25 @@ pub(crate) fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// Unique for this user: the time in nanoseconds and the process.
+pub(crate) fn new_id() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let nanoseconds = now.map_or(0, |now| now.as_nanos());
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let number = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{nanoseconds:x}-{:x}-{number:x}", std::process::id())
+}
+
+/// Holds a lock beside a file until the result is dropped. Two windows or a
+/// command-line tool may change the file at the same time.
+pub(crate) fn lock(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    let lock =
+        options.create(true).truncate(false).write(true).open(path.with_extension("lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 /// Whether to wait until the disk has it. A crash of the app loses nothing
 /// without that, but a power cut may.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

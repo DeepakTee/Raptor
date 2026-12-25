@@ -16,7 +16,7 @@ mod statement;
 mod token;
 
 pub use completion::{
-    CompletionItem, CompletionList, CompletionRequest, CompletionTrigger, ItemKind,
+    CompletionItem, CompletionList, CompletionRequest, CompletionTrigger, ItemKind, NamedQuery,
 };
 pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use language::Language;
