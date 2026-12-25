@@ -1,7 +1,7 @@
 #![no_main]
 
 use raptor_catalog::CatalogVersion;
-use raptor_sql::{CompletionRequest, CompletionTrigger, Language};
+use raptor_sql::{CompletionRequest, CompletionTrigger};
 use raptor_sql_fuzz::SHOP;
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {

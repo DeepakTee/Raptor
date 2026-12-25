@@ -7,11 +7,15 @@ mod introspect;
 mod run;
 mod session;
 mod tls;
+pub mod uri;
 mod wire;
 
 use async_trait::async_trait;
 
-use crate::{Capabilities, ConnectSpec, DbError, Engine, Route, Session};
+use crate::{
+    Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Route, Session, UriError,
+    uri::starts_with_any,
+};
 
 /// The PostgreSQL engine.
 #[derive(Debug)]
@@ -40,6 +44,18 @@ impl Default for PostgresEngine {
 impl Engine for PostgresEngine {
     fn capabilities(&self) -> &Capabilities {
         &self.capabilities
+    }
+
+    fn owns_uri(&self, uri: &str) -> bool {
+        starts_with_any(uri, &["jdbc:postgresql:", "postgresql:", "postgres:"])
+    }
+
+    fn read_uri(&self, uri: &str) -> Result<ConnectionUri, UriError> {
+        uri::parse(uri)
+    }
+
+    fn write_uri(&self, settings: &ConnectionUri) -> Option<String> {
+        Some(uri::write(settings))
     }
 
     async fn connect(&self, spec: &ConnectSpec, route: Route) -> Result<Box<dyn Session>, DbError> {

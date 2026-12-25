@@ -13,8 +13,8 @@ use raptor_catalog::{Catalog, CatalogDelta, CatalogSnapshot, ServerSettings};
 use raptor_db::{Engine, ssh::SshFiles};
 use raptor_sql::Language;
 use raptor_store::{
-    CacheStore, Field, HistoryStore, Log, MemorySecrets, Profile, ProfileStore, RecentStore,
-    ScratchStore, SecretStore, SessionStore, SettingsStore,
+    CacheStore, CatalogSource, Field, HistoryStore, Log, MemorySecrets, Profile, ProfileStore,
+    RecentStore, ScratchStore, SecretStore, SessionStore, SettingsStore,
 };
 
 use crate::{
@@ -108,8 +108,7 @@ pub(crate) struct Files {
 #[derive(Clone)]
 pub(crate) struct Known {
     pub catalog: Arc<Catalog>,
-    /// The kind of database it came from.
-    pub engine: String,
+    pub source: CatalogSource,
     /// What could not be refreshed: a schema, or `None` for the names.
     pub stale: BTreeSet<Option<String>>,
     /// When everything was last read.
@@ -117,13 +116,12 @@ pub(crate) struct Known {
 }
 
 impl Known {
-    pub fn new(engine: &str, catalog: CatalogSnapshot, refreshed: Option<SystemTime>) -> Self {
-        Self {
-            catalog: Arc::new(Catalog::new(catalog)),
-            engine: engine.into(),
-            stale: BTreeSet::new(),
-            refreshed,
-        }
+    pub fn new(
+        source: CatalogSource,
+        catalog: CatalogSnapshot,
+        refreshed: Option<SystemTime>,
+    ) -> Self {
+        Self { catalog: Arc::new(Catalog::new(catalog)), source, stale: BTreeSet::new(), refreshed }
     }
 }
 
@@ -243,8 +241,8 @@ impl Core {
         // Before the first full load there is no time to show, so it is not worth
         // keeping.
         if allowed
-            && let Some(Known { catalog, refreshed: Some(refreshed), .. }) = known
-            && files.cache.save(&id.0, &catalog.snapshot(), refreshed).is_err()
+            && let Some(Known { catalog, source, refreshed: Some(refreshed), .. }) = known
+            && files.cache.save(&id.0, &source, &catalog.snapshot(), refreshed).is_err()
         {
             files.log.write("cache_not_saved", &[]);
         }

@@ -1,11 +1,11 @@
 # Raptor
 
-A native SQL client for MySQL 8.0 and later, for Macs with Apple silicon. It is written in Rust and built around two things: autocomplete that knows your schema, and speed.
+A native SQL client for MySQL 8.0 and later and PostgreSQL 9.0 and later, for Macs with Apple silicon. It is written in Rust and built around two things: autocomplete that knows your schema, and speed.
 
 ![Raptor with a query and its result](docs/reports/images/states/limited-result-light.png)
 
 - **Autocomplete** for tables, columns, aliases, subqueries and whole `JOIN` conditions from foreign keys. It works while you type and also while a schema is still loading.
-- **Connections**, direct or through SSH, with TLS. Paste a `jdbc:mysql://` or `mysql://` address to fill in the form.
+- **Connections**, direct or through SSH, with TLS. Paste a `jdbc:mysql://`, `mysql://`, `jdbc:postgresql://` or `postgresql://` address to fill in the form.
 - **Queries in `.sql` tabs** that survive a crash, each with its own database session and transaction.
 - **Results** in a grid for hundreds of thousands of rows. Copy some cells or all of it as CSV, TSV, JSON, Markdown or `INSERT`, with or without column names, or export as CSV.
 - **Query history**: every statement that you ran, searchable, with its connection, outcome, how long it took and how much came back.
@@ -70,6 +70,7 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 ## Known limits
 
 - MySQL 8.0, 8.4 and 9.7 are tested. MariaDB and older versions are not supported.
+- PostgreSQL 9.0, 9.6, 14 and 18 are tested. Before 9.3 there is no TLS, so connect through SSH with encryption turned off.
 - Results cannot be edited. There is no SQL formatter and there are no charts.
 - A result is kept in memory, up to 1 GB for all tabs together. Then Raptor stops loading and asks.
 - After a lost connection, open transactions, temporary tables and session variables are gone. Raptor says so and connects again with the next run.

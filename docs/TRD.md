@@ -1,5 +1,7 @@
 # TRD: Raptor, a native MySQL client in Rust
 
+> PostgreSQL 9.0 and later was added after this was written. See `DECISIONS.md` entries 120 to 132.
+
 Dec 24, 2026 · @Deepak
 
 This document turns the [PRD](https://claude.ai/artifact/AkMLi4ynSQb4cZfpdzoZPL) into build requirements. The PRD has been updated to match the findings below.

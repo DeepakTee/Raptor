@@ -2,7 +2,11 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use crate::{ConnectionUri, HostPort, TlsMode, UriError, secrecy::SecretString};
+use crate::{
+    ConnectionUri, HostPort, TlsMode, UriError,
+    secrecy::SecretString,
+    uri::{decode, encode, fail, is_local, read_server},
+};
 
 const DEFAULT_PORT: u16 = 3306;
 
@@ -17,7 +21,7 @@ pub fn parse(uri: &str) -> Result<ConnectionUri, UriError> {
         Some((login, server)) => (Some(login), server),
         None => (None, authority),
     };
-    let mut found = ConnectionUri::new(read_server(server)?);
+    let mut found = ConnectionUri::new(read_server(server, DEFAULT_PORT)?);
     if !path.is_empty() {
         if path.contains('/') {
             return fail("The schema's name contains a slash. Write it as %2F.");
@@ -31,10 +35,6 @@ pub fn parse(uri: &str) -> Result<ConnectionUri, UriError> {
     }
     read_parameters(query, &mut found)?;
     Ok(found)
-}
-
-fn fail<T>(text: &str) -> Result<T, UriError> {
-    Err(UriError(text.into()))
 }
 
 /// What follows `//`, for a URI that names a single server.
@@ -55,50 +55,6 @@ fn after_scheme(uri: &str) -> Result<&str, UriError> {
         }
         _ => fail("A connection URI starts with jdbc:mysql:// or mysql://."),
     }
-}
-
-fn read_server(text: &str) -> Result<HostPort, UriError> {
-    if text.contains(',') {
-        return fail("URIs with several hosts are not supported. Give the address of one server.");
-    }
-    if text.contains(['(', ')', '=']) {
-        return fail("Write the server as host:port, without parentheses.");
-    }
-    let (host, port) = if let Some(rest) = text.strip_prefix('[') {
-        let Some((host, after)) = rest.split_once(']') else {
-            return fail("The IPv6 address has no closing bracket.");
-        };
-        if host.parse::<std::net::Ipv6Addr>().is_err() {
-            return fail("The address in brackets is not an IPv6 address.");
-        }
-        let port = match after {
-            "" => None,
-            _ => match after.strip_prefix(':') {
-                Some(port) => Some(port),
-                None => return fail("Write the server as host:port."),
-            },
-        };
-        (host.to_owned(), port)
-    } else {
-        let (host, port) = text.split_once(':').map_or((text, None), |(h, p)| (h, Some(p)));
-        if port.is_some_and(|p| p.contains(':')) {
-            return fail("Put brackets around an IPv6 address, as in [::1]:3306.");
-        }
-        (decode(host)?, port)
-    };
-    let port = match port {
-        None | Some("") => DEFAULT_PORT,
-        Some(port) => match port.parse() {
-            Ok(port) if port > 0 => port,
-            _ => return fail("The port is not a number from 1 to 65535."),
-        },
-    };
-    // Connector/J connects to this Mac if no host is given.
-    let host = if host.is_empty() { "localhost".to_owned() } else { host };
-    if host.contains(|c: char| c.is_whitespace() || c.is_control() || "/?#@[]".contains(c)) {
-        return fail("The host name contains characters that no host name has.");
-    }
-    Ok(HostPort { host, port })
 }
 
 fn read_parameters(query: &str, found: &mut ConnectionUri) -> Result<(), UriError> {
@@ -233,12 +189,6 @@ fn tls_mode(mode: &str, found: &mut ConnectionUri) -> Result<TlsMode, UriError> 
     Ok(mode)
 }
 
-/// Whether a host is this Mac.
-pub(crate) fn is_local(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
-}
-
 /// The parameters that have an effect, in small letters, and their usual spelling.
 const PARAMETERS: [(&str, &str); 9] = [
     ("user", "user"),
@@ -254,37 +204,6 @@ const PARAMETERS: [(&str, &str); 9] = [
 
 fn spelled(name: &str) -> &str {
     PARAMETERS.iter().find(|s| s.0 == name).map_or(name, |s| s.1)
-}
-
-fn decode(text: &str) -> Result<String, UriError> {
-    let mut bytes = Vec::with_capacity(text.len());
-    let mut rest = text.as_bytes();
-    while let [first, after @ ..] = rest {
-        rest = after;
-        if *first != b'%' {
-            bytes.push(*first);
-            continue;
-        }
-        let digit = |at: usize| after.get(at).and_then(|&b| (b as char).to_digit(16));
-        let (Some(high), Some(low)) = (digit(0), digit(1)) else {
-            return fail("A % is not followed by two hexadecimal digits. Write a plain % as %25.");
-        };
-        bytes.push((high * 16 + low) as u8);
-        rest = &after[2..];
-    }
-    String::from_utf8(bytes).or_else(|_| fail("The URI contains characters that are not UTF-8."))
-}
-
-fn encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 /// Writes a JDBC URI. Never includes the password.

@@ -3,7 +3,7 @@
 | Command | Covers | Needs |
 | --- | --- | --- |
 | `scripts/check.sh` | Format, architecture, `clippy`, all tests except the database ones, `cargo deny` | Nothing |
-| `scripts/db-tests.sh` | Sessions, tunnels, connection failures, the command-line tool, the window and a front end without one, on MySQL 8.0, 8.4 and 9.7 | Docker |
+| `scripts/db-tests.sh` | Sessions, tunnels, connection failures, the command-line tool, the window and a front end without one, on MySQL 8.0, 8.4 and 9.7 and PostgreSQL 9.0, 9.6, 14 and 18 | Docker |
 | `scripts/measure/run.sh` | Every performance target | A quiet Mac with a screen, and Docker |
 | `scripts/instructions.sh` | CPU instructions of completion and splitting | Docker, or Linux on arm64 with `valgrind` |
 | `scripts/fuzz.sh` | Random input for the pure parsers | A nightly compiler and `cargo-fuzz` |
@@ -23,6 +23,7 @@ testlab/lab.sh down
 | Server | What it is |
 | --- | --- |
 | `mysql80`, `mysql84`, `mysql97` | The three supported versions, with TLS from the lab's own authority |
+| `pg90`, `pg96`, `pg14`, `pg18` | PostgreSQL, with TLS from the same authority, except `pg90`, which has none. 9.0 is built from source, which takes a few minutes the first time |
 | `hidden` | Like `mysql84`, but only the SSH servers reach it |
 | `notls` | Has no TLS |
 | `wronghost` | A valid certificate for another host |

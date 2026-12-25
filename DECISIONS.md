@@ -138,9 +138,16 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 121. **PostgreSQL uses `postgres-protocol` and a small client of ours**, not `tokio-postgres`. That driver hides the column types of text results and whether a transaction is open. Both are needed.
 122. **Rows of PostgreSQL are fetched in groups from a portal.** A result is cut by not asking for more. A cancel would work too, but it makes the user's open transaction fail.
 123. **PostgreSQL before 9.3 cannot be reached with TLS.** Seen on 9.2: it shares no cipher with `rustls`, which has no weaker ones to turn on. The error says so and suggests SSH with TLS off.
-124. **An object has a `variant` besides kind and name**: the argument types of a function, or the table of a trigger. PostgreSQL allows a name several times. It is empty for MySQL. The schema cache has version 3.
+124. **An object has a `variant` besides kind and name**: the argument types of a function, or the table of a trigger. PostgreSQL allows a name several times. It is empty for MySQL. The schema cache changed its format for it.
 125. **The definition of a PostgreSQL table is put together here**, because the server has no statement for it. Its first line says so.
 126. **The test lab builds PostgreSQL 9.0 from source**, checked against the published checksum. Docker cannot read its official image any more.
+
+127. **One parser serves both dialects.** It lives in `crates/sql/src/query`, and a dialect says through a small trait how it differs. MySQL's completion cases passed unchanged after the move.
+128. **A PostgreSQL function counts as a read only if it is on a list** taken from the servers' own catalogs, of functions that are never volatile. A function of the user's counts as a write, because the text does not show what it does. What a view, an operator or a cast calls cannot be seen either. So a read-only profile is read-only on the server too.
+129. **Names without a schema are looked up in the current schema, `public` and `pg_catalog`.** If a document mentions `search_path`, nothing is underlined, because only the server knows where names lead.
+130. **PostgreSQL uses the row limit of the portal**, so the server does not run such a query in parallel. A large aggregate can be slower than in `psql`. The other way would be a cancel, which entry 122 rules out.
+131. **A pasted URI chooses the kind of database** by how it starts. The form also has a choice, and a field for the database, which PostgreSQL needs and MySQL does not.
+132. **A known schema belongs to an engine and a database.** If a profile is changed to another one, the old schema is not shown, neither from memory nor from the cache on disk.
 
 ## Open for the owner
 

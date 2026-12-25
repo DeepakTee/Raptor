@@ -1,7 +1,5 @@
 #![no_main]
 
-use raptor_sql::Language;
-
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let Some((dialect, _, text)) = raptor_sql_fuzz::read(data) else { return };
     let mut end = 0;

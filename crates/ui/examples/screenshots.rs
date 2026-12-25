@@ -42,7 +42,9 @@ fn main() {
             .expect("a file");
         let server = SampleServer::default();
         answers(&server);
-        let setup = server.setup(root.path()).expect("folders");
+        let mut setup = server.setup(root.path()).expect("folders");
+        // The form then offers every kind of database.
+        setup.engines.extend(raptor_app::Setup::default().engines.into_iter().skip(1));
         let service = Arc::new(LocalService::new(setup));
         let text = gpui_kit::platform::current_platform(true).text_system();
         let mut cx = HeadlessAppContext::with_platform(

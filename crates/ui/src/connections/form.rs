@@ -8,8 +8,8 @@ use gpui_kit::{
     *,
 };
 use raptor_app::{
-    Command, DbError, ErrorKind, EventKind, JobId, Profile, ProfileId, Secret, SecretKind,
-    ServiceError, SshLogin, SshProfile, Stage, TlsChoice, usual_tls,
+    Capabilities, Command, DbError, ErrorKind, EventKind, JobId, Profile, ProfileId, Secret,
+    SecretKind, ServiceError, SshLogin, SshProfile, Stage, TlsChoice, usual_tls,
 };
 
 use super::Connections;
@@ -48,6 +48,7 @@ pub enum Field {
     Port,
     User,
     Password,
+    Database,
     Schema,
     SshHost,
     SshPort,
@@ -59,12 +60,13 @@ pub enum Field {
     Uri,
 }
 
-const ALL: [Field; 14] = [
+const ALL: [Field; 15] = [
     Field::Name,
     Field::Host,
     Field::Port,
     Field::User,
     Field::Password,
+    Field::Database,
     Field::Schema,
     Field::SshHost,
     Field::SshPort,
@@ -99,6 +101,8 @@ pub struct ConnectionForm {
     /// The profile as it was. Holds what the form does not show.
     base: Profile,
     is_new: bool,
+    /// The kinds of database, by the name that profiles use.
+    engines: Vec<(String, Capabilities)>,
     inputs: HashMap<Field, Entity<InputState>>,
     /// How long the texts were, to tell pasting from typing.
     lengths: HashMap<Field, usize>,
@@ -146,6 +150,7 @@ impl ConnectionForm {
             Field::Host => base.host.clone(),
             Field::Port => base.port.to_string(),
             Field::User => base.user.clone(),
+            Field::Database => base.database.clone().unwrap_or_default(),
             Field::Schema => base.default_schema.clone().unwrap_or_default(),
             Field::SshHost => ssh.as_ref().map(|s| s.host.clone()).unwrap_or_default(),
             Field::SshPort => ssh.as_ref().map_or(22, |s| s.port).to_string(),
@@ -166,11 +171,12 @@ impl ConnectionForm {
                 Field::Name => "The host, if empty",
                 Field::Host => "db.example.com",
                 Field::Password | Field::SshSecret => saved,
+                Field::Database => "Named like the user, if empty",
                 Field::Schema => "Optional",
                 Field::SshHost => "bastion.example.com, or a name from your SSH config",
                 Field::KeyFile => "~/.ssh/id_ed25519",
                 Field::CaFile => "Optional",
-                Field::Uri => "Paste jdbc:mysql://… to fill in the form",
+                Field::Uri => "Paste a connection URI to fill in the form",
                 _ => "",
             };
             let masked = matches!(field, Field::Password | Field::SshSecret);
@@ -216,6 +222,7 @@ impl ConnectionForm {
             focus: cx.focus_handle(),
             base,
             is_new,
+            engines,
             inputs,
         };
         this.inputs[&Field::Name].update(cx, |input, cx| input.focus(window, cx));
@@ -277,6 +284,34 @@ impl ConnectionForm {
         cx.emit(FormEvent::Delete(ProfileId(self.base.id.clone())));
     }
 
+    /// The kind of database, by the name that profiles use.
+    pub fn engine(&self) -> &str {
+        &self.base.engine
+    }
+
+    /// Chooses the kind of database. A port that is only the usual one changes too.
+    pub fn choose_engine(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let port = |name: &str| self.can(name).map(|can| can.default_port.to_string());
+        let (old, new) = (port(&self.base.engine), port(name));
+        self.base.engine = name.into();
+        if let Some(new) = new
+            && old.is_some_and(|old| old == self.text(Field::Port, cx).trim())
+        {
+            self.set(Field::Port, new, window, cx);
+        }
+        self.message = None;
+        cx.notify();
+    }
+
+    fn can(&self, engine: &str) -> Option<&Capabilities> {
+        self.engines.iter().find(|(name, _)| name == engine).map(|(_, can)| can)
+    }
+
+    /// Whether the user has to say which database on the server.
+    fn has_databases(&self) -> bool {
+        self.can(&self.base.engine).is_some_and(|can| can.databases)
+    }
+
     /// The chosen mode of encryption.
     pub fn tls(&self) -> TlsChoice {
         self.tls
@@ -336,7 +371,7 @@ impl ConnectionForm {
         let mut profile = self.read(cx).0;
         if self.is_new {
             // The URI decides, not what was filled in for a new connection.
-            profile.default_schema = None;
+            (profile.database, profile.default_schema) = (None, None);
         }
         let harmless = !uri.contains('@') && !uri.to_ascii_lowercase().contains("password");
         let this = cx.weak_entity();
@@ -372,12 +407,15 @@ impl ConnectionForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.base.engine.clone_from(&profile.engine);
         if self.text(Field::Name, cx).trim().is_empty() {
             self.set(Field::Name, profile.name.clone(), window, cx);
         }
         self.set(Field::Host, profile.host.clone(), window, cx);
         self.set(Field::Port, profile.port.to_string(), window, cx);
         self.set(Field::User, profile.user.clone(), window, cx);
+        let database = profile.database.clone().unwrap_or_default();
+        self.set(Field::Database, database, window, cx);
         let schema = profile.default_schema.clone().unwrap_or_default();
         self.set(Field::Schema, schema, window, cx);
         if let Some(password) = password {
@@ -447,6 +485,7 @@ impl ConnectionForm {
         profile.host = text(Field::Host);
         profile.name = some(Field::Name).unwrap_or_else(|| profile.host.clone());
         profile.user = text(Field::User);
+        profile.database = some(Field::Database).filter(|_| self.has_databases());
         profile.default_schema = some(Field::Schema);
         profile.color.clone_from(&self.color);
         (profile.read_only, profile.cache_schema) = (self.read_only, self.cache);
@@ -682,6 +721,24 @@ impl ConnectionForm {
         })
     }
 
+    /// The kinds of database, if there is a choice.
+    fn engine_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.engines.len() < 2 {
+            return None;
+        }
+        let buttons = self.engines.iter().map(|(name, can)| {
+            let (this, engine) = (cx.weak_entity(), name.clone());
+            let id = SharedString::from(format!("engine-{name}"));
+            TextButton::new(id, can.display_name.clone())
+                .chosen(*name == self.base.engine)
+                .on_click(move |window, cx| {
+                    let _ = this.update(cx, |this, cx| this.choose_engine(&engine, window, cx));
+                })
+        });
+        let buttons = div().flex().flex_wrap().gap_2().children(buttons);
+        Some(self.labelled("Type", buttons, None, cx))
+    }
+
     fn ssh_part(&self, cx: &mut Context<Self>) -> Div {
         let typed = self.text(Field::SshHost, cx).to_lowercase();
         let offered = self.hosts.iter().filter(|host| {
@@ -898,11 +955,15 @@ impl Render for ConnectionForm {
                     .gap_2()
                     .p_4()
                     .overflow_y_scroll()
+                    .children(self.engine_row(cx))
                     .child(self.row("Name", Field::Name, cx))
                     .child(self.row("Host", Field::Host, cx))
                     .child(self.row("Port", Field::Port, cx))
                     .child(self.row("User", Field::User, cx))
                     .child(self.row("Password", Field::Password, cx))
+                    .when(self.has_databases(), |form| {
+                        form.child(self.row("Database", Field::Database, cx))
+                    })
                     .child(self.row("Default schema", Field::Schema, cx))
                     .child(self.switch(
                         "ssh",

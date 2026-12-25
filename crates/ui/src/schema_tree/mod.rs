@@ -419,7 +419,15 @@ impl SchemaTree {
                     ObjectKind::Trigger => "asterisk",
                 };
                 let detail = object.returns().or(object.parent()).unwrap_or(object.comment());
-                (Some(icon), own(object.name()), own(detail))
+                // Of several with one name, the arguments tell which it is.
+                let overloaded =
+                    object.kind() == ObjectKind::Function || object.kind() == ObjectKind::Procedure;
+                let name = match object.variant() {
+                    "" => own(object.name()),
+                    arguments if overloaded => format!("{}({arguments})", object.name()).into(),
+                    _ => own(object.name()),
+                };
+                (Some(icon), name, own(detail))
             }
             Row::Unloaded(_) => (None, "Columns are not loaded yet".into(), "".into()),
             Row::Column(_, ix) => {

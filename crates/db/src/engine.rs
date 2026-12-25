@@ -12,6 +12,11 @@ pub trait Engine: Send + Sync {
     /// What this engine supports. The app asks this, never the engine's name.
     fn capabilities(&self) -> &Capabilities;
 
+    /// Whether a URI is for this engine, judging by how it starts.
+    fn owns_uri(&self, _uri: &str) -> bool {
+        false
+    }
+
     /// Reads a connection URI in the form that this engine's users know.
     fn read_uri(&self, _uri: &str) -> Result<ConnectionUri, UriError> {
         Err(UriError("This kind of database has no connection URIs here.".into()))

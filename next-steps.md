@@ -75,12 +75,13 @@ The single record of what is done. If asked to "continue", start here.
 
 ## PostgreSQL, on the branch `postgres`
 
-Asked for by the owner. See `DECISIONS.md` entries 120 to 126.
+Asked for by the owner. See `DECISIONS.md` entries 120 to 132.
 
 - [x] Sessions, TLS, running, cancelling and introspection, tested on 9.0, 9.6, 14 and 18
 - [x] Lexer, splitter and classifier
 - [x] Parser, scope and completion
-- [ ] Connection URIs, the choice of engine and the database in the form, and the command-line tool. Only then is the engine offered
+- [x] Connection URIs, the choice of engine and the database in the form, and the command-line tool
+- [ ] The owner tries it, then decides when the branch goes into `master`
 
 ## Owner
 

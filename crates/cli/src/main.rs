@@ -16,6 +16,7 @@ Commands:
       Prints suggestions for SQL, where `|` marks the cursor. SOURCE is one of:
         --profile NAME    a saved profile, by name or id
         --uri URI         a server, such as jdbc:mysql://db.example.com/shop
+                          or postgresql://db.example.com/shop
         --catalog NAME    a sample catalog, `shop` or `large`
       Passwords that are not saved are asked for, never taken from arguments.
   run (--profile NAME | --uri URI) [--schema NAME] [--limit ROWS | --no-limit] SQL

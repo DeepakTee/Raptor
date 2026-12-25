@@ -1,19 +1,19 @@
 # Extending Raptor
 
-Version 1 has one database engine, two ways to connect, three introspection steps and two themes. Each of these sits behind one interface. The interfaces have had only one real user each, so expect them to change when a second one arrives.
+There are two database engines, MySQL and PostgreSQL, two ways to connect, three introspection steps and two themes. Each of these sits behind one interface. Apart from the engine, the interfaces have had only one real user each, so expect them to change when a second one arrives.
 
 `scripts/check-arch.sh` enforces which crate may use which. `CLAUDE.md` explains the crates.
 
 ## A database engine
 
-1. **Language.** Implement `Language` (`crates/sql/src/language.rs`) in a module beside `crates/sql/src/mysql/`. It splits, highlights, classifies, completes and quotes. Every method is pure and must accept any text. A statement that you cannot classify is `StatementKind::Unknown`, which counts as a write.
-2. **Engine and session.** Implement `Engine`, `Session` and `Canceller` (`crates/db/src/engine.rs`) in a module beside `crates/db/src/mysql/`. Driver types, error codes and catalog queries stay in that module.
+1. **Language.** Implement `Language` (`crates/sql/src/language.rs`) in a module beside `crates/sql/src/mysql/` and `postgres/`. It splits, highlights, classifies, completes and quotes. Every method is pure and must accept any text. A statement that you cannot classify is `StatementKind::Unknown`, which counts as a write. For another SQL dialect, also implement `Dialect` (`crates/sql/src/query/mod.rs`): the parser, scope, completion and diagnostics are shared.
+2. **Engine and session.** Implement `Engine`, `Session` and `Canceller` (`crates/db/src/engine.rs`) in a module beside `crates/db/src/mysql/` and `postgres/`. Driver types, error codes and catalog queries stay in that module.
    - Connect to `route.dial`, but check the TLS certificate against `route.verify_host`. Through a tunnel they differ. Keep the `Route` for as long as the session lives.
    - Send exact numbers as text, never as floating point.
    - `cancel` must not reach a later run than the one it names.
    - Answer `capabilities()` honestly. The window asks for these and never for the engine's name.
 3. **Register it.** Add an `EngineKind` with a name to the `engines` of `Setup::default` (`crates/app/src/local.rs`). A profile saves this name in its `engine` field, so never change it later.
-4. **Choose it.** The connection form always uses the first engine, because there is only one. It needs a choice.
+4. **URIs.** With `owns_uri`, `read_uri` and `write_uri`, a pasted URI chooses the engine. The connection form offers every registered engine, and asks for a database if `capabilities().databases` is set.
 
 `crates/app/src/samples.rs` holds a small engine in memory that shows the least you need. `crates/app/tests/headless/main.rs` uses it without a window.
 

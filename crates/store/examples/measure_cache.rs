@@ -3,14 +3,15 @@
 use std::time::{Instant, SystemTime};
 
 use raptor_catalog::test_support::{large, snapshot};
-use raptor_store::{CacheStore, Folders};
+use raptor_store::{CacheStore, CatalogSource, Folders};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::env::temp_dir().join(format!("raptor-cache-{}", std::process::id()));
     let store = CacheStore::new(&Folders::inside(&root)?);
     let catalog = snapshot(large());
     let start = Instant::now();
-    store.save("large", &catalog, SystemTime::now())?;
+    let source = CatalogSource { engine: "mysql".into(), database: None };
+    store.save("large", &source, &catalog, SystemTime::now())?;
     println!("save: {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
     let mut times: Vec<f64> = (0..50)
         .map(|_| {

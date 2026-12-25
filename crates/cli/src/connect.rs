@@ -144,6 +144,7 @@ pub fn saved(service: &dyn Service, name: &str) -> Result<Profile, Problem> {
 /// Makes a profile from a URI, for this one time.
 pub fn from_uri(service: &dyn Service, uri: &str) -> Result<Profile, Problem> {
     let mut found = None;
+    // The URI says which kind of database it is for.
     let empty = Box::new(Profile::new("", "mysql", "", 3306));
     perform(service, Command::ReadUri { profile: empty, uri: uri.into() }, |event| {
         if let EventKind::UriRead { profile, password, ignored, notices } = event {

@@ -217,3 +217,42 @@ fn a_uri_fills_in_a_profile_and_back() {
     let found = events(&stream, submit(&service, Actor::User, command));
     assert!(matches!(found[0], EventKind::Failed(ServiceError::BadUri(_))));
 }
+
+#[test]
+fn a_uri_also_chooses_the_kind_of_database() {
+    let service = LocalService::new(Setup::default());
+    let stream = service.events();
+    let mut profile = Profile::new("", "mysql", "", 3306);
+    profile.default_schema = Some("old".into());
+    let uri = "postgres://app@db.example.com/lab?sslmode=verify-full";
+    let command = Command::ReadUri { profile: Box::new(profile), uri: uri.into() };
+    let found = events(&stream, submit(&service, Actor::User, command));
+    let EventKind::UriRead { profile, .. } = &found[0] else { panic!("{found:?}") };
+    assert_eq!((&*profile.engine, profile.port), ("postgres", 5432));
+    assert_eq!((profile.database.as_deref(), &profile.default_schema), (Some("lab"), &None));
+
+    let command = Command::WriteUri { profile: profile.clone() };
+    let found = events(&stream, submit(&service, Actor::User, command));
+    let EventKind::UriWritten(uri) = &found[0] else { panic!("{found:?}") };
+    assert_eq!(uri, "jdbc:postgresql://db.example.com:5432/lab?user=app&sslmode=verify-full");
+}
+
+#[test]
+fn a_profile_that_moves_to_another_database_forgets_the_schema() {
+    let mut profile = Profile::new("a", "mysql", "localhost", 3306);
+    let id = ProfileId(profile.id.clone());
+    let catalogs = vec![(id.clone(), snapshot(shop_and_billing()))];
+    let service = LocalService::new(Setup { catalogs, ..Setup::default() });
+    let stream = service.events();
+    let save = |profile: &Profile| {
+        let profile = Box::new(profile.clone());
+        let job =
+            submit(&service, Actor::User, Command::SaveProfile { profile, secrets: Vec::new() });
+        assert!(!matches!(events(&stream, job).last(), Some(EventKind::Failed(_))));
+        service.catalog(&id).unwrap().schemas().len()
+    };
+    profile.name = "b".into();
+    assert_eq!(save(&profile), 2);
+    profile.engine = "postgres".into();
+    assert_eq!(save(&profile), 0);
+}

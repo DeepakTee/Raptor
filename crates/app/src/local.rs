@@ -9,13 +9,15 @@ use raptor_catalog::CatalogSnapshot;
 use raptor_db::{
     Capabilities, IntrospectScope, IntrospectStep,
     mysql::MySqlEngine,
+    postgres::PostgresEngine,
     spawn,
     ssh::{SshConfig, SshFiles},
 };
-use raptor_sql::{CompletionRequest, TokenKind, mysql::MySql};
+use raptor_sql::{CompletionRequest, TokenKind, mysql::MySql, postgres::Postgres};
 use raptor_store::{
-    CacheStore, Folders, HistoryStore, Keychain, Log, MemorySecrets, Profile, ProfileStore,
-    RecentStore, ScratchStore, SecretKind, SecretStore, SessionStore, SettingsStore, StoreError,
+    CacheStore, CatalogSource, Folders, HistoryStore, Keychain, Log, MemorySecrets, Profile,
+    ProfileStore, RecentStore, ScratchStore, SecretKind, SecretStore, SessionStore, SettingsStore,
+    StoreError,
 };
 
 use crate::{
@@ -59,8 +61,12 @@ impl Default for Setup {
             engine: Arc::new(MySqlEngine::default()),
             dialect: Arc::new(|settings| Arc::new(MySql::new(settings))),
         };
+        let postgres = EngineKind {
+            engine: Arc::new(PostgresEngine::default()),
+            dialect: Arc::new(|settings| Arc::new(Postgres::new(settings))),
+        };
         Self {
-            engines: vec![("mysql".into(), mysql)],
+            engines: vec![("mysql".into(), mysql), ("postgres".into(), postgres)],
             folders: None,
             secrets: Arc::new(MemorySecrets::default()),
             ssh_files: SshFiles::of_user(),
@@ -97,9 +103,10 @@ pub struct LocalService {
 impl LocalService {
     /// Starts the service and its threads.
     pub fn new(setup: Setup) -> Self {
-        let default = setup.engines.first().map(|(name, _)| name.clone()).unwrap_or_default();
+        let engine = setup.engines.first().map(|(name, _)| name.clone()).unwrap_or_default();
+        let source = CatalogSource { engine, database: None };
         let known = setup.catalogs.into_iter();
-        let known = known.map(|(id, catalog)| (id, Known::new(&default, catalog, None)));
+        let known = known.map(|(id, catalog)| (id, Known::new(source.clone(), catalog, None)));
         let files = setup.folders.and_then(|folders| {
             // Fails only if the data folder is not writable. Then every command
             // that needs files says so.
@@ -141,10 +148,11 @@ impl LocalService {
     #[cfg(feature = "samples")]
     pub fn learn(&self, profile: &ProfileId, delta: raptor_catalog::CatalogDelta) {
         let (job, stop) = self.core.jobs.start();
-        let default = self.core.engines.first().map(|(name, _)| name.clone()).unwrap_or_default();
+        let engine = self.core.engines.first().map(|(name, _)| name.clone()).unwrap_or_default();
+        let source = CatalogSource { engine, database: None };
         lock(&self.core.known)
             .entry(profile.clone())
-            .or_insert_with(|| Known::new(&default, CatalogSnapshot::default(), None));
+            .or_insert_with(|| Known::new(source, CatalogSnapshot::default(), None));
         self.core.jobs.run(job, || {
             drop(stop);
             self.core.publish(job, profile, delta, None);
@@ -240,7 +248,9 @@ impl Core {
     fn language(&self, id: Option<&ProfileId>) -> Option<Arc<dyn raptor_sql::Language>> {
         let known = id.and_then(|id| lock(&self.known).get(id).cloned());
         let (engine, settings) = match &known {
-            Some(known) => (known.engine.clone(), known.catalog.snapshot().settings().clone()),
+            Some(known) => {
+                (known.source.engine.clone(), known.catalog.snapshot().settings().clone())
+            }
             None => {
                 let saved = id.and_then(|id| self.profile(id).ok()).map(|p| p.engine);
                 (saved.or_else(|| Some(self.engines.first()?.0.clone()))?, Default::default())
@@ -310,6 +320,15 @@ impl Core {
                 return self.test(job, stop, *profile, &secrets);
             }
             Command::ReadUri { mut profile, uri } => {
+                // A URI says which kind of database it is for.
+                let owner = self.engines.iter().find(|(_, k)| k.engine.owns_uri(uri.expose()));
+                if let Some((name, _)) = owner
+                    && *name != profile.engine
+                {
+                    profile.engine.clone_from(name);
+                    // Belong to a server of the other kind.
+                    (profile.database, profile.default_schema) = (None, None);
+                }
                 let engine = self.engine(&profile.engine)?.engine;
                 let found = engine.read_uri(uri.expose()).map_err(|e| ServiceError::BadUri(e.0))?;
                 profiles::fill_in(&mut profile, &found);
@@ -383,10 +402,10 @@ impl Core {
                 // Without a schema there are still keywords and functions.
                 let known = profile.as_ref().and_then(|p| lock(&self.known).get(p).cloned());
                 let catalog = known.as_ref().map(|k| k.catalog.snapshot()).unwrap_or_default();
-                let engine = known.map(|k| k.engine);
-                let engine = engine.or_else(|| self.engines.first().map(|(n, _)| n.clone()));
-                let language =
-                    (self.engine(&engine.unwrap_or_default())?.dialect)(catalog.settings());
+                let language = match known {
+                    Some(known) => (self.engine(&known.source.engine)?.dialect)(catalog.settings()),
+                    None => self.language(profile.as_ref()).ok_or(ServiceError::NotFound)?,
+                };
                 let recent = profile.and_then(|p| lock(&self.recent).get(&p).cloned());
                 let request = CompletionRequest {
                     text: &text,
@@ -481,7 +500,7 @@ impl Core {
         secrets: &[(SecretKind, Secret)],
     ) -> Result<(), ServiceError> {
         self.engine(&profile.engine)?;
-        let id = profile.id.clone();
+        let (id, source) = (profile.id.clone(), CatalogSource::of(&profile));
         match &self.files {
             Some(store) => {
                 let keep_cache = profile.cache_schema;
@@ -496,6 +515,7 @@ impl Core {
                 lock(&self.unsaved).insert(ProfileId(id.clone()), profile);
             }
         }
+        self.forget_other_source(job, &ProfileId(id.clone()), source);
         let mut refused = false;
         for (kind, secret) in secrets {
             // An older one must not win over the new one.
@@ -509,6 +529,21 @@ impl Core {
             self.jobs.emit(job, EventKind::SecretsNotSaved);
         }
         self.list(job)
+    }
+
+    /// Drops the known schema if a changed profile reads it elsewhere now. An open
+    /// connection goes on with the old settings, so it keeps its schema.
+    fn forget_other_source(&self, job: JobId, id: &ProfileId, source: CatalogSource) {
+        if lock(&self.connections).get(id).is_some_and(|c| c.is_open()) {
+            return;
+        }
+        match lock(&self.known).get_mut(id) {
+            Some(known) if known.source != source => {
+                *known = Known::new(source, CatalogSnapshot::default(), None);
+            }
+            _ => return,
+        }
+        self.announce(job, id);
     }
 
     fn delete(self: &Arc<Self>, job: JobId, id: ProfileId) -> Result<Progress, ServiceError> {
@@ -609,9 +644,10 @@ impl Core {
     ) -> Result<Arc<Connection>, ServiceError> {
         let profile = self.profile(id)?;
         let kind = self.engine(&profile.engine)?;
-        self.load_saved(job, id, &profile);
-        let mut connections = lock(&self.connections);
         // Changed settings count from the next time there is no session.
+        let used = lock(&self.connections).get(id).filter(|c| c.is_open()).cloned();
+        self.load_saved(job, id, used.as_ref().map_or(&profile, |c| &c.profile));
+        let mut connections = lock(&self.connections);
         let old = connections.get(id).filter(|c| c.profile == profile || c.is_open()).cloned();
         let connection = old.unwrap_or_else(|| {
             let new = Arc::new(Connection::new(id.clone(), profile, kind));
@@ -631,15 +667,17 @@ impl Core {
             let names = store.map(|s| s.recent.load(&id.0)).unwrap_or_default();
             lock(&self.recent).entry(id.clone()).or_insert(names);
         }
-        let current = lock(&self.known).get(id).is_some_and(|k| k.engine == profile.engine);
+        let source = CatalogSource::of(profile);
+        let current = lock(&self.known).get(id).is_some_and(|k| k.source == source);
         if current {
             return;
         }
         let cached = store.filter(|_| profile.cache_schema).and_then(|s| s.cache.load(&id.0));
+        let cached = cached.filter(|cached| cached.source == source);
         let found = cached.is_some();
         let known = match cached {
-            Some(cached) => Known::new(&profile.engine, cached.catalog, Some(cached.refreshed)),
-            None => Known::new(&profile.engine, CatalogSnapshot::default(), None),
+            Some(cached) => Known::new(source, cached.catalog, Some(cached.refreshed)),
+            None => Known::new(source, CatalogSnapshot::default(), None),
         };
         lock(&self.known).insert(id.clone(), known);
         if found {

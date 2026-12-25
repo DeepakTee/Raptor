@@ -176,3 +176,79 @@ fn statements_run_through_the_same_gate() {
     let (ok, shown, notes) = output(home(&text).path(), &[], &arguments);
     assert!(!ok && shown.is_empty() && notes.contains("read-only"), "{notes}");
 }
+
+/// The same questions as for MySQL, and what only PostgreSQL has.
+fn check_postgres(home: &Path, answers: &[&str], source: &[&str]) {
+    let joins = labels(home, answers, source, "SELECT * FROM orders o JOIN |");
+    assert_eq!(joins[0], "customers");
+    assert!(joins[..3].contains(&"invoices".into()), "from another schema: {joins:?}");
+    let answers = answers.strip_suffix(&["yes"]).unwrap_or(answers);
+    let on = labels(home, answers, source, "SELECT * FROM orders o JOIN customers c ON |");
+    assert_eq!(on[0], "o.customer_id = c.id");
+    let columns = labels(home, answers, source, "SELECT g.| FROM \"group\" g");
+    assert!(columns.contains(&"\"Mixed Case\"".into()) || columns.contains(&"Mixed Case".into()));
+    // Aggregates come from the server's own catalog, as all functions do.
+    for (typed, function) in [("cou", "count"), ("lab", "label"), ("string_a", "string_agg")] {
+        let found = labels(home, answers, source, &format!("SELECT {typed}| FROM orders"));
+        assert!(found.iter().any(|l| l.starts_with(function)), "{function}: {found:?}");
+    }
+}
+
+#[test]
+fn a_postgres_uri_on_every_version() {
+    // Side by side, because reading a whole schema takes a moment.
+    std::thread::scope(|scope| {
+        for (server, tls) in
+            [("PG90", "disable"), ("PG96", "require"), ("PG14", "require"), ("PG18", "require")]
+        {
+            scope.spawn(move || {
+                let home = home("");
+                let port = lab::port(server);
+                let uri = format!(
+                    "postgresql://app@127.0.0.1:{port}/lab?currentSchema=shop&sslmode={tls}"
+                );
+                check_postgres(home.path(), &[lab::APP.1], &["--uri", &uri]);
+                let sql = "SELECT id, name FROM customers ORDER BY id LIMIT 1; SELECT 1::text";
+                let arguments = ["run", "--uri", &uri, sql];
+                let (ok, shown, notes) = output(home.path(), &[lab::APP.1], &arguments);
+                assert!(ok, "{server}: {notes}");
+                assert_eq!(shown, "id,name\n1,Example A\ntext\n1\n", "{server}");
+            });
+        }
+    });
+}
+
+fn postgres_profile(host: &str, port: u16, rest: &str) -> String {
+    profile(host, port, rest).replace("engine = 'mysql'", "engine = 'postgres'\ndatabase = 'lab'")
+}
+
+#[test]
+fn postgres_through_ssh_with_its_certificate_checked() {
+    let key = format!("{{ key-file = '{}' }}", lab::ssh_file("client_plain").display());
+    let ssh = format!(
+        "[profile.ssh]\nhost = '127.0.0.1'\nport = {}\nuser = '{}'\nlogin = {key}\n",
+        lab::port("SSH"),
+        lab::SSH_USER
+    );
+    let home = home(&postgres_profile("pg18", 5432, &ssh));
+    check_postgres(home.path(), &[lab::APP.1, "yes"], &["--profile", "Lab"]);
+}
+
+#[test]
+fn postgres_statements_run_through_the_same_gate() {
+    let writes = home(&postgres_profile("localhost", lab::port("PG14"), ""));
+    let unsafe_one = "DELETE FROM shop.numbers";
+    let arguments = ["run", "--profile", "Lab", unsafe_one];
+    let (ok, _, notes) = output(writes.path(), &["no"], &arguments);
+    assert!(!ok && notes.contains(unsafe_one) && notes.contains("Nothing was run."), "{notes}");
+
+    let error = output(writes.path(), &[lab::APP.1], &["run", "--profile", "Lab", "SELECT x"]);
+    assert!(!error.0 && error.2.contains("42703"), "{}", error.2);
+
+    let text = postgres_profile("localhost", lab::port("PG14"), "")
+        .replace("[profile.tls]", "read_only = true\n[profile.tls]");
+    let sql = "SELECT 1; WITH gone AS (DELETE FROM numbers RETURNING n) SELECT * FROM gone";
+    let arguments = ["run", "--profile", "Lab", sql];
+    let (ok, shown, notes) = output(home(&text).path(), &[], &arguments);
+    assert!(!ok && shown.is_empty() && notes.contains("read-only"), "{notes}");
+}

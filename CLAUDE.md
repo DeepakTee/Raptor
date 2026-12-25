@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What Raptor is
 
-A native macOS (Apple silicon only) SQL client for MySQL 8.0+, written in Rust. Its core bet is autocomplete good enough to replace DataGrip for daily query writing; speed is the second selling point. The first user is an engineer who writes MySQL at work every day. Version 1 succeeds when the owner does all their MySQL query work in it for two weeks without needing another client to write a query.
+A native macOS (Apple silicon only) SQL client for MySQL 8.0+ and, on the branch `postgres`, PostgreSQL 9.0+, written in Rust. Its core bet is autocomplete good enough to replace DataGrip for daily query writing; speed is the second selling point. The first user is an engineer who writes MySQL at work every day. Version 1 succeeds when the owner does all their MySQL query work in it for two weeks without needing another client to write a query.
 
-Version 1 covers connecting (direct and SSH), schema browsing, `.sql` tabs, autocomplete, running queries and reading results. It excludes other databases, cell editing, a SQL formatter, charts, plugins, telemetry, AI features and MCP. Put such ideas in `LATER.md`; do not build them.
+Version 1 covers connecting (direct and SSH), schema browsing, `.sql` tabs, autocomplete, running queries and reading results. It excludes other databases (PostgreSQL was added later, `DECISIONS.md` entry 120), cell editing, a SQL formatter, charts, plugins, telemetry, AI features and MCP. Put such ideas in `LATER.md`; do not build them.
 
 When requirements conflict, choose in this order: never lose the user's work or data, correct suggestions, speed, looks, extra features.
 
@@ -43,9 +43,9 @@ ui  ──▶ app ──▶ sql, catalog, db, store        cli ──▶ app
 
 - `app` is a service with no UI dependency and the only entry point for front ends. Each action is a `Request` naming its actor, passes one policy gate, and returns a `JobId`; results arrive as events. The window and the CLI both use it, and MCP will after version 1.
 - `sql` (lexer, splitter, parser, scope, completion, classification) and `catalog` (immutable schema snapshot) are pure: no UI, Tokio, network or MySQL driver. Completion is a function of text, cursor and snapshot.
-- `db` owns Tokio, `mysql_async` and SSH behind the `Engine`, `Session` and `Transport` traits. `store` owns files, profiles, cache and Keychain.
+- `db` owns Tokio, `mysql_async`, a small PostgreSQL client and SSH behind the `Engine`, `Session` and `Transport` traits. `store` owns files, profiles, cache and Keychain.
 - `ui` draws state and sends commands. It holds no business rules. Only its two wrapper modules may import the `gpui-kit` editor and table types (UI-1).
-- MySQL types, error codes and `information_schema` queries stay in the MySQL modules of `db` and `sql`. `ui` and `app` ask for capabilities and never check for MySQL by name.
+- MySQL types, error codes and `information_schema` queries stay in the MySQL modules of `db` and `sql`, and PostgreSQL's in theirs. The parser and completion in `sql/src/query` serve both. `ui` and `app` ask for capabilities and never check for an engine by name.
 - The main thread never blocks, parses SQL, or touches disk or network. Background work crosses over only by message, and stale results are dropped by document version.
 
 ## Rules that are easy to break

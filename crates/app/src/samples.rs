@@ -165,6 +165,10 @@ impl Engine for SampleServer {
         self.mysql.capabilities()
     }
 
+    fn owns_uri(&self, uri: &str) -> bool {
+        self.mysql.owns_uri(uri)
+    }
+
     fn read_uri(&self, uri: &str) -> Result<ConnectionUri, UriError> {
         self.mysql.read_uri(uri)
     }

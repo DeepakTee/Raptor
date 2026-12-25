@@ -10,7 +10,10 @@ pub mod uri;
 
 use async_trait::async_trait;
 
-use crate::{Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Route, Session, UriError};
+use crate::{
+    Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Route, Session, UriError,
+    uri::starts_with_any,
+};
 
 /// The MySQL engine.
 #[derive(Debug)]
@@ -39,6 +42,10 @@ impl Default for MySqlEngine {
 impl Engine for MySqlEngine {
     fn capabilities(&self) -> &Capabilities {
         &self.capabilities
+    }
+
+    fn owns_uri(&self, uri: &str) -> bool {
+        starts_with_any(uri, &["jdbc:mysql:", "jdbc:mysql+", "mysql:", "mysql+"])
     }
 
     fn read_uri(&self, uri: &str) -> Result<ConnectionUri, UriError> {

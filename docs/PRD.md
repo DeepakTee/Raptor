@@ -1,5 +1,7 @@
 # PRD: Raptor, a native MySQL client in Rust
 
+> PostgreSQL 9.0 and later was added after this was written. See `DECISIONS.md` entries 120 to 132.
+
 Dec 24, 2026 · @Deepak
 
 ## Summary

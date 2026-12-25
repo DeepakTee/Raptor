@@ -8,17 +8,36 @@ use raptor_catalog::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{Folders, StoreError, files};
+use crate::{Folders, Profile, StoreError, files};
 
 /// Change it whenever the format or any catalog type changes. Old files are then
 /// deleted and the schema is read from the server again.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const MARK: &[u8; 8] = b"raptor\0c";
 const HEADER: usize = MARK.len() + 4 + 4;
+
+/// Where a schema was read. A profile can be changed to name another place, and
+/// what is known of the old one must not be shown for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogSource {
+    /// The kind of database.
+    pub engine: String,
+    /// The database on the server, for engines whose sessions see only one.
+    pub database: Option<String>,
+}
+
+impl CatalogSource {
+    /// Where a profile reads its schema.
+    pub fn of(profile: &Profile) -> Self {
+        Self { engine: profile.engine.clone(), database: profile.database.clone() }
+    }
+}
 
 /// A schema from disk, ready to use.
 #[derive(Clone, Debug)]
 pub struct CachedCatalog {
+    /// Where it was read.
+    pub source: CatalogSource,
     /// The schema.
     pub catalog: CatalogSnapshot,
     /// When it was read from the server.
@@ -27,6 +46,7 @@ pub struct CachedCatalog {
 
 #[derive(Serialize, Deserialize)]
 struct Contents<S> {
+    source: CatalogSource,
     settings: ServerSettings,
     /// Seconds since 1970.
     refreshed: u64,
@@ -66,10 +86,12 @@ impl CacheStore {
     pub fn save(
         &self,
         profile: &str,
+        source: &CatalogSource,
         catalog: &CatalogSnapshot,
         refreshed: SystemTime,
     ) -> Result<(), StoreError> {
         let contents = Contents {
+            source: source.clone(),
             settings: catalog.settings().clone(),
             refreshed: refreshed.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
             schemas: catalog.schemas().map(|s| (s.stage(), s.def())).collect::<Vec<_>>(),
@@ -115,6 +137,7 @@ fn decode(bytes: &[u8]) -> Option<CachedCatalog> {
     changes.append(&mut structures);
     let delta = CatalogDelta { settings: Some(contents.settings), changes };
     Some(CachedCatalog {
+        source: contents.source,
         catalog: CatalogSnapshot::default().apply(delta),
         refreshed: UNIX_EPOCH.checked_add(Duration::from_secs(contents.refreshed))?,
     })
@@ -136,6 +159,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let store = CacheStore::new(&Folders::inside(root.path()).unwrap());
         (root, store)
+    }
+
+    fn source() -> CatalogSource {
+        CatalogSource { engine: "postgres".into(), database: Some("lab".into()) }
     }
 
     fn sample() -> CatalogSnapshot {
@@ -165,11 +192,11 @@ mod tests {
         assert!(store.load("a").is_none());
         let catalog = sample();
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        store.save("a", &catalog, now).unwrap();
+        store.save("a", &source(), &catalog, now).unwrap();
         let loaded = store.load("a").unwrap();
         assert_eq!(everything(&loaded.catalog), everything(&catalog));
         assert_eq!(loaded.catalog.settings(), catalog.settings());
-        assert_eq!(loaded.refreshed, now);
+        assert_eq!((loaded.refreshed, loaded.source), (now, source()));
         assert!(everything(&catalog).iter().any(|s| s.0 == LoadStage::Names));
         assert!(store.load("b").is_none());
         let mode = fs::metadata(store.path("a")).unwrap().permissions().mode();
@@ -181,7 +208,7 @@ mod tests {
     #[test]
     fn a_bad_file_is_deleted() {
         let (_root, store) = store();
-        store.save("a", &sample(), SystemTime::now()).unwrap();
+        store.save("a", &source(), &sample(), SystemTime::now()).unwrap();
         let good = fs::read(store.path("a")).unwrap();
         let changed = |at: usize| {
             let mut bytes = good.clone();

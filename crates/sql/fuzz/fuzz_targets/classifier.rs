@@ -1,6 +1,6 @@
 #![no_main]
 
-use raptor_sql::{Language, StatementKind};
+use raptor_sql::StatementKind;
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let Some((dialect, _, text)) = raptor_sql_fuzz::read(data) else { return };

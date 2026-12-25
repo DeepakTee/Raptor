@@ -86,6 +86,9 @@ pub(crate) fn fill_in(profile: &mut Profile, uri: &ConnectionUri) {
     if let Some(user) = &uri.user {
         profile.user = user.clone();
     }
+    if uri.database.is_some() {
+        profile.database = uri.database.clone();
+    }
     if uri.schema.is_some() {
         profile.default_schema = uri.schema.clone();
     }
@@ -103,6 +106,7 @@ pub(crate) fn fill_in(profile: &mut Profile, uri: &ConnectionUri) {
 /// The reverse, without a password.
 pub(crate) fn as_uri(profile: &Profile) -> ConnectionUri {
     ConnectionUri {
+        database: profile.database.clone(),
         schema: profile.default_schema.clone(),
         user: Some(profile.user.clone()).filter(|u| !u.is_empty()),
         tls: Some(mode(profile.tls.mode)),

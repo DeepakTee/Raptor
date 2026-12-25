@@ -18,7 +18,7 @@ mod session;
 mod settings;
 
 pub use autosave::Autosave;
-pub use cache::{CacheStore, CachedCatalog};
+pub use cache::{CacheStore, CachedCatalog, CatalogSource};
 pub use document::{
     Document, How, LineEnding, OpenError, Replaces, SaveError, Stamp, TextFormat, same_file, save,
 };

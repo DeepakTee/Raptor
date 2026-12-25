@@ -6,7 +6,7 @@ use raptor_catalog::{
     CatalogSnapshot,
     test_support::{large, shop_and_billing, snapshot},
 };
-use raptor_sql::{CompletionRequest, CompletionTrigger, Language, mysql::MySql};
+use raptor_sql::{CompletionRequest, CompletionTrigger, Language};
 
 /// The large catalog (PRF-3) with the PRD's schemas beside it.
 pub fn catalog() -> CatalogSnapshot {
@@ -63,7 +63,7 @@ pub fn queries() -> Vec<(String, usize, &'static str)> {
 
 /// Completes once and returns how many entries there are.
 pub fn ask(
-    language: &MySql,
+    language: &dyn Language,
     catalog: &CatalogSnapshot,
     text: &str,
     cursor: usize,

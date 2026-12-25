@@ -462,3 +462,39 @@ fn five_thousand_tables_draw_within_a_frame() {
     }
     assert!(start.elapsed().as_millis() / 20 < 100, "{:?}", start.elapsed() / 20);
 }
+
+#[test]
+fn the_form_offers_every_kind_of_database() {
+    let root = folder();
+    let setup = SampleServer::default().setup(root.path()).unwrap();
+    let engines = raptor_app::Setup::default().engines;
+    let mut app = start_with(root, raptor_app::Setup { engines, ..setup });
+    app.act("new connection");
+    let form = app.form();
+    assert_eq!(form.read_with(app.cx, |form, _| form.engine().to_owned()), "mysql");
+    let choose = |app: &mut App, name: &'static str| {
+        let form = app.form();
+        app.cx.update(|window, cx| {
+            form.update(cx, |form, cx| form.choose_engine(name, window, cx));
+        });
+        app.draw();
+    };
+    choose(&mut app, "postgres");
+    assert_eq!(app.field(Field::Port), "5432");
+    // A port of the user's own stays.
+    app.fill(Field::Port, "6000");
+    choose(&mut app, "mysql");
+    assert_eq!(app.field(Field::Port), "6000");
+    // The name has the focus at first, and the host comes next.
+    app.keys("tab");
+    app.paste("postgresql://app@db.example.com/lab?currentSchema=shop");
+    app.wait_form("the URI", |form| form.engine() == "postgres");
+    for (field, text) in [
+        (Field::Host, "db.example.com"),
+        (Field::Port, "5432"),
+        (Field::Database, "lab"),
+        (Field::Schema, "shop"),
+    ] {
+        assert_eq!(app.field(field), text);
+    }
+}

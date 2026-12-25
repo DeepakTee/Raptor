@@ -26,17 +26,21 @@ cases = pathlib.Path("crates/sql/tests/completion/cases")
 texts = []
 for file in sorted(cases.glob("*.txt")):
     for case in file.read_text().split("\ncase:"):
-        texts.append("\n".join(l[5:] for l in case.splitlines() if l.startswith("sql: ")))
+        # The bit that chooses the dialect, see crates/sql/fuzz/src/lib.rs.
+        modes = 32 if "postgres" in file.name else 0
+        texts.append((modes, "\n".join(l[5:] for l in case.splitlines() if l.startswith("sql: "))))
 seeds = {"uri": [
     b"jdbc:mysql://db.example.com:3307/shop?user=app&password=secret&sslMode=VERIFY_CA",
     b"mysql://app:p%40ss@[::1]:3306/shop?useSSL=true&requireSSL=true&serverTimezone=UTC",
+    b"jdbc:postgresql://db.example.com/lab?currentSchema=shop,public&ssl=true&connectTimeout=3",
+    b"postgres://app:p%40ss@[::1]:5432/lab?sslmode=prefer&currentSchema=%22A%22",
 ]}
 for target in sys.argv[1:]:
     if target != "uri":
         seeds[target] = []
-        for text in texts:
+        for modes, text in texts:
             cursor = max(text.find("|"), 0)
-            seeds[target].append(bytes([0, cursor >> 8, cursor & 255]) + text.replace("|", "").encode())
+            seeds[target].append(bytes([modes, cursor >> 8, cursor & 255]) + text.replace("|", "").encode())
     crate = "db" if target == "uri" else "sql"
     folder = pathlib.Path(f"crates/{crate}/fuzz/corpus/{target}")
     folder.mkdir(parents=True, exist_ok=True)
