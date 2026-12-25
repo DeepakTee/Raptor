@@ -5,6 +5,7 @@
 mod introspection;
 #[path = "../../../../testlab/lab.rs"]
 mod lab;
+mod running;
 mod servers;
 mod sessions;
 mod tunnel;

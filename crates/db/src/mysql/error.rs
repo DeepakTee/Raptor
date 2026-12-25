@@ -108,5 +108,67 @@ fn server(stage: Stage, error: ServerError) -> DbError {
         code if CONNECTION_GONE.contains(&code) => ErrorKind::ConnectionLost,
         _ => ErrorKind::Other,
     };
-    DbError { stage, kind, code: Some(error.code.to_string()), message: error.message }
+    DbError { code: Some(error.code.to_string()), ..DbError::new(stage, error.message) }
+        .with_kind(kind)
+}
+
+/// A syntax error, which says where it is.
+const SYNTAX: &str = "1064";
+/// The server quotes at most this many letters of the statement.
+const QUOTED: usize = 80;
+
+/// Where in the statement the error is, as a byte offset. The server names the
+/// line, and quotes the text from there on.
+pub(super) fn position(error: &DbError, text: &str) -> Option<usize> {
+    if error.code.as_deref() != Some(SYNTAX) {
+        return None;
+    }
+    let (rest, line) = error.message.rsplit_once("' at line ")?;
+    let (_, near) = rest.split_once("near '")?;
+    let line: usize = line.trim().parse().ok()?;
+    let start = match line.checked_sub(1)? {
+        0 => 0,
+        breaks => text.match_indices('\n').nth(breaks - 1)?.0 + 1,
+    };
+    if near.is_empty() {
+        return Some(text.trim_end().len());
+    }
+    let end = start + text[start..].find('\n').unwrap_or(text.len() - start);
+    let found = if near.chars().count() < QUOTED {
+        // It goes on to the end of the statement.
+        text.strip_suffix(near).map(str::len)
+    } else {
+        text[start..].find(near).map(|at| start + at)
+    };
+    found.filter(|at| (start..=end).contains(at))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn find(text: &str, near: &str, line: usize) -> Option<usize> {
+        let message = format!("You have an error in your SQL syntax; near '{near}' at line {line}");
+        let mut error = DbError::new(Stage::Statement, message);
+        error.code = Some(SYNTAX.into());
+        position(&error, text)
+    }
+
+    #[test]
+    fn a_syntax_errors_place_is_found() {
+        assert_eq!(find("SELEC 1", "SELEC 1", 1), Some(0));
+        assert_eq!(find("SELECT 1 FORM t", "FORM t", 1), Some(9));
+        assert_eq!(find("SELECT 'it''s'\nFORM t", "FORM t", 2), Some(15));
+        // The same words twice: the quote goes on to the end.
+        assert_eq!(find("SELECT a a a", "a", 1), Some(11));
+        assert_eq!(find("SELECT * FROM", "", 1), Some(13));
+        let long = format!("SELECT 1 FORM {}", "x".repeat(200));
+        assert_eq!(find(&long, &long[9..89], 1), Some(9));
+        // A wrong place is worse than none.
+        assert_eq!(find("SELECT 1", "else", 1), None);
+        assert_eq!(find("SELECT 1", "1", 7), None);
+        let mut other = DbError::new(Stage::Statement, "near '1' at line 1");
+        other.code = Some("1146".into());
+        assert_eq!(position(&other, "SELECT 1"), None);
+    }
 }

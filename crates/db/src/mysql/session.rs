@@ -1,25 +1,21 @@
 //! One login to a MySQL server.
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use mysql_async::{Conn, OptsBuilder, Row, SslOpts, consts::StatusFlags, prelude::Queryable};
+use mysql_async::{Conn, OptsBuilder, Row, SslOpts, prelude::Queryable};
 use raptor_catalog::{CatalogDelta, NameCase, ServerSettings};
 use secrecy::ExposeSecret;
 
-use super::{columns, error};
+use super::{
+    error,
+    run::{self, Control, Settings, Stopper},
+};
 use crate::{
     Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits,
-    ResultPart, ResultSink, Route, RowBatch, RunId, RunSummary, ServerInfo, Session, Stage,
-    Statement, TlsMode,
+    ResultSink, Route, RunSummary, ServerInfo, Session, Stage, Statement, TlsMode,
 };
 
-/// Rows are sent on in groups of at most this many, or this many bytes.
-const BATCH_ROWS: usize = 1024;
-const BATCH_BYTES: usize = 1024 * 1024;
 /// Notices a server that is gone, and keeps firewalls from forgetting us.
 const KEEPALIVE: Duration = Duration::from_secs(30);
 
@@ -29,8 +25,9 @@ pub(super) struct MySqlSession {
     server: ServerInfo,
     /// How long the server may take to answer when it has nothing to do.
     patience: Duration,
-    /// Keeps a tunnel open for as long as this session lives (CON-3).
-    _route: Route,
+    /// For whoever stops a statement. Also keeps the route open.
+    control: Arc<Control>,
+    settings: Settings,
 }
 
 impl MySqlSession {
@@ -43,7 +40,10 @@ impl MySqlSession {
         let work = async {
             let mut conn = Conn::new(options(spec, &route)).await.map_err(error::connecting)?;
             let server = log_in(&mut conn, spec).await?;
-            Ok(Self { conn: Some(conn), server, patience: spec.timeout, _route: route })
+            let (id, patience) = (server.connection_id, spec.timeout);
+            let control = Control::new(options(spec, &route), id, patience, route);
+            let settings = Settings::default();
+            Ok(Self { conn: Some(conn), server, patience, control, settings })
         };
         crate::timeout(spec.timeout, work).await.unwrap_or_else(|| {
             Err(DbError::new(Stage::DatabaseReach, "The server did not answer in time.")
@@ -162,19 +162,25 @@ impl Session for MySqlSession {
     }
 
     fn canceller(&self) -> Arc<dyn Canceller> {
-        Arc::new(NotYet)
+        Arc::new(Stopper(Arc::downgrade(&self.control)))
     }
 
     async fn run(
         &mut self,
         statement: Statement,
-        _limits: Limits,
+        limits: Limits,
         out: ResultSink,
     ) -> Result<RunSummary, DbError> {
-        let conn = self.conn.as_mut().ok_or_else(gone)?;
-        let result = stream(conn, &statement.text, &out).await.map_err(error::running);
-        self.close_if_lost(&result);
+        // If this work is stopped halfway, the connection closes with it.
+        let conn = self.conn.take().ok_or_else(gone)?;
+        let (conn, result) =
+            run::run(conn, &self.control, &mut self.settings, &statement, limits, &out).await;
+        self.conn = conn;
         result
+    }
+
+    fn in_transaction(&self) -> bool {
+        self.settings.in_transaction && self.conn.is_some()
     }
 
     async fn introspect(
@@ -199,54 +205,5 @@ impl Session for MySqlSession {
             // The server notices a closed connection anyway.
             let _ = conn.disconnect().await;
         }
-    }
-}
-
-async fn stream(conn: &mut Conn, text: &str, out: &ResultSink) -> mysql_async::Result<RunSummary> {
-    let started = Instant::now();
-    let mut result = conn.query_iter(text).await?;
-    let mut affected_rows = 0;
-    // A procedure may return several results.
-    while let Some(columns) = result.columns() {
-        let mut batch = RowBatch::new(columns.len());
-        if !columns.is_empty() {
-            // Nobody listens any more: read on, to keep the connection usable.
-            let _ =
-                out.send(ResultPart::Columns(columns.iter().map(columns::meta).collect())).await;
-        }
-        while let Some(row) = result.next().await? {
-            batch.push((0..columns.len()).map(|i| match row.as_ref(i) {
-                Some(mysql_async::Value::Bytes(bytes)) => Some(&bytes[..]),
-                _ => None,
-            }));
-            if batch.len() == BATCH_ROWS || batch.memory() >= BATCH_BYTES {
-                let full = std::mem::replace(&mut batch, RowBatch::new(columns.len()));
-                let _ = out.send(ResultPart::Rows(full)).await;
-            }
-        }
-        if !batch.is_empty() {
-            let _ = out.send(ResultPart::Rows(batch)).await;
-        }
-        if columns.is_empty() {
-            affected_rows = result.affected_rows();
-        }
-    }
-    drop(result);
-    let status = conn.last_ok_packet().map(|ok| ok.status_flags()).unwrap_or(StatusFlags::empty());
-    Ok(RunSummary {
-        affected_rows,
-        elapsed: started.elapsed(),
-        in_transaction: status.contains(StatusFlags::SERVER_STATUS_IN_TRANS),
-        ..RunSummary::default()
-    })
-}
-
-/// Cancelling comes with M4-1.
-struct NotYet;
-
-#[async_trait]
-impl Canceller for NotYet {
-    async fn cancel(&self, _run: RunId) -> Result<(), DbError> {
-        Err(DbError::new(Stage::Statement, "Cancelling is not built yet."))
     }
 }

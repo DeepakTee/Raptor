@@ -43,7 +43,7 @@ pub fn run(
     text: &str,
 ) -> Result<(Vec<ResultPart>, RunSummary), DbError> {
     let (sender, receiver): (ResultSink, _) = async_channel::unbounded();
-    let statement = Statement { run: RunId(1), text: text.into() };
+    let statement = Statement { run: RunId(1), text: text.into(), own_limit: false };
     let summary =
         block_on(session.run(statement, Limits { rows: None, ..Limits::default() }, sender))?;
     let mut parts = Vec::new();
@@ -230,7 +230,8 @@ fn values_arrive_as_the_server_wrote_them() {
         utc.time_zone = Some("+00:00".into());
         let mut session = connect(server, &utc).unwrap();
         let (parts, _) = run(&mut *session, "SELECT * FROM lab.wide ORDER BY id").unwrap();
-        let [ResultPart::Columns(columns), ResultPart::Rows(rows)] = &parts[..] else {
+        let [ResultPart::Columns(columns), ResultPart::Rows(rows), ResultPart::End(_)] = &parts[..]
+        else {
             panic!("{parts:?}");
         };
         let at = |name: &str| columns.iter().position(|c| c.name == name).unwrap();

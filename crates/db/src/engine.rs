@@ -47,6 +47,11 @@ pub trait Session: Send {
         out: ResultSink,
     ) -> Result<RunSummary, DbError>;
 
+    /// Whether a transaction is open, as of the last statement, failed or not.
+    fn in_transaction(&self) -> bool {
+        false
+    }
+
     /// Reads part of the schema.
     async fn introspect(
         &mut self,
@@ -77,7 +82,9 @@ pub struct ServerInfo {
 /// Cancels what a session is running, from another task.
 #[async_trait]
 pub trait Canceller: Send + Sync {
-    /// Asks the server to stop `run`. Does nothing if that run has ended (RUN-4).
+    /// Stops `run`, and waits until it has ended. Does nothing if it has ended
+    /// already (RUN-4). Fails with [`StillRunning`](crate::ErrorKind::StillRunning)
+    /// if the server takes too long; the run may still end later (RUN-6).
     async fn cancel(&self, run: RunId) -> Result<(), DbError>;
 }
 
@@ -92,6 +99,9 @@ pub struct Statement {
     pub run: RunId,
     /// The text to send.
     pub text: String,
+    /// The row limit is not for this statement: it has a `LIMIT` of its own, or
+    /// is not a query. Every row that it returns counts.
+    pub own_limit: bool,
 }
 
 impl fmt::Debug for Statement {

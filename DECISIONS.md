@@ -91,6 +91,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 78. **Comment, details and definition of an object open in a panel**, with Space or "Show Details". This reads the definition from the server, so moving through the tree never does (M3-5).
 79. **For a new SSH host key, Cancel has the focus**, so that Enter trusts nobody (M3-5).
 80. **`app` has a server in memory behind its `samples` feature**, since tests of `ui` may not reach `db` (ARC-1). It is not in the app that users get (M3-5).
+81. **`sql_select_limit` is set before any statement when it must change**, also before a write. If it came between a write and `SELECT ROW_COUNT()`, that would answer about the wrong statement (RUN-2, M4-1).
+82. **A successful statement stays successful if a cancel arrives as it ends**, since a write has then happened. If rows of a query were already thrown away, it counts as cancelled (M4-1).
+83. **Work on a run that is dropped halfway closes the connection.** Nobody could say what the server still sends (M4-1).
+84. **After a failed or cancelled statement the session sends one ping.** Its answer tells whether a transaction is still open, which an error does not (M4-1).
 
 ## Open for the owner
 

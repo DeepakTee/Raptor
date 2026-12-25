@@ -388,7 +388,8 @@ fn a_new_engine_needs_no_change_in_app_or_catalog() {
         };
         let mut session = app.engine.connect(&spec, route).await.unwrap();
         let (sender, receiver) = async_channel::unbounded();
-        let statement = Statement { run: raptor_db::RunId(1), text: "hello".into() };
+        let statement =
+            Statement { run: raptor_db::RunId(1), text: "hello".into(), own_limit: false };
         session.run(statement, Limits::default(), sender).await.unwrap();
         receiver.recv().await.unwrap();
         receiver.recv().await.unwrap()

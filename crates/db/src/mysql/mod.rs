@@ -3,6 +3,7 @@
 mod columns;
 mod error;
 mod introspect;
+mod run;
 mod session;
 mod system;
 pub mod uri;

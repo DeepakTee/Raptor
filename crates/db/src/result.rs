@@ -31,6 +31,9 @@ pub enum ResultPart {
     Columns(Vec<ColumnMeta>),
     /// Rows of the current result set.
     Rows(RowBatch),
+    /// The current result set ends, and why. Missing if the statement failed or
+    /// was cancelled.
+    End(StopReason),
 }
 
 /// What a value is, for alignment, sorting and copying.

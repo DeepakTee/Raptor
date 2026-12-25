@@ -40,6 +40,9 @@ pub enum ErrorKind {
         /// The key's fingerprint, to show to the user.
         fingerprint: String,
     },
+    /// A cancel was sent, and the server has not stopped the statement yet.
+    /// Offer to close the connection (RUN-6).
+    StillRunning,
     /// The SSH server's key differs from the known one. There is no way past it.
     HostKeyChanged,
 }
@@ -57,12 +60,15 @@ pub struct DbError {
     pub code: Option<String>,
     /// The server's own text, or one plain sentence.
     pub message: String,
+    /// Where in the statement it is, in bytes, if the server says so.
+    #[serde(default)]
+    pub position: Option<usize>,
 }
 
 impl DbError {
     /// An error with only a message.
     pub fn new(stage: Stage, message: impl Into<String>) -> Self {
-        Self { stage, kind: ErrorKind::Other, code: None, message: message.into() }
+        Self { stage, kind: ErrorKind::Other, code: None, message: message.into(), position: None }
     }
 
     /// Sets the kind.

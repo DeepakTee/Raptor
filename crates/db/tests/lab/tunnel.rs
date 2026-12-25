@@ -119,6 +119,25 @@ fn every_way_to_log_in_reaches_a_hidden_database_with_tls() {
 }
 
 #[test]
+fn a_cancel_goes_through_the_same_tunnel() {
+    let _server = server();
+    let home = home();
+    let tunnel = SshTunnel::new(settings(key("client_plain", None)), home.files.clone());
+    let mut session = session(open(&tunnel, &target("hidden")).unwrap());
+    let canceller = session.canceller();
+    let cancel = raptor_db::spawn(async move {
+        raptor_db::sleep(Duration::from_millis(200)).await;
+        canceller.cancel(raptor_db::RunId(1)).await
+    });
+    let start = std::time::Instant::now();
+    let result = crate::sessions::run(&mut *session, "SELECT SLEEP(60), 1 FROM lab.numbers");
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Cancelled);
+    assert!(start.elapsed() < Duration::from_secs(3));
+    block_on(cancel).unwrap().unwrap();
+    assert_eq!(value(&mut *session, "SELECT 1"), "1");
+}
+
+#[test]
 fn tls_checks_the_real_host_behind_the_tunnel() {
     let _server = server();
     let home = home();

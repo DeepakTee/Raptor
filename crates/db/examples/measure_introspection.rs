@@ -24,7 +24,7 @@ const SERVER_TIME: &str = "
 
 async fn server_time(session: &mut dyn Session) -> Result<Duration, DbError> {
     let (sender, receiver) = async_channel::unbounded();
-    let statement = Statement { run: RunId(1), text: SERVER_TIME.into() };
+    let statement = Statement { run: RunId(1), text: SERVER_TIME.into(), own_limit: false };
     session.run(statement, Limits::default(), sender).await?;
     while let Ok(part) = receiver.try_recv() {
         if let ResultPart::Rows(rows) = part {
