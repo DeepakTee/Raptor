@@ -20,6 +20,16 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 15. **Raptor draws its own completion popup** over the kit's editor, because the kit's popup resets the selection on every update (M0-2, UI-5). Highlighting uses our own lexer (CMP-6), so no tree-sitter grammar is linked.
 16. **The minimum macOS version is 15, not yet tested** (owner, 25 Dec 2026). The trial ran only on 26.5.1. `M5-3` must run the app on macOS 15. The value lives in `.cargo/config.toml`.
 17. **The 8 ms typing target excludes the wait for the display's next refresh** (M0-2). It covers handling the key plus drawing and submitting the frame. Counted with the wait, no app could meet it on a 60 Hz display, which is the problem TRD finding 9 set out to fix. Report both numbers.
+18. **Changes to the TRD's starting signatures** (M1-1):
+    - `Language` values are built for one server's settings, because reserved words, quoting and the end of a string depend on the version and `sql_mode`. The trait gained `tokens` (highlighting), `diagnose` (underlines) and `inspect`. `inspect` returns the statement kind plus two checks that `app` needs: every row affected, and transaction mode changed. `classify` is a shortcut over it.
+    - `Statement` carries a `RunId` and `Canceller::cancel` takes one, so a late cancel cannot hit the next statement (RUN-4).
+    - `Transport::open` returns `DbError`, not a `TransportError`. Its stage already tells SSH and database failures apart.
+    - `Route` keeps its tunnel open until the last clone is dropped, so sessions hold their route (CON-3).
+    - `ConnectSpec` has no address. The address comes from the `Route`.
+    - `events()` returns a new stream for each caller, and each stream gets every event.
+19. **`StatementKind::Write` covers everything that reaches outside the session**, such as `CALL`, `KILL`, `SET GLOBAL`, `LOCK TABLES` and `INTO OUTFILE`. A read-only profile then allows only `Read` and `Session`, minus transaction mode changes (SEC-3, M1-1).
+20. **Types that hold user data hide it in `Debug` output** (commands, events, errors, statements, connection details), so a careless log line cannot leak it (SEC-2, M1-1).
+21. **`async-channel` carries events and result rows.** It works with any async runtime, so `app` and front ends need no Tokio (M1-1).
 
 ## Open for the owner
 

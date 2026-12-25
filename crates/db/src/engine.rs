@@ -1,0 +1,116 @@
+use std::{fmt, sync::Arc};
+
+use async_trait::async_trait;
+use raptor_catalog::{CatalogDelta, ObjectName};
+use serde::{Deserialize, Serialize};
+
+use crate::{ConnectSpec, DbError, Limits, ResultSink, Route, RunSummary};
+
+/// A kind of database server.
+#[async_trait]
+pub trait Engine: Send + Sync {
+    /// What this engine supports. The app asks this, never the engine's name.
+    fn capabilities(&self) -> &Capabilities;
+
+    /// Opens a session. It keeps `route` for as long as it lives.
+    async fn connect(&self, spec: &ConnectSpec, route: Route) -> Result<Box<dyn Session>, DbError>;
+}
+
+/// One login to a server. Runs one statement at a time.
+#[async_trait]
+pub trait Session: Send {
+    /// A handle that can cancel while [`run`](Self::run) is busy.
+    fn canceller(&self) -> Arc<dyn Canceller>;
+
+    /// Runs one statement and sends its results to `out` as they arrive.
+    ///
+    /// Reading slows down when `out` is full (CNC-4). On return, whatever the
+    /// outcome, the session is ready for the next statement or the error says
+    /// that the connection is lost.
+    async fn run(
+        &mut self,
+        statement: Statement,
+        limits: Limits,
+        out: ResultSink,
+    ) -> Result<RunSummary, DbError>;
+
+    /// Reads part of the schema.
+    async fn introspect(
+        &mut self,
+        step: IntrospectStep,
+        scope: IntrospectScope,
+    ) -> Result<CatalogDelta, DbError>;
+}
+
+/// Cancels what a session is running, from another task.
+#[async_trait]
+pub trait Canceller: Send + Sync {
+    /// Asks the server to stop `run`. Does nothing if that run has ended (RUN-4).
+    async fn cancel(&self, run: RunId) -> Result<(), DbError>;
+}
+
+/// Names one execution, so that a late cancel cannot hit the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RunId(pub u64);
+
+/// A single statement to run (CON-8).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Statement {
+    /// Names this execution.
+    pub run: RunId,
+    /// The text to send.
+    pub text: String,
+}
+
+impl fmt::Debug for Statement {
+    /// Leaves out the text, which must not reach a log (SEC-2).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Statement").field("run", &self.run).finish_non_exhaustive()
+    }
+}
+
+/// What an engine supports.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capabilities {
+    /// The name to show the user. Never branch on it.
+    pub display_name: String,
+    /// The port to fill in for a new connection.
+    pub default_port: u16,
+    /// Tables are grouped in schemas.
+    pub schemas: bool,
+    /// Tables can declare foreign keys.
+    pub foreign_keys: bool,
+    /// It has stored procedures and functions.
+    pub routines: bool,
+    /// It has triggers.
+    pub triggers: bool,
+    /// Several statements can form a transaction.
+    pub transactions: bool,
+}
+
+/// Which details to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IntrospectStep {
+    /// Server settings, and the names of schemas and their objects.
+    Names,
+    /// Columns, keys, indexes and parameters.
+    Structure,
+    /// The definition of a view, routine or trigger.
+    Source,
+}
+
+/// How much to read.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IntrospectScope {
+    /// Every schema the user can see.
+    AllSchemas,
+    /// One schema.
+    Schema(String),
+    /// One object.
+    Object {
+        /// The schema that holds it.
+        schema: String,
+        /// The object.
+        object: ObjectName,
+    },
+}

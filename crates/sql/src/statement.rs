@@ -1,0 +1,68 @@
+use serde::{Deserialize, Serialize};
+
+use crate::Span;
+
+/// Where one statement is in a document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct StatementSpan {
+    /// What to send to the server: no delimiter, and no space or comment around it.
+    pub text: Span,
+    /// Everything that belongs to it, up to and including the delimiter. Extents
+    /// touch, so a cursor always falls in one.
+    pub extent: Span,
+}
+
+/// What running a statement can do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StatementKind {
+    /// Only reads.
+    Read,
+    /// Changes data or anything outside this session, or might, such as calling
+    /// a procedure, taking locks, writing a file or stopping another session.
+    Write,
+    /// Changes the structure of the database, its users or its server.
+    Ddl,
+    /// Changes only this session: its settings, default schema or transaction.
+    Session,
+    /// Not understood. Treat it as a write (API-2).
+    #[default]
+    Unknown,
+}
+
+/// What the safety checks need to know about a statement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct StatementFacts {
+    /// What running it can do.
+    pub kind: StatementKind,
+    /// An `UPDATE` or `DELETE` with neither `WHERE` nor `LIMIT`.
+    pub affects_every_row: bool,
+    /// It tries to change whether transactions may write.
+    pub changes_transaction_mode: bool,
+}
+
+impl StatementFacts {
+    /// Whether a read-only profile may run it (SEC-3).
+    pub fn allowed_when_read_only(self) -> bool {
+        matches!(self.kind, StatementKind::Read | StatementKind::Session)
+            && !self.changes_transaction_mode
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_only_profiles_refuse_everything_uncertain() {
+        let facts = |kind| StatementFacts { kind, ..StatementFacts::default() };
+        assert!(facts(StatementKind::Read).allowed_when_read_only());
+        assert!(facts(StatementKind::Session).allowed_when_read_only());
+        for kind in [StatementKind::Write, StatementKind::Ddl, StatementKind::Unknown] {
+            assert!(!facts(kind).allowed_when_read_only(), "{kind:?}");
+        }
+        let switch =
+            StatementFacts { changes_transaction_mode: true, ..facts(StatementKind::Session) };
+        assert!(!switch.allowed_when_read_only());
+        assert!(!StatementFacts::default().allowed_when_read_only());
+    }
+}

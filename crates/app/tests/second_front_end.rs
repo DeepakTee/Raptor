@@ -1,0 +1,180 @@
+//! Shows that a front end can be written with only `raptor-app`, no window, and
+//! nothing but text passing between it and the service.
+
+use std::sync::{
+    Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+
+use raptor_app::{
+    catalog::{CatalogVersion, ObjectDef, ObjectKind, ObjectName},
+    *,
+};
+
+/// Answers `FetchRows` and refuses the rest.
+#[derive(Default)]
+struct Fake {
+    last_job: AtomicU64,
+    listeners: Mutex<Vec<async_channel::Sender<Event>>>,
+}
+
+impl Service for Fake {
+    fn submit(&self, request: Request) -> JobId {
+        let job = JobId(self.last_job.fetch_add(1, Ordering::Relaxed) + 1);
+        let kinds = match request.command {
+            Command::FetchRows { result, start, count } => {
+                let rows = (start..start + count).map(|n| vec![CellValue::Text(n.to_string())]);
+                vec![
+                    EventKind::Rows { result, start, rows: rows.collect() },
+                    EventKind::Finished { summary: None },
+                ]
+            }
+            _ => vec![EventKind::Failed(ServiceError::NotFound)],
+        };
+        for listener in self.listeners.lock().unwrap().iter() {
+            for kind in &kinds {
+                listener.send_blocking(Event { job, kind: kind.clone() }).unwrap();
+            }
+        }
+        job
+    }
+
+    fn events(&self) -> EventStream {
+        let (sender, stream) = EventStream::channel();
+        self.listeners.lock().unwrap().push(sender);
+        stream
+    }
+}
+
+fn request(command: Command) -> Request {
+    Request { actor: Actor::Cli, command, limits: Limits::default() }
+}
+
+#[test]
+fn a_front_end_without_a_window_fetches_rows() {
+    let service: Box<dyn Service> = Box::new(Fake::default());
+    let (first, second) = (service.events(), service.events());
+    let result = ResultHandle(7);
+    let job = service.submit(request(Command::FetchRows { result, start: 5, count: 2 }));
+    for stream in [first, second] {
+        let event = stream.next_blocking().unwrap();
+        assert_eq!(event.job, job);
+        let EventKind::Rows { rows, .. } = event.kind else { panic!("expected rows") };
+        assert_eq!(rows[1], [CellValue::Text("6".into())]);
+        let last = pollster::block_on(stream.next()).unwrap();
+        assert_eq!(last.kind, EventKind::Finished { summary: None });
+        assert_eq!(stream.try_next(), None);
+    }
+}
+
+fn round_trip<T>(value: &T)
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    let json = serde_json::to_string(value).unwrap();
+    assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value, "{json}");
+}
+
+#[test]
+fn every_command_survives_serialization() {
+    let profile = ProfileId("local".into());
+    let object = ObjectName { kind: ObjectKind::Table, name: "orders".into() };
+    for command in [
+        Command::Connect { profile: profile.clone() },
+        Command::Disconnect { profile: profile.clone() },
+        Command::Refresh {
+            profile: profile.clone(),
+            step: IntrospectStep::Structure,
+            scope: IntrospectScope::Object { schema: "shop".into(), object: object.clone() },
+        },
+        Command::Describe { profile: profile.clone(), schema: "shop".into(), object },
+        Command::Complete {
+            profile: None,
+            current_schema: Some("shop".into()),
+            text: "SELECT ".into(),
+            cursor: 7,
+            document_version: 3,
+            trigger: CompletionTrigger::Invoked,
+        },
+        Command::RunStatement { tab: TabId(1), profile, text: "SELECT 1".into(), confirmed: false },
+        Command::Cancel { job: JobId(4) },
+        Command::FetchRows { result: ResultHandle(1), start: 0, count: 100 },
+        Command::CloseResult { result: ResultHandle(1) },
+    ] {
+        round_trip(&request(command));
+    }
+}
+
+#[test]
+fn every_event_survives_serialization() {
+    let profile = ProfileId("local".into());
+    let result = ResultHandle(1);
+    let exact = "123456789012345678901234567890.123456789";
+    for kind in [
+        EventKind::Connected { profile: profile.clone(), server_version: "8.4.3".into() },
+        EventKind::CatalogChanged { profile, version: CatalogVersion(2), stale: true },
+        EventKind::Completed(CompletionList {
+            items: vec![CompletionItem {
+                label: "group".into(),
+                insert: "`group`".into(),
+                kind: ItemKind::Table,
+                detail: None,
+                comment: None,
+            }],
+            inline: Some("id".into()),
+            ..CompletionList::default()
+        }),
+        EventKind::Described(Box::new(ObjectDef::new(ObjectKind::View, "v"))),
+        EventKind::ResultStarted { result, columns: vec![ColumnMeta::default()] },
+        EventKind::RowsStored { result, total: 1 },
+        EventKind::Rows {
+            result,
+            start: 0,
+            rows: vec![vec![
+                CellValue::Null,
+                CellValue::Text(String::new()),
+                CellValue::Text(exact.into()),
+                CellValue::Binary(vec![0, 255]),
+            ]],
+        },
+        EventKind::Finished {
+            summary: Some(RunSummary {
+                warnings: vec![Warning { code: "1".into(), message: "w".into() }],
+                stopped: StopReason::RowLimit,
+                ..RunSummary::default()
+            }),
+        },
+        EventKind::Failed(ServiceError::Refused(Refusal::ReadOnlyProfile(StatementKind::Unknown))),
+        EventKind::Failed(ServiceError::Database(
+            DbError::new(Stage::SshReach, "x")
+                .with_kind(ErrorKind::HostKeyUnknown { fingerprint: "SHA256:x".into() }),
+        )),
+    ] {
+        round_trip(&Event { job: JobId(1), kind });
+    }
+}
+
+#[test]
+fn debug_output_holds_no_user_data() {
+    let run = request(Command::RunStatement {
+        tab: TabId(1),
+        profile: ProfileId("MARKER".into()),
+        text: "SELECT 'MARKER'".into(),
+        confirmed: true,
+    });
+    let failed = Event {
+        job: JobId(1),
+        kind: EventKind::Failed(ServiceError::Database(DbError::new(Stage::Statement, "MARKER"))),
+    };
+    let rows = Event {
+        job: JobId(1),
+        kind: EventKind::Rows {
+            result: ResultHandle(1),
+            start: 0,
+            rows: vec![vec![CellValue::Text("MARKER".into())]],
+        },
+    };
+    for text in [format!("{run:?}"), format!("{failed:?}"), format!("{rows:?}")] {
+        assert!(!text.contains("MARKER"), "{text}");
+    }
+}

@@ -1,0 +1,125 @@
+use std::fmt;
+
+use raptor_catalog::{CatalogVersion, ObjectDef};
+use raptor_db::{ColumnMeta, DbError, RunSummary};
+use raptor_sql::{CompletionList, StatementKind};
+use serde::{Deserialize, Serialize};
+
+use crate::{JobId, ProfileId, ResultHandle};
+
+/// Something that happened while doing a job.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Event {
+    /// The job it belongs to.
+    pub job: JobId,
+    /// What happened.
+    pub kind: EventKind,
+}
+
+/// What happened. A job ends with exactly one `Finished` or `Failed`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EventKind {
+    /// A profile is connected.
+    Connected {
+        /// The profile.
+        profile: ProfileId,
+        /// The server's version, as the server writes it.
+        server_version: String,
+    },
+    /// A new catalog is ready to read.
+    CatalogChanged {
+        /// The profile it belongs to.
+        profile: ProfileId,
+        /// Its version.
+        version: CatalogVersion,
+        /// The last refresh failed, so this may be out of date.
+        stale: bool,
+    },
+    /// The answer to `Complete`.
+    Completed(CompletionList),
+    /// The answer to `Describe`.
+    Described(Box<ObjectDef>),
+    /// A result set begins.
+    ResultStarted {
+        /// Names the result from now on.
+        result: ResultHandle,
+        /// Its columns.
+        columns: Vec<ColumnMeta>,
+    },
+    /// More rows can be fetched.
+    RowsStored {
+        /// The result.
+        result: ResultHandle,
+        /// How many rows it holds now.
+        total: u64,
+    },
+    /// The answer to `FetchRows`.
+    Rows {
+        /// The result.
+        result: ResultHandle,
+        /// The first row returned, counted from zero.
+        start: u64,
+        /// The values, row by row.
+        rows: Vec<Vec<CellValue>>,
+    },
+    /// The job is done.
+    Finished {
+        /// How the statement ended, if the job ran one.
+        summary: Option<RunSummary>,
+    },
+    /// The job stopped early.
+    Failed(ServiceError),
+}
+
+impl fmt::Debug for EventKind {
+    /// Only the name: the rest holds values and schema names (SEC-2).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connected { .. } => f.write_str("Connected"),
+            Self::CatalogChanged { .. } => f.write_str("CatalogChanged"),
+            Self::Completed(_) => f.write_str("Completed"),
+            Self::Described(_) => f.write_str("Described"),
+            Self::ResultStarted { .. } => f.write_str("ResultStarted"),
+            Self::RowsStored { .. } => f.write_str("RowsStored"),
+            Self::Rows { .. } => f.write_str("Rows"),
+            Self::Finished { .. } => f.write_str("Finished"),
+            Self::Failed(error) => f.debug_tuple("Failed").field(error).finish(),
+        }
+    }
+}
+
+/// A value from a result. Numbers are text, so that none loses a digit (API-4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CellValue {
+    /// `NULL`, which is never an empty text (RES-3).
+    Null,
+    /// Text, or a number, date or JSON exactly as the server wrote it.
+    Text(String),
+    /// Bytes that are not text.
+    Binary(Vec<u8>),
+}
+
+/// Why a job stopped early.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServiceError {
+    /// The policy gate did not let it run.
+    Refused(Refusal),
+    /// Connecting or running failed.
+    Database(DbError),
+    /// The profile, tab, object or result does not exist.
+    NotFound,
+    /// The user cancelled it.
+    Cancelled,
+    /// A bug in the app. The text holds no user data.
+    Internal(String),
+}
+
+/// Why the policy gate said no.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Refusal {
+    /// The profile is read-only and this is not certain to be a read.
+    ReadOnlyProfile(StatementKind),
+    /// It would change every row of a table. Ask, then send it again with
+    /// `confirmed` set.
+    NeedsConfirmation,
+}

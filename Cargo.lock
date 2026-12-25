@@ -6145,15 +6145,23 @@ checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 name = "raptor-app"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
+ "pollster 1.0.3",
  "raptor-catalog",
  "raptor-db",
  "raptor-sql",
  "raptor-store",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "raptor-catalog"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "raptor-cli"
@@ -6166,9 +6174,15 @@ dependencies = [
 name = "raptor-db"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
+ "async-trait",
  "mysql_async",
+ "pollster 1.0.3",
  "raptor-catalog",
  "russh",
+ "secrecy",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6176,6 +6190,8 @@ name = "raptor-sql"
 version = "0.1.0"
 dependencies = [
  "raptor-catalog",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6915,6 +6931,15 @@ dependencies = [
  "der",
  "hybrid-array",
  "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "secrecy"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e891af845473308773346dc847b2c23ee78fe442e0472ac50e22a18a93d3ae5a"
+dependencies = [
  "zeroize",
 ]
 

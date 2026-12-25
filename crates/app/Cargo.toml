@@ -7,10 +7,16 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-channel.workspace = true
 raptor-catalog.workspace = true
 raptor-db.workspace = true
 raptor-sql.workspace = true
 raptor-store.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

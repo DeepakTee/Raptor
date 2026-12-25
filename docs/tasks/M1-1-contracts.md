@@ -34,4 +34,14 @@ Behavior, and any interface without a use in version 1.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** the public types and traits of `catalog`, `sql`, `db` and `app`, all with doc comments (`missing_docs` is now a warning, so CI rejects gaps). `sql/src/mysql/` has one empty module per later task.
+
+**Tests:** 13. `crates/db/tests/second_engine.rs` implements an engine and a transport without naming MySQL. `crates/app/tests/second_front_end.rs` implements a front end with no window, and checks that every command and event survives serialization. Three tests check that `Debug` output leaks nothing.
+
+**For other tasks:**
+
+- Changes from the TRD's signatures are in `DECISIONS.md` entry 18.
+- `CatalogSnapshot` has only `version` and `settings` until M1-2 adds the lookups.
+- `CompletionRequest` borrows its text and carries a cancellation closure, so it is not serializable. `Command::Complete` is the serializable form.
+- `Limits` lives in `db` and is re-exported by `app`.
+- `Command::Connect` takes a profile only. Connecting from a JDBC URI is left to M2-7.
