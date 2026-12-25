@@ -1,6 +1,6 @@
-# TRD: Raptor, a native MySQL client in Rust
+# TRD: Raptor, a native SQL client in Rust
 
-> PostgreSQL 9.0 and later was added after this was written. See `DECISIONS.md` entries 120 to 132.
+> Written for MySQL alone. PostgreSQL was added on 25 December 2026 (`DECISIONS.md` entries 120 to 132). Requirements that name MySQL or its driver hold for MySQL; the section PostgreSQL says what differs. For the current state, see the [overview](README.md).
 
 Dec 24, 2026 · @Deepak
 
@@ -48,7 +48,7 @@ Disk and Keychain
 - **ARC-1:** Dependencies run one way: `ui` → `app` → `sql`, `catalog`, `db`, `store`. `sql`, `db` and `store` may use `catalog`. No other links are allowed.
 - **ARC-2:** `app` must not depend on `gpui`. CI fails if it does, or if `sql` or `catalog` pull in Tokio, `gpui` or `mysql_async`.
 - **ARC-3:** Every action goes through one `app` command, whoever asks. No front end may call `db` or `store` directly.
-- **ARC-4:** MySQL types, error codes and `information_schema` queries stay in the MySQL modules of `db` and `sql`.
+- **ARC-4:** Driver types, error codes and catalog queries stay in the module of their engine in `db` and `sql`: `mysql` or `postgres`.
 - **ARC-5:** The command-line tool uses the same `app` service as the window. That gives the service a second real user in version 1, which satisfies the PRD’s rule against unused interfaces.
 
 ### Pinned stack
@@ -57,6 +57,7 @@ Disk and Keychain
 | --- | --- | --- |
 | UI | `gpui-kit` 1.1.0 | It pins `gpui` exactly to 0.3.0, so upgrade the two together. |
 | MySQL | `mysql_async` 0.37.1 | Use the `rustls` backend and turn the default features off. |
+| PostgreSQL | `postgres-protocol` 0.6.13 | Only the messages. The client around it is ours (`DECISIONS.md` entry 121). |
 | SSH | `russh` 0.67.1 | Known-hosts checks and an agent client are built in. |
 | Passwords | `keyring` 4.2.0 | Use the stable 4.x line, not the 5.0 alpha. |
 
@@ -159,6 +160,21 @@ A profile uses one session per tab that has run something, one for introspection
 | `VERIFY_CA` | Required with verification, with a notice that the host name is now checked too |
 | `REQUIRED`, `PREFERRED` | Required without verification, with a notice |
 | `DISABLED` | Off, with a warning for remote hosts |
+
+## PostgreSQL
+
+It meets the same contracts as MySQL: `Engine`, `Session` and `Canceller` in `db`, and `Language` in `sql`. The numbers are entries in `DECISIONS.md`.
+
+| Topic | What differs |
+| --- | --- |
+| Driver | A small client of ours on `postgres-protocol`, because `tokio-postgres` hides column types and the state of the transaction (121) |
+| Row limit | Rows come in groups from a portal, and a result is cut by not asking for more, not by a cancel, which would fail the open transaction (122, 130) |
+| TLS | Not possible before 9.3 (123) |
+| Objects | Names can repeat, so an object also has a `variant` (124). The definition of a table is put together here (125) |
+| Parsing | One parser in `sql/src/query` serves both dialects (127) |
+| Reads and writes | A function counts as a read only if it is on a list of those that never change data (128) |
+| Finding names | The current schema, `public` and `pg_catalog`. Nothing is underlined once a document mentions `search_path` (129) |
+| Which database | A URI or the form decides, and a known schema belongs to an engine and a database (131, 132) |
 
 ## Catalog and introspection
 
@@ -335,7 +351,7 @@ Tests split by what they need: a Mac, a database, or neither.
 | Job | Runs on | Covers |
 | --- | --- | --- |
 | Checks | Apple silicon macOS | Formatting, `clippy`, unit tests, UI tests without a window, release build |
-| Database | The owner’s Mac, with containers | MySQL 8.0, 8.4 and 9.7, SSH tunnel, TLS with a test certificate authority |
+| Database | The owner’s Mac, with containers | MySQL 8.0, 8.4 and 9.7, PostgreSQL 9.0, 9.6, 14 and 18, SSH tunnel, TLS with a test certificate authority |
 | Instruction counts | Linux | Completion and splitting |
 | Fuzzing | Linux, 10 minutes nightly | Lexer, splitter, completion, JDBC URI parser |
 | Supply chain | Linux, daily | `cargo deny` |

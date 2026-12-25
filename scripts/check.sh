@@ -16,6 +16,7 @@ start() {
 }
 start format cargo fmt --all --check
 start architecture scripts/check-arch.sh
+start documents scripts/check-docs.sh
 start clippy env CARGO_TARGET_DIR=target/clippy \
     cargo clippy --workspace --all-targets --locked -- -D warnings
 start tests cargo test --workspace --locked

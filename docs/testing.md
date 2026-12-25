@@ -2,7 +2,7 @@
 
 | Command | Covers | Needs |
 | --- | --- | --- |
-| `scripts/check.sh` | Format, architecture, `clippy`, all tests except the database ones, `cargo deny` | Nothing |
+| `scripts/check.sh` | Format, architecture, links between documents, `clippy`, all tests except the database ones, `cargo deny` | Nothing |
 | `scripts/db-tests.sh` | Sessions, tunnels, connection failures, the command-line tool, the window and a front end without one, on MySQL 8.0, 8.4 and 9.7 and PostgreSQL 9.0, 9.6, 14 and 18 | Docker |
 | `scripts/measure/run.sh` | Every performance target | A quiet Mac with a screen, and Docker |
 | `scripts/instructions.sh` | CPU instructions of completion and splitting | Docker, or Linux on arm64 with `valgrind` |

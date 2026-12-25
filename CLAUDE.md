@@ -14,12 +14,15 @@ When requirements conflict, choose in this order: never lose the user's work or 
 
 | File | Use |
 | --- | --- |
+| `docs/README.md` | **Read this first.** The big picture, what was done, what comes next, and which document to update when |
 | `docs/PRD.md` | What to build and why: behavior, scope, milestones |
 | `docs/TRD.md` | How to build it. Requirements have IDs (`ARC-1`, `CON-3`, `RUN-5`), which tasks cite |
 | `next-steps.md` | Checklist of what is done, in progress and next. Start here when asked to continue |
 | `docs/tasks/README.md` | Task index, order, and which tasks can run in parallel |
 | `docs/tasks/GATES.md` | Checks that must pass before the next milestone starts |
 | `DECISIONS.md` | Choices made where the PRD and TRD are silent or disagree |
+| `LATER.md` | Ideas for after version 1. Do not build them |
+| `EXTENDING.md`, `docs/testing.md` | How to add an engine or a theme, and how to test |
 
 The TRD wins on technical detail, the PRD on user-visible behavior and scope. `DECISIONS.md` overrides both where it says so.
 
@@ -27,10 +30,12 @@ The TRD wins on technical detail, the PRD on user-visible behavior and scope. `D
 
 Each agent works on one document from `docs/tasks/`. If none was named, choose it using the rules in `next-steps.md`.
 
-1. Read this file, `DECISIONS.md`, the task, and the PRD/TRD sections the task lists.
+1. Read this file, `docs/README.md`, `DECISIONS.md`, the task, and the PRD/TRD sections the task lists.
 2. Confirm that its dependencies are ticked in `next-steps.md`. If not, stop and say so. Mark the task `[~]` there.
 3. Edit only the paths under "Owns". If another crate's public interface must change, make the smallest change, record it in `DECISIONS.md` and mention it in your report. Other agents may be working in parallel.
 4. Commit in small steps with passing tests. When finished, fill in the task's `Report` section with measured numbers, including misses, then tick it in `next-steps.md`.
+
+A change without a task document follows the same rules. **Update the documents in the same commit as the code**; "Keeping this true" in `docs/README.md` says which. Work that the documents do not describe is not finished.
 
 Ask the owner before adding a feature, dropping a requirement or changing a fixed decision. When the documents are silent, choose the simpler option and append it to `DECISIONS.md`.
 
@@ -77,8 +82,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                       # everything except database tests
 cargo test -p raptor-sql some_test_name      # one test
 cargo deny check
-scripts/check.sh                             # format, architecture, clippy, tests and cargo deny together
+scripts/check.sh                             # format, architecture, documents, clippy, tests and cargo deny together
 scripts/check-arch.sh                        # forbidden crate links and color literals
+scripts/check-docs.sh                        # broken links and decision numbers in the documents
 scripts/db-tests.sh                          # MySQL and SSH containers; needs Docker (from M2-1)
 ```
 

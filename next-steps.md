@@ -1,6 +1,6 @@
 # Next steps
 
-The single record of what is done. If asked to "continue", start here.
+The single record of what is done. For the big picture, read [docs/README.md](docs/README.md) first. If asked to "continue", start here.
 
 1. If a task is marked `[~]`, check its branch and `Report` section. Resume it only if no other agent is working on it.
 2. Otherwise take the first `[ ]` item in the current milestone whose "after" items are all `[x]`. Never pass an unticked gate.
@@ -71,8 +71,10 @@ The single record of what is done. If asked to "continue", start here.
 
 ## Asked for by the owner after M5
 
-- [x] Query history, and copying in a format to choose (`DECISIONS.md` entries 111 to 118)
+- [x] Query history, and copying in a format to choose (`DECISIONS.md` entries 111 to 119)
 - [x] Favorite queries with a name and an alias (`DECISIONS.md` entries 135 to 139)
+- [x] Well-known themes and a choice of font (`DECISIONS.md` entries 133 and 134)
+- [x] An overview of the project for every agent, and a check of the documents (`docs/README.md`)
 
 ## PostgreSQL
 

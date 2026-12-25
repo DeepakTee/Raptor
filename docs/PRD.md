@@ -1,12 +1,12 @@
-# PRD: Raptor, a native MySQL client in Rust
+# PRD: Raptor, a native SQL client in Rust
 
-> PostgreSQL 9.0 and later was added after this was written. See `DECISIONS.md` entries 120 to 132.
+> Written for MySQL alone. PostgreSQL was added on 25 December 2026 (`DECISIONS.md` entries 120 to 132). The scope below includes it. Where a section names only MySQL, PostgreSQL behaves alike unless a decision says otherwise. For the current state, see the [overview](README.md).
 
 Dec 24, 2026 · @Deepak
 
 ## Summary
 
-Build a native macOS SQL client for MySQL, written in Rust, whose autocomplete is good enough to replace DataGrip for daily query writing. It should also feel faster than DataGrip in every interaction.
+Build a native macOS SQL client for MySQL and PostgreSQL, written in Rust, whose autocomplete is good enough to replace DataGrip for daily query writing. It should also feel faster than DataGrip in every interaction.
 
 The first user is a software engineer who writes MySQL queries at work every day. Free clients fall short for them mainly on table, column and join suggestions.
 
@@ -14,7 +14,7 @@ Six decisions are fixed:
 
 - **Rust throughout.** Speed is a selling point, so no Electron, webview or JavaScript runtime.
 - **macOS on Apple silicon only.** Support the lowest macOS version the libraries allow, expected to be 15. Do not spend time on Windows, Linux or Intel Macs.
-- **MySQL 8.0 and later only.** Build no other engine in version 1, but keep MySQL code behind the interfaces in Built to extend.
+- **MySQL 8.0 and later, and PostgreSQL 9.0 and later.** At first this was MySQL only. Build no further engine in version 1, and keep the code of each engine behind the interfaces in Built to extend.
 - **Every tab is a `.sql` file** that the user can Save As.
 - **Autocomplete everywhere**, driven by introspection of the connected server.
 - **Open source.** The repository will be public, so keep company names, hosts, schemas and data out of it.
@@ -27,7 +27,7 @@ Version 1 covers connecting, browsing the schema, writing SQL and reading result
 
 | Area | In version 1 | Not in version 1 |
 | --- | --- | --- |
-| Server | MySQL 8.0 and later | MariaDB, MySQL 5.7, other databases |
+| Server | MySQL 8.0 and later, PostgreSQL 9.0 and later | MariaDB, MySQL 5.7, other databases |
 | Connection | Connection form, optional JDBC URI, TLS, SSH tunnel, saved profiles | Cloud IAM login, SSH one-time codes, multi-host JDBC URIs |
 | Schema | Tables, views, columns, keys, indexes, routines, triggers | Visual table designer, ER diagrams |
 | Editor | Tabs, highlighting, autocomplete, find and replace | SQL formatter, refactoring, AI features |
@@ -79,21 +79,21 @@ The owner plans to add databases, connection types, themes and schema details la
 
 | To add later | Extension point | In version 1 |
 | --- | --- | --- |
-| PostgreSQL or another database | `Engine` interface in `db`: connect, run, cancel, introspect, list capabilities | MySQL only |
-| Another query language | `Language` interface in `sql`: split statements, highlight, complete, quote names | MySQL dialect only |
+| Another database | `Engine` interface in `db`: connect, run, cancel, introspect, list capabilities | MySQL and PostgreSQL |
+| Another query language | `Language` interface in `sql`: split statements, highlight, complete, quote names | MySQL and PostgreSQL dialects, which share one parser |
 | Another way to connect | `Transport` interface in `db`: opens a route to the server, whatever the engine | Direct and SSH |
 | More schema details | Independent introspection steps that each add to the catalog | The steps listed under Introspection |
-| Editor and app themes | Theme files with named colors, read at startup | Light, dark, and any file in the user’s themes folder |
+| Editor and app themes | Theme files with named colors, read at startup | Light, dark, sixteen well-known themes, and any file in the user’s themes folder |
 
-- **Capabilities, not names.** The UI asks what an engine supports, such as schemas, foreign keys or transactions. `ui` and `app` never check for MySQL by name.
-- **MySQL stays in its modules.** `mysql_async` types, MySQL error codes and `information_schema` queries never appear in `ui`, `app` or `catalog`.
+- **Capabilities, not names.** The UI asks what an engine supports, such as schemas, foreign keys or transactions. `ui` and `app` never check for an engine by name.
+- **Each engine stays in its modules.** Driver types, error codes and catalog queries never appear in `ui`, `app` or `catalog`.
 - **Catalog objects** have shared core fields, such as name, kind, parent and columns, plus a map of extra details. The UI can show an extra detail it does not know about.
 - **Results are not always rows.** The result type allows for a document result later, but version 1 builds only the table.
 - **Saved files carry a version number.** Profiles also record their engine and transport. Old files are upgraded, and unknown fields are kept.
 - **No colors in code.** Every color comes from the theme.
-- **Stop there.** Add no plugin system, dynamic loading or other interface without a use in version 1. Expect these interfaces to change when a second engine arrives.
+- **Stop there.** Add no plugin system, dynamic loading or other interface without a use in version 1.
 
-PostgreSQL should reuse most of the app. A NoSQL database can reuse connections, tabs and themes, but needs its own query language, completion and result view.
+A NoSQL database can reuse connections, tabs and themes, but needs its own query language, completion and result view.
 
 Keep a short `EXTENDING.md` with the steps for adding an engine, transport, introspection step and theme.
 
@@ -384,6 +384,12 @@ Follow macOS conventions, including the standard menu bar. macOS may reserve Ctr
 | New tab / close tab / reopen closed | Cmd+T / Cmd+W / Cmd+Shift+T |
 | Save / Save As / open | Cmd+S / Cmd+Shift+S / Cmd+O |
 | Go to table | Cmd+P |
+| Query history | Cmd+Y |
+| Add to favorites / list favorites | Cmd+D / Cmd+Shift+D |
+| Copy in a format to choose | Cmd+Shift+C |
+| Choose connection / schema | Cmd+K / Cmd+Shift+K |
+| Refresh schema | Cmd+R |
+| Go to schema / editor / results | Cmd+1 / Cmd+2 / Cmd+3 |
 | Command palette | Cmd+Shift+P |
 | Find / toggle comment | Cmd+F / Cmd+/ |
 | Show or hide schema tree | Cmd+B |

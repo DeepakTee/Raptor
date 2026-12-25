@@ -81,6 +81,7 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 
 ## More
 
+- [Overview](docs/README.md): what is done, what comes next, and all other documents
 - [Themes](docs/themes/README.md): how to write one
 - [EXTENDING.md](EXTENDING.md): adding an engine, a way to connect, or a schema detail
 - [docs/testing.md](docs/testing.md): the tests and the database lab
