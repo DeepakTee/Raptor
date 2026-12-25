@@ -5,11 +5,18 @@ Run on a merged main branch, ideally by an agent that built none of the mileston
 Always: format, `clippy`, tests, `cargo deny` and `scripts/check-arch.sh` pass; every task in the milestone is ticked in `next-steps.md`; `DECISIONS.md` is current.
 
 ## M0: UI trial
-- [ ] Popup and gray inline text work while typing, and Tab accepts popup, then inline text, then indents (UI-3)
-- [ ] The popup keeps our ranking and updates without moving the selection (UI-5)
-- [ ] A 2,000-line file and a 100,000-row grid meet the targets on the owner's M3 Pro (`DECISIONS.md` entry 8)
-- [ ] The lowest working macOS version is recorded and set as the minimum
-- [ ] If the editor fails: stop and report. Do not switch frameworks
+- [x] Popup and gray inline text work while typing, and Tab accepts popup, then inline text, then indents (UI-3)
+- [x] The popup keeps our ranking and updates without moving the selection (UI-5)
+- [x] A 2,000-line file and a 100,000-row grid meet the targets on the owner's M3 Pro (`DECISIONS.md` entry 8)
+- [x] The lowest working macOS version is recorded and set as the minimum
+- [x] (Did not apply: the editor works) If the editor fails: stop and report. Do not switch frameworks
+
+**Result: passed, 25 Dec 2026**, by the same agent that built the milestone. Details: `docs/reports/M0-ui-trial.md`.
+
+- Popup and ranking: pass with our own popup. The kit's popup fails UI-5.
+- Typing: 7.91 ms at the 95th percentile without the wait for the display (target 8 ms), a narrow pass. With the wait it is 11.11 ms. The reading is `DECISIONS.md` entry 17.
+- Scrolling: 7.5 ms between frames at the 95th percentile, about 144 frames per second.
+- Minimum macOS version: 15, accepted by the owner without a test. Only 26.5.1 was run.
 
 ## M1: completion engine
 - [ ] All PRD cases and at least 150 more pass

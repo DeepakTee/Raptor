@@ -17,12 +17,12 @@ The single record of what is done. If asked to "continue", start here.
 ## M0: foundation and UI trial
 
 - [x] [M0-1: Workspace and CI](docs/tasks/M0-1-workspace-ci.md)
-- [ ] [M0-2: UI trial](docs/tasks/M0-2-ui-trial.md) (after M0-1)
-- [ ] **M0 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+- [x] [M0-2: UI trial](docs/tasks/M0-2-ui-trial.md) (after M0-1)
+- [x] **M0 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ## M1: completion engine
 
-- [ ] [M1-1: Core contracts](docs/tasks/M1-1-contracts.md) (after M0 gate)
+- [~] [M1-1: Core contracts](docs/tasks/M1-1-contracts.md) (after M0 gate)
 - [ ] [M1-2: Catalog](docs/tasks/M1-2-catalog.md) (after M1-1)
 - [ ] [M1-3: Lexer, splitter and classifier](docs/tasks/M1-3-lexer.md) (after M1-1)
 - [ ] [M1-4: Completion test cases](docs/tasks/M1-4-completion-cases.md) (after M1-1)

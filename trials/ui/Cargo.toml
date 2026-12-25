@@ -1,0 +1,22 @@
+# Throwaway code for M0-2. Nothing here may be reused in the product.
+[workspace]
+
+[package]
+name = "raptor-ui-trial"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+gpui = { version = "=0.3.0", features = ["profiler"] }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "profiler"] }
+lsp-types = { version = "=0.97.0", features = ["proposed"] }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "test-support"] }
+
+[profile.release]
+lto = "thin"

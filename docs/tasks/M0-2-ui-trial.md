@@ -35,4 +35,10 @@ Reusable product code, visual design, and switching frameworks.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Verdict: go, with our own popup.** Full report: [M0-ui-trial.md](../reports/M0-ui-trial.md).
+
+- Built `trials/ui/` with 12 behavior tests and a measuring mode.
+- Typing in a 2,000-line file: 7.91 ms at the 95th percentile without the wait for the display, 11.11 ms with it. Target 8 ms (`DECISIONS.md` entry 17).
+- Scrolling 100,000 rows: about 144 frames per second.
+- The kit's popup resets the selection on update, so M3-3 must draw its own.
+- Not tested: any macOS version other than 26.5.1, input methods, VoiceOver.

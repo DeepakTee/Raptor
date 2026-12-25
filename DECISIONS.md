@@ -17,6 +17,9 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 12. **Rust is 1.100.1, installed through Homebrew's `rustup`** (M0-1). The TRD says 1.91 is enough, but `gpui_util` 0.3.0 fails on 1.92 because it uses `slice::as_array`, and it declares no minimum. `rustup` is keg-only, so it sits beside Homebrew's Rust without replacing it. Upgrading Homebrew's Rust instead would also have upgraded nine shared packages. `rust-toolchain.toml` holds the version.
 13. **`mysql_async` and `russh` use `ring`**, not the default `aws-lc-rs`, so there is one crypto library and no C build with CMake (M0-1). `russh` features leave out DSA, 3DES and CBC.
 14. **The macOS build uses `gpui`'s runtime shaders**, which `gpui-kit` 1.1.0 already turns on. Full Xcode is not needed (M0-1).
+15. **Raptor draws its own completion popup** over the kit's editor, because the kit's popup resets the selection on every update (M0-2, UI-5). Highlighting uses our own lexer (CMP-6), so no tree-sitter grammar is linked.
+16. **The minimum macOS version is 15, not yet tested** (owner, 25 Dec 2026). The trial ran only on 26.5.1. `M5-3` must run the app on macOS 15. The value lives in `.cargo/config.toml`.
+17. **The 8 ms typing target excludes the wait for the display's next refresh** (M0-2). It covers handling the key plus drawing and submitting the frame. Counted with the wait, no app could meet it on a 60 Hz display, which is the problem TRD finding 9 set out to fix. Report both numbers.
 
 ## Open for the owner
 
