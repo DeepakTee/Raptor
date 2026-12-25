@@ -46,10 +46,10 @@ The single record of what is done. If asked to "continue", start here.
 
 ## M3: editor and tabs
 
-- [~] [M3-1: Window shell and themes](docs/tasks/M3-1-shell-themes.md) (after M2 gate)
+- [x] [M3-1: Window shell and themes](docs/tasks/M3-1-shell-themes.md) (after M2 gate)
 - [x] [M3-2: File storage](docs/tasks/M3-2-file-storage.md) (after M2 gate)
-- [ ] [M3-3: Editor and live completion](docs/tasks/M3-3-editor.md) (after M3-1)
-- [ ] [M3-4: Tabs and session restore](docs/tasks/M3-4-tabs.md) (after M3-1, M3-2)
+- [x] [M3-3: Editor and live completion](docs/tasks/M3-3-editor.md) (after M3-1)
+- [~] [M3-4: Tabs and session restore](docs/tasks/M3-4-tabs.md) (after M3-1, M3-2)
 - [ ] [M3-5: Connection form and schema tree](docs/tasks/M3-5-connection-tree.md) (after M3-1)
 - [ ] **M3 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 

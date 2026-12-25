@@ -1,0 +1,143 @@
+//! Small parts that every screen shares.
+
+use gpui_kit::{
+    prelude::{FluentBuilder as _, *},
+    *,
+};
+
+use crate::theme::{ActiveLook as _, CORNER, ROW};
+
+pub use gpui_kit::base::input::InputEvent;
+pub use gpui_kit::component::input::{Input, InputState};
+
+/// A text field of one line.
+pub fn field(state: &Entity<InputState>, cx: &App) -> Input {
+    Input::new(state).h(ROW).text_size(cx.look().size)
+}
+
+/// How much a button matters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Weight {
+    /// The usual one.
+    #[default]
+    Plain,
+    /// What Enter does.
+    Main,
+}
+
+/// A button with a word on it. Works with the mouse, Tab, Space and Enter.
+#[derive(IntoElement)]
+pub struct TextButton {
+    id: ElementId,
+    label: SharedString,
+    weight: Weight,
+    enabled: bool,
+    focus: Option<FocusHandle>,
+    #[allow(clippy::type_complexity)]
+    click: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App)>>,
+}
+
+impl TextButton {
+    /// A button.
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            weight: Weight::Plain,
+            enabled: true,
+            focus: None,
+            click: None,
+        }
+    }
+
+    /// Makes it stand out.
+    pub fn main(mut self) -> Self {
+        self.weight = Weight::Main;
+        self
+    }
+
+    /// Whether it can be used.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Uses this handle for the focus.
+    pub fn focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
+        self
+    }
+
+    /// What it does.
+    pub fn on_click(mut self, click: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.click = Some(std::rc::Rc::new(click));
+        self
+    }
+}
+
+impl RenderOnce for TextButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.colors();
+        let own = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle());
+        let focus = self.focus.unwrap_or_else(|| own.read(cx).clone()).tab_stop(self.enabled);
+        let focused = focus.is_focused(window);
+        let main = self.weight == Weight::Main && self.enabled;
+        let click = self.click.filter(|_| self.enabled);
+        div()
+            .id(self.id)
+            .test_support()
+            .role(Role::Button)
+            .aria_label(self.label.clone())
+            .track_focus(&focus)
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .h(ROW)
+            .px_3()
+            .rounded(CORNER)
+            .border_1()
+            .border_color(if focused || main { colors.accent } else { colors.line })
+            // The accent color itself cannot show the focus on an accent button.
+            .when(focused && main, |this| this.border_color(colors.text))
+            .when(main, |this| this.bg(colors.accent).text_color(colors.on_accent))
+            .when(!main, |this| this.text_color(colors.text))
+            .when(!self.enabled, |this| this.text_color(colors.muted))
+            .when(self.enabled && !main, |this| this.hover(move |style| style.bg(colors.hover)))
+            .when_some(click, |this, click| {
+                // Also hears Enter and Space while it has the focus.
+                this.on_click(move |_, window, cx| click(window, cx))
+            })
+            .child(self.label)
+    }
+}
+
+/// A sentence in the middle of an empty area, with buttons below.
+pub fn empty_state(text: impl Into<SharedString>, buttons: Vec<TextButton>, cx: &App) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .p_4()
+        .text_color(cx.colors().muted)
+        .child(div().text_center().child(text.into()))
+        .when(!buttons.is_empty(), |this| this.child(div().flex().gap_2().children(buttons)))
+}
+
+/// A box above the rest of the window, for a list or a form.
+pub fn floating(cx: &App) -> Div {
+    let colors = cx.colors();
+    div()
+        .occlude()
+        .flex()
+        .flex_col()
+        .bg(colors.popover)
+        .text_color(colors.text)
+        .border_1()
+        .border_color(colors.line)
+        .rounded(CORNER)
+        .overflow_hidden()
+}

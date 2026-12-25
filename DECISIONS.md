@@ -67,6 +67,16 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 56. **An empty scratch file is deleted when it is closed**, instead of going to the closed list (M3-2).
 57. **A file over 64 MB is not opened, and a file that is not UTF-8 is read as UTF-16 if it is marked so, else as Latin-1**, read-only (M3-2).
 58. **M3-2 was done before M3-1**, because the window restores its layout from the session file.
+59. **Files, session and settings are one command, `File(...)`**, which runs on its own thread, in order, and only for the window (M3-1).
+60. **A theme file is TOML, and only names what it changes.** The rest comes from the built-in theme of the same appearance. A misspelled name is an error, so that it does not go unnoticed (M3-1).
+61. **The bundled font is JetBrains Mono without ligatures** (2.304, Open Font License), so that `!=` and `>=` look as typed (M3-1).
+62. **Events wait at most 8 ms for the next batch**, one frame at 120 Hz. The first after a pause is applied at once (CNC-5, M3-1).
+63. **Shortcuts the PRD does not list**: Cmd+1/2/3 for tree, editor and results, Ctrl+Tab between tabs, Cmd+K and Cmd+Shift+K to choose connection and schema, Cmd+R to refresh the schema, Cmd+plus, minus and 0 for text size (M3-1).
+
+64. **The suggestion list is ours; the kit's stays empty (M3-3).** The kit's list loses the selection when it is updated (UI-5). Our provider always answers it with nothing and draws our own list. Gray text still goes through the kit, which already handles Tab for it.
+65. **One `Inspect` command per document state (M3-3).** It returns tokens, statements and unknown names together. Only one runs at a time per editor; until it answers, colors and underlines move with the text.
+66. **A Tab or Enter that comes before its list waits for it (M3-3).** The alternative is to take a suggestion for the word as it was one letter ago. If the answer has no suggestion, or the user types on, the key still does its usual work, so an Enter is never lost.
+67. **Pasting opens no list, and deleting only updates an open one (M3-3).** The PRD names typing as the trigger.
 
 ## Open for the owner
 

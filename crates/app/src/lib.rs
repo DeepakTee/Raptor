@@ -19,7 +19,7 @@ mod service;
 
 pub use self::core::{Dialect, EngineKind, Timing};
 pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, TabId};
-pub use event::{CellValue, Event, EventKind, Refusal, ServiceError};
+pub use event::{CellValue, Event, EventKind, Inspection, Refusal, ServiceError};
 pub use files::{
     FileCommand, FileEvent, KeepText, OpenFile, ReadSettings, Restored, SaveProblem, SaveText,
 };

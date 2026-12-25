@@ -2,7 +2,7 @@ use std::{fmt, time::SystemTime};
 
 use raptor_catalog::{CatalogVersion, ObjectDef};
 use raptor_db::{ColumnMeta, DbError, RunSummary};
-use raptor_sql::{CompletionList, StatementKind};
+use raptor_sql::{CompletionList, Diagnostic, StatementKind, StatementSpan, Token};
 use raptor_store::Profile;
 use serde::{Deserialize, Serialize};
 
@@ -78,6 +78,8 @@ pub enum EventKind {
     },
     /// The answer to `Complete`.
     Completed(CompletionList),
+    /// The answer to `Inspect`.
+    Inspected(Box<Inspection>),
     /// The answer to `Describe`.
     Described(Box<ObjectDef>),
     /// A result set begins.
@@ -128,6 +130,7 @@ impl fmt::Debug for EventKind {
             Self::Connected { .. } => f.write_str("Connected"),
             Self::CatalogChanged { .. } => f.write_str("CatalogChanged"),
             Self::Completed(_) => f.write_str("Completed"),
+            Self::Inspected(_) => f.write_str("Inspected"),
             Self::Described(_) => f.write_str("Described"),
             Self::ResultStarted { .. } => f.write_str("ResultStarted"),
             Self::RowsStored { .. } => f.write_str("RowsStored"),
@@ -136,6 +139,19 @@ impl fmt::Debug for EventKind {
             Self::Failed(error) => f.debug_tuple("Failed").field(error).finish(),
         }
     }
+}
+
+/// What is known about a document.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Inspection {
+    /// Copied from the command.
+    pub document_version: u64,
+    /// Every token, for its color. They touch and cover all of the text.
+    pub tokens: Vec<Token>,
+    /// The statements, in order.
+    pub statements: Vec<StatementSpan>,
+    /// Names that certainly do not exist.
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 /// A value from a result. Numbers are text, so that none loses a digit (API-4).

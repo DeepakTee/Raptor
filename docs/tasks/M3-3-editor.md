@@ -36,4 +36,22 @@ Tab strip and file handling.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built: the editor wrapper (`crates/ui/src/editor/`), our own suggestion list, gray inline text without a pause, colors from our lexer, underlines for unknown names, comment toggle, find and replace (the kit's), and recording of accepted suggestions. Pictures: `docs/reports/images/M3-3-light.png` and `M3-3-dark.png`.
+
+Measured on the owner's M3 Pro, release build, 2,000-line file, large sample schema, 696 keys 43 ms apart (`cargo run --release -p raptor-ui --example measure_typing`):
+
+| | Median | 95% | Worst | Target |
+| --- | --- | --- | --- | --- |
+| Key press to frame, main thread | 4.16 ms | 5.84 ms | 7.76 ms | 8 ms |
+| Key press to suggestions drawn (485 keys) | 9.14 ms | 12.31 ms | 15.72 ms | none |
+
+These were taken without a screen. They leave out the graphics chip and the wait for the display, so they are not directly comparable with the 7.91 ms of the M0 trial, which includes submitting the frame. A visible window is still to be measured (M5-2).
+
+Tests: 19 window tests type into the real editor with the real service and cover the triggers, the key rules, texts and comments, schemas that arrive while the list is open, and keys that come faster than answers. Unit tests cover the comment toggle, the list and how colors and underlines move.
+
+Not tested: input methods for other scripts, VoiceOver, the mouse in the list, and scrolling to a line (M3-4 uses it first).
+
+For other tasks:
+- `SqlEditor::{new, text, version, cursor, selection, select, replace_all, insert, first_line, scroll_to, set_read_only, set_source, statements}` and `EditorEvent::{Changed, Moved}`.
+- `statements()` is `None` until the last change has been looked at. M4 must wait for it before running.
+- New in `app`: `Command::Inspect` and `EventKind::Inspected`. `LocalService::learn` exists for tests only.

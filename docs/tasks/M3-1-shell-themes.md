@@ -35,4 +35,25 @@ Editor, tree, tabs and grid content.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built in `crates/ui`: the window, themes, action registry, menu bar, command palette, status bar, shared controls and the event bridge. Placeholders stand for the tree, editor and results.
+
+Also built in `crates/app`: `Command::File`, through which the window reaches files, session, settings and themes (M3-2), on a thread of its own.
+
+| Light | Dark |
+| --- | --- |
+| ![Light theme](../reports/images/M3-1-light.png) | ![Dark theme](../reports/images/M3-1-dark.png) |
+
+- 6 window tests and 8 unit tests pass without a screen, on the real service: palette, arrows, focus after closing, shortcuts against the PRD's table, themes, text size, layout.
+- A new theme file appears in "Choose Theme" without a restart. A wrong one is named with its line or color.
+- A test computes the contrast of every text color on every background it stands on, in both themes: at least 4.5:1.
+- 500 commands (1,000 events) reach the window in at most 5 steps (CNC-5).
+- The real binary starts, and a second launch hands over to the first and ends.
+- `cargo run -p raptor-ui --example screenshots -- FOLDER` draws the window without a screen, with real fonts.
+
+For other tasks:
+
+- `Backend::send` starts a job and hands its events to a closure. `Backend` also emits every event.
+- Add an action to `actions.rs` and a handler to a view. Menus, palette and shortcut follow. The palette shows only actions that something handles.
+- Window tests use plain `#[test]`: the kit's own attribute refuses the service's threads.
+
+Not checked by a person: dragging the window by its top strip, VoiceOver, and the look on a real screen.

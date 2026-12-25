@@ -1,5 +1,13 @@
 //! Starts the app.
 
-fn main() {
-    println!("{} has no window yet.", raptor_app::PRODUCT_NAME);
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    match raptor_ui::run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            eprintln!("{problem}");
+            ExitCode::FAILURE
+        }
+    }
 }

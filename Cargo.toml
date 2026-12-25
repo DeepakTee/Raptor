@@ -20,6 +20,7 @@ raptor-store = { path = "crates/store" }
 # TRD "Pinned stack". gpui-kit pins gpui exactly; upgrade them together and only
 # between milestones.
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+lsp-types = "=0.97.0"
 keyring = "=4.2.0"
 mysql_async = { version = "=0.37.1", default-features = false, features = ["default-rustls-ring"] }
 russh = { version = "=0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
@@ -40,6 +41,7 @@ tokio = { version = "=1.55.0", features = ["rt-multi-thread", "net", "time", "sy
 toml = "=1.2.3"
 
 # Tests only.
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
 pollster = "=1.0.3"
 proptest = "=1.12.0"

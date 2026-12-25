@@ -159,6 +159,17 @@ pub enum Command {
         /// Why completion was asked for.
         trigger: CompletionTrigger,
     },
+    /// Read a whole document: its colors, statements and errors.
+    Inspect {
+        /// The profile whose schema to use, if the tab has one.
+        profile: Option<ProfileId>,
+        /// The tab's default schema.
+        current_schema: Option<String>,
+        /// The whole document.
+        text: String,
+        /// Returned with the result, so a late one can be dropped.
+        document_version: u64,
+    },
     /// The user accepted a suggestion. It ranks higher from now on.
     Accept {
         /// The profile it came from.
@@ -222,6 +233,7 @@ impl fmt::Debug for Command {
             Self::Refresh { .. } => "Refresh",
             Self::Describe { .. } => "Describe",
             Self::Complete { .. } => "Complete",
+            Self::Inspect { .. } => "Inspect",
             Self::RunStatement { .. } => "RunStatement",
             Self::Cancel { .. } => "Cancel",
             Self::FetchRows { .. } => "FetchRows",

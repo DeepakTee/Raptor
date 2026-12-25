@@ -1,0 +1,39 @@
+# The built-in dark theme.
+appearance = "dark"
+
+[colors]
+background = "#1b1c1f"
+panel = "#222327"
+popover = "#26272c"
+line = "#33353b"
+text = "#e3e4e8"
+muted = "#9a9da6"
+accent = "#6ea1f5"
+on_accent = "#14161a"
+hover = "#2c2e33"
+selection = "#2b3f63"
+error = "#f08080"
+warning = "#e3b155"
+success = "#7cc995"
+scrollbar = "#4a4c54"
+current_line = "#212226"
+found = "#5c4a1c"
+
+[syntax]
+keyword = "#82aef7"
+function = "#c79bf0"
+text = "#8fcf9f"
+number = "#eba57a"
+comment = "#8e929c"
+operator = "#b6b9c2"
+variable = "#e29ad6"
+quoted = "#e3e4e8"
+
+[labels]
+red = "#f08080"
+orange = "#eba57a"
+yellow = "#e3c765"
+green = "#7cc995"
+blue = "#6ea1f5"
+purple = "#c79bf0"
+gray = "#a4a7b0"

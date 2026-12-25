@@ -1,0 +1,41 @@
+# The built-in light theme. To make your own, copy this file into the themes
+# folder in Raptor's settings folder and change what you like. Colors that you
+# leave out come from the built-in theme of the same appearance.
+appearance = "light"
+
+[colors]
+background = "#ffffff"
+panel = "#f7f7f8"
+popover = "#ffffff"
+line = "#e4e4e7"
+text = "#1f2024"
+muted = "#686b74"
+accent = "#2f6fdb"
+on_accent = "#ffffff"
+hover = "#eeeef0"
+selection = "#dce8fb"
+error = "#c02f2f"
+warning = "#8f5b00"
+success = "#247a42"
+scrollbar = "#c4c4ca"
+current_line = "#f7f7f8"
+found = "#fde9b0"
+
+[syntax]
+keyword = "#2459b8"
+function = "#7a3fb0"
+text = "#247a42"
+number = "#a3470f"
+comment = "#6b6f78"
+operator = "#4a4d55"
+variable = "#96378a"
+quoted = "#1f2024"
+
+[labels]
+red = "#c02f2f"
+orange = "#a85311"
+yellow = "#856404"
+green = "#247a42"
+blue = "#2861c4"
+purple = "#7a3fb0"
+gray = "#5f626b"

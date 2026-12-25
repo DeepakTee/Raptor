@@ -19,8 +19,8 @@ use raptor_store::{
 };
 
 use crate::{
-    Command, EventKind, EventStream, JobId, PRODUCT_NAME, ProfileId, Request, Secret, Service,
-    ServiceError, Timing,
+    Command, EventKind, EventStream, Inspection, JobId, PRODUCT_NAME, ProfileId, Request, Secret,
+    Service, ServiceError, Timing,
     connection::{Connection, Todo, Work},
     core::{Core, EngineKind, Files, Known},
     jobs::{Progress, Stop, lock, panicked},
@@ -126,6 +126,21 @@ impl LocalService {
         self.core.catalog(profile)
     }
 
+    /// Changes a profile's schema as reading it from a server would. For tests.
+    #[cfg(feature = "samples")]
+    pub fn learn(&self, profile: &ProfileId, delta: raptor_catalog::CatalogDelta) {
+        let (job, stop) = self.core.jobs.start();
+        let default = self.core.engines.first().map(|(name, _)| name.clone()).unwrap_or_default();
+        lock(&self.core.known)
+            .entry(profile.clone())
+            .or_insert_with(|| Known::new(&default, CatalogSnapshot::default(), None));
+        self.core.jobs.run(job, || {
+            drop(stop);
+            self.core.publish(job, profile, delta, None);
+            Ok(Progress::Done)
+        });
+    }
+
     /// The kinds of database, by the name that profiles use, and what each can do.
     pub fn engines(&self) -> Vec<(String, Capabilities)> {
         let engines = self.core.engines.iter();
@@ -165,7 +180,10 @@ impl Service for LocalService {
     fn submit(&self, request: Request) -> JobId {
         let (job, stop) = self.core.jobs.start();
         let core = self.core.clone();
-        let quick = matches!(request.command, Command::Complete { .. } | Command::Describe { .. });
+        let quick = matches!(
+            request.command,
+            Command::Complete { .. } | Command::Describe { .. } | Command::Inspect { .. }
+        );
         if let Command::Complete { .. } = request.command {
             let older = lock(&core.completing).insert(request.actor, stop.clone());
             if let Some(older) = older {
@@ -328,6 +346,18 @@ impl Core {
                 let found = catalog.schema(&schema).and_then(|s| s.object(&object));
                 let def = found.ok_or(ServiceError::NotFound)?.def();
                 self.jobs.emit(job, EventKind::Described(Box::new(def)));
+            }
+            Command::Inspect { profile, current_schema, text, document_version } => {
+                let known = profile.as_ref().and_then(|p| lock(&self.known).get(p).cloned());
+                let catalog = known.map(|k| k.catalog.snapshot()).unwrap_or_default();
+                let language = self.language(profile.as_ref()).ok_or(ServiceError::NotFound)?;
+                let inspection = Inspection {
+                    document_version,
+                    tokens: language.tokens(&text),
+                    statements: language.split(&text),
+                    diagnostics: language.diagnose(&text, current_schema.as_deref(), &catalog),
+                };
+                self.jobs.emit(job, EventKind::Inspected(Box::new(inspection)));
             }
             Command::Complete {
                 profile,
