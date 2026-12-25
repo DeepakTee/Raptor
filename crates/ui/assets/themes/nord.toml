@@ -1,0 +1,40 @@
+# Nord. Colors from Nord by Sven Greb (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "dark"
+
+[colors]
+background = "#2e3440"
+panel = "#2b303b"
+popover = "#3b4252"
+line = "#434c5e"
+text = "#d8dee9"
+muted = "#a7b0c0"
+accent = "#88c0d0"
+on_accent = "#2e3440"
+hover = "#3b4252"
+selection = "#434c5e"
+error = "#d9a0a6"
+warning = "#ebcb8b"
+success = "#a3be8c"
+scrollbar = "#4c566a"
+current_line = "#343b49"
+found = "#5c5236"
+
+[syntax]
+keyword = "#8ba8c6"
+function = "#88c0d0"
+text = "#a3be8c"
+number = "#bd9bb6"
+comment = "#9ca6b9"
+operator = "#8ba8c6"
+variable = "#d69682"
+quoted = "#d8dee9"
+
+[labels]
+red = "#cd848b"
+orange = "#d08770"
+yellow = "#ebcb8b"
+green = "#a3be8c"
+blue = "#81a1c1"
+purple = "#b48ead"
+gray = "#a7b0c0"

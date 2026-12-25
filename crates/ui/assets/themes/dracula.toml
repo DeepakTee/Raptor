@@ -1,0 +1,40 @@
+# Dracula. Colors from the Dracula Theme (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "dark"
+
+[colors]
+background = "#282a36"
+panel = "#21222c"
+popover = "#21222c"
+line = "#424450"
+text = "#f8f8f2"
+muted = "#a9b0cf"
+accent = "#bd93f9"
+on_accent = "#282a36"
+hover = "#343746"
+selection = "#44475a"
+error = "#ff7676"
+warning = "#ffb86c"
+success = "#50fa7b"
+scrollbar = "#565a72"
+current_line = "#2f313e"
+found = "#6b5420"
+
+[syntax]
+keyword = "#ff79c6"
+function = "#50fa7b"
+text = "#f1fa8c"
+number = "#bd93f9"
+comment = "#8d99bd"
+operator = "#ff79c6"
+variable = "#ffb86c"
+quoted = "#f8f8f2"
+
+[labels]
+red = "#ff5555"
+orange = "#ffb86c"
+yellow = "#f1fa8c"
+green = "#50fa7b"
+blue = "#8be9fd"
+purple = "#bd93f9"
+gray = "#a9b0cf"

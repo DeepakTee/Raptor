@@ -32,7 +32,7 @@ Version 1 covers connecting, browsing the schema, writing SQL and reading result
 | Schema | Tables, views, columns, keys, indexes, routines, triggers | Visual table designer, ER diagrams |
 | Editor | Tabs, highlighting, autocomplete, find and replace | SQL formatter, refactoring, AI features |
 | Results | Virtualized grid, copy in several formats, sort of loaded rows, CSV export, query history | Editing cells, charts |
-| App | Light and dark themes, user theme files, session restore | Windows, Linux, Intel Macs, plugins, sync, accounts, telemetry |
+| App | Light and dark themes, well-known themes, a choice of font, user theme files, session restore | Windows, Linux, Intel Macs, plugins, sync, accounts, telemetry |
 
 Do not build anything in the right-hand column, even if it looks quick. Record the idea in the repository’s `LATER.md` instead.
 

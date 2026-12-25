@@ -1,0 +1,40 @@
+# Tokyo Night. Colors from Tokyo Night by Enkia (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "dark"
+
+[colors]
+background = "#1a1b26"
+panel = "#16161e"
+popover = "#16161e"
+line = "#292e42"
+text = "#a9b1d6"
+muted = "#8588a3"
+accent = "#7aa2f7"
+on_accent = "#16161e"
+hover = "#20222c"
+selection = "#2b3048"
+error = "#f7768e"
+warning = "#e0af68"
+success = "#9ece6a"
+scrollbar = "#3b3e52"
+current_line = "#1e202e"
+found = "#4a3c1e"
+
+[syntax]
+keyword = "#bb9af7"
+function = "#7aa2f7"
+text = "#9ece6a"
+number = "#ff9e64"
+comment = "#7f87ac"
+operator = "#89ddff"
+variable = "#7dcfff"
+quoted = "#c0caf5"
+
+[labels]
+red = "#f7768e"
+orange = "#ff9e64"
+yellow = "#e0af68"
+green = "#9ece6a"
+blue = "#7aa2f7"
+purple = "#bb9af7"
+gray = "#7b7f9b"

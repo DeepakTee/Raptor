@@ -1,5 +1,5 @@
 //! Draws the window without a screen and writes pictures of it:
-//! `cargo run -p raptor-ui --example screenshots -- FOLDER`
+//! `cargo run -p raptor-ui --example screenshots -- FOLDER [THEME…]`
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -36,7 +36,11 @@ SELECT * FROM ordrs";
 fn main() {
     let folder = PathBuf::from(std::env::args_os().nth(1).expect("the folder for the pictures"));
     std::fs::create_dir_all(&folder).expect("a folder that can be written");
-    for theme in ["light", "dark"] {
+    let mut themes: Vec<String> = std::env::args().skip(2).collect();
+    if themes.is_empty() {
+        themes = vec!["light".into(), "dark".into()];
+    }
+    for theme in &themes {
         let root = tempfile::tempdir().expect("a folder");
         std::fs::write(root.path().join("ssh_config"), "Host bastion bastion-eu\n")
             .expect("a file");
@@ -57,7 +61,7 @@ fn main() {
             raptor_ui::init(service, cx);
         });
         let mut read = ReadSettings::default();
-        read.settings.theme = theme.into();
+        read.settings.theme = theme.clone();
         let restored = Restored { settings: read, ..Restored::default() };
         let mut opened = None;
         let window = cx

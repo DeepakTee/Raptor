@@ -1,0 +1,40 @@
+# Solarized Dark. Colors from Solarized by Ethan Schoonover (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "dark"
+
+[colors]
+background = "#002b36"
+panel = "#073642"
+popover = "#073642"
+line = "#164450"
+text = "#aeb9b9"
+muted = "#94a3a4"
+accent = "#3194da"
+on_accent = "#002b36"
+hover = "#0a3c49"
+selection = "#134e60"
+error = "#eb8c8b"
+warning = "#d29f00"
+success = "#9ab100"
+scrollbar = "#35545d"
+current_line = "#073642"
+found = "#4d4310"
+
+[syntax]
+keyword = "#8ea300"
+function = "#47a0de"
+text = "#2caaa0"
+number = "#e176aa"
+comment = "#869da4"
+operator = "#8c9c9d"
+variable = "#eb7949"
+quoted = "#93a1a1"
+
+[labels]
+red = "#e87876"
+orange = "#eb7949"
+yellow = "#c19200"
+green = "#8ea300"
+blue = "#47a0de"
+purple = "#9094d3"
+gray = "#8c9c9d"

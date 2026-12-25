@@ -62,13 +62,41 @@ fn a_new_theme_file_needs_no_restart() {
     app.type_text("choose theme");
     app.keys("enter");
     app.wait("the themes", |view, _| view.picker().is_some());
-    assert_eq!(app.labels(), ["Like the system", "light", "dark", "night"]);
+    let labels = app.labels();
+    assert_eq!(labels[..3], ["Like the system", "light", "dark"]);
+    assert_eq!(labels.last().unwrap(), "night");
     app.type_text("night");
     app.keys("enter");
     assert_eq!(theme(&mut app), "night");
     app.settle();
     let saved = fs::read_to_string(app.path().join("config/settings.toml")).unwrap();
     assert!(saved.contains("theme = \"night\""));
+}
+
+#[test]
+fn a_well_known_theme_and_a_font_can_be_chosen() {
+    let mut app = start(folder());
+    let font = |app: &mut App| app.cx.update(|_, cx| cx.look().code_font.to_string());
+    let mut choose = |action: &str, name: &str| {
+        app.keys("cmd-shift-p");
+        app.type_text(action);
+        app.keys("enter");
+        app.wait("the list", |view, _| view.picker().is_some());
+        app.type_text(name);
+        assert_eq!(app.labels()[0], name);
+        app.keys("enter");
+        app.settle();
+        let saved = fs::read_to_string(app.path().join("config/settings.toml")).unwrap();
+        (theme(&mut app), font(&mut app), saved)
+    };
+    let (theme, _, _) = choose("choose theme", "Solarized Dark");
+    assert_eq!(theme, "Solarized Dark");
+    let (theme, font, saved) = choose("choose font", "Menlo");
+    assert_eq!((&*theme, &*font), ("Solarized Dark", "Menlo"));
+    assert!(saved.contains("editor_font = \"Menlo\""), "{saved}");
+    let (_, font, saved) = choose("choose font", "JetBrains Mono NL");
+    assert_eq!(font, "JetBrains Mono NL");
+    assert!(saved.contains("editor_font = \"\""), "{saved}");
 }
 
 #[test]

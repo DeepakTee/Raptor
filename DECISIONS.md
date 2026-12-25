@@ -149,6 +149,11 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 131. **A pasted URI chooses the kind of database** by how it starts. The form also has a choice, and a field for the database, which PostgreSQL needs and MySQL does not.
 132. **A known schema belongs to an engine and a database.** If a profile is changed to another one, the old schema is not shown, neither from memory nor from the cache on disk.
 
+## Themes and fonts
+
+133. **Sixteen well-known themes come with the app**, which the owner asked for. The editor's background and the hues of text are the originals'; some shades for hovering, selections and lines are ours. Where a color misses the 4.5:1 of the PRD, only its lightness differs; Solarized, Atom One Light and Catppuccin Latte differ most.
+134. **The font list shows installed fixed-width fonts**, and the bundled one first. It asks Core Text (`core-text`, which `gpui` already uses) in the background. The interface keeps the system font.
+
 ## Open for the owner
 
 - License. Needed before the first public commit.

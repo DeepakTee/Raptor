@@ -1,0 +1,40 @@
+# Monokai. Colors from the Monokai theme of Visual Studio Code (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "dark"
+
+[colors]
+background = "#272822"
+panel = "#1e1f1c"
+popover = "#1e1f1c"
+line = "#414339"
+text = "#f8f8f2"
+muted = "#a59f85"
+accent = "#66d9ef"
+on_accent = "#272822"
+hover = "#34352d"
+selection = "#4d4e42"
+error = "#fb6b9f"
+warning = "#e6db74"
+success = "#a6e22e"
+scrollbar = "#5b5c50"
+current_line = "#30312a"
+found = "#6b5a14"
+
+[syntax]
+keyword = "#fb6299"
+function = "#66d9ef"
+text = "#e6db74"
+number = "#ae81ff"
+comment = "#9d9986"
+operator = "#fb6299"
+variable = "#fd971f"
+quoted = "#f8f8f2"
+
+[labels]
+red = "#f9337a"
+orange = "#fd971f"
+yellow = "#e6db74"
+green = "#a6e22e"
+blue = "#66d9ef"
+purple = "#ae81ff"
+gray = "#a59f85"

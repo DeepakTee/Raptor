@@ -57,6 +57,8 @@ entries! {
     ShowPalette, "Command Palette…", App, ["cmd-shift-p"];
     /// Lists the themes.
     ChooseTheme, "Choose Theme…", App, [];
+    /// Lists the fonts for the editor and the results.
+    ChooseFont, "Choose Font…", App, [];
     /// Hides the app.
     Hide, "Hide Raptor", App, ["cmd-h"];
     /// Ends the app.

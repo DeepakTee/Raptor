@@ -9,6 +9,7 @@ pub mod connections;
 pub mod controls;
 pub mod dialog;
 pub mod editor;
+mod fonts;
 pub mod picker;
 pub mod results;
 pub mod schema_tree;

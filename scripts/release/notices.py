@@ -47,6 +47,9 @@ for package in sorted((packages[i] for i in found), key=lambda p: (p["name"], p[
 texts[(root / "crates/ui/assets/fonts/OFL.txt").read_text().strip()].append(
     "JetBrains Mono, the font of the editor (OFL-1.1)")
 
+themes = (root / "crates/ui/assets/themes/THEMES.txt").read_text().strip()
+texts[themes].append("The colors of the well-known themes (MIT)")
+
 print("Raptor contains software by others, under these licenses.\n")
 for text, names in sorted(texts.items(), key=lambda item: item[1][0].lower()):
     print("=" * 78)

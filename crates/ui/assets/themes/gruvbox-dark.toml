@@ -1,0 +1,40 @@
+# Gruvbox Dark. Colors from Gruvbox by Pavel Pertsev (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "dark"
+
+[colors]
+background = "#282828"
+panel = "#1d2021"
+popover = "#32302f"
+line = "#504945"
+text = "#ebdbb2"
+muted = "#afa18e"
+accent = "#83a598"
+on_accent = "#282828"
+hover = "#3c3836"
+selection = "#504945"
+error = "#fc7c6d"
+warning = "#fabd2f"
+success = "#b8bb26"
+scrollbar = "#665c54"
+current_line = "#32302f"
+found = "#6b4e10"
+
+[syntax]
+keyword = "#fc6958"
+function = "#8ec07c"
+text = "#b8bb26"
+number = "#d3869b"
+comment = "#a39689"
+operator = "#ebdbb2"
+variable = "#83a598"
+quoted = "#ebdbb2"
+
+[labels]
+red = "#fb4934"
+orange = "#fe8019"
+yellow = "#fabd2f"
+green = "#b8bb26"
+blue = "#83a598"
+purple = "#d3869b"
+gray = "#a89984"

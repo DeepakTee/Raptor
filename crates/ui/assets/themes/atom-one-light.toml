@@ -1,0 +1,40 @@
+# Atom One Light. Colors from Atom's One Light (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "light"
+
+[colors]
+background = "#fafafa"
+panel = "#f0f0f1"
+popover = "#ffffff"
+line = "#dbdbdc"
+text = "#383a42"
+muted = "#646772"
+accent = "#2b69f1"
+on_accent = "#ffffff"
+hover = "#e8e8ea"
+selection = "#d9e3fa"
+error = "#bc291c"
+warning = "#905401"
+success = "#376e36"
+scrollbar = "#c2c2c6"
+current_line = "#f2f2f4"
+found = "#fbe3a6"
+
+[syntax]
+keyword = "#a626a4"
+function = "#2263f0"
+text = "#3d7b3d"
+number = "#a15e01"
+comment = "#6c6d75"
+operator = "#0175a7"
+variable = "#d12e1f"
+quoted = "#383a42"
+
+[labels]
+red = "#ce2d1f"
+orange = "#9f5d01"
+yellow = "#9f5d01"
+green = "#3d7a3c"
+blue = "#2061f0"
+purple = "#a626a4"
+gray = "#696c77"

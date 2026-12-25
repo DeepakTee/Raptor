@@ -1,0 +1,40 @@
+# Catppuccin Latte. Colors from Catppuccin (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "light"
+
+[colors]
+background = "#eff1f5"
+panel = "#e6e9ef"
+popover = "#eff1f5"
+line = "#ccd0da"
+text = "#4c4f69"
+muted = "#616377"
+accent = "#1761f5"
+on_accent = "#ffffff"
+hover = "#dfe3ea"
+selection = "#ccd0da"
+error = "#bb0d33"
+warning = "#835311"
+success = "#2a6a1d"
+scrollbar = "#bcc0cc"
+current_line = "#e6e9ef"
+found = "#f3dcaf"
+
+[syntax]
+keyword = "#8636ef"
+function = "#0c5af4"
+text = "#307720"
+number = "#b64301"
+comment = "#64677a"
+operator = "#127378"
+variable = "#cc1b2b"
+quoted = "#4c4f69"
+
+[labels]
+red = "#cf0f38"
+orange = "#b64301"
+yellow = "#915d13"
+green = "#307720"
+blue = "#0c5af4"
+purple = "#8636ef"
+gray = "#65677c"

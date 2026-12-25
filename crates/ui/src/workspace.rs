@@ -26,6 +26,7 @@ use crate::{
     controls::TextButton,
     dialog::{Answered, Dialog, Reply},
     editor::SqlEditor,
+    fonts,
     picker::{Closed, Item, Picker},
     results::ResultsPane,
     schema_tree::SchemaTree,
@@ -426,6 +427,42 @@ impl Workspace {
         self.pick("Choose a theme", "No theme has this name.", items.collect(), window, cx);
     }
 
+    fn show_fonts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let read = cx.background_spawn(async { fonts::fixed_width() });
+        cx.spawn_in(window, async move |this, cx| {
+            let found = read.await;
+            let _ = this.update_in(cx, |this, window, cx| this.pick_font(found, window, cx));
+        })
+        .detach();
+    }
+
+    fn pick_font(&mut self, found: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.read.settings.editor_font.trim().to_owned();
+        // An empty name stands for the font that comes with the app.
+        let mut names = vec![String::new()];
+        if !current.is_empty() && !found.contains(&current) {
+            names.push(current.clone());
+        }
+        names.extend(found);
+        let this = cx.weak_entity();
+        let items = names.into_iter().map(|name| {
+            let label = if name.is_empty() { theme::CODE_FONT.into() } else { name.clone() };
+            let detail = match (name == current, name.is_empty()) {
+                (true, _) => "In use",
+                (_, true) => "Comes with the app",
+                _ => "",
+            };
+            let this = this.clone();
+            Item::new(label, detail, move |window, cx| {
+                let name = name.clone();
+                let _ = this.update(cx, |this, cx| {
+                    this.change_settings(|settings| settings.editor_font = name, window, cx);
+                });
+            })
+        });
+        self.pick("Choose a font", "No font has this name.", items.collect(), window, cx);
+    }
+
     // Lists
 
     /// Opens a list above everything.
@@ -687,6 +724,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ChooseTheme, window, cx| {
                 // The user may have added one just now.
                 this.file(FileCommand::ReadSettings, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ChooseFont, window, cx| {
+                this.show_fonts(window, cx);
             }))
             .on_action(cx.listener(|this, _: &BiggerText, window, cx| {
                 this.resize_text(1., window, cx);

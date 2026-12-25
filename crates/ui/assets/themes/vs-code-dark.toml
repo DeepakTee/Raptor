@@ -1,0 +1,40 @@
+# VS Code Dark. Colors from Visual Studio Code and its Monaco editor (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "dark"
+
+[colors]
+background = "#1e1e1e"
+panel = "#252526"
+popover = "#252526"
+line = "#3c3c3c"
+text = "#d4d4d4"
+muted = "#a0a0a0"
+accent = "#569cd6"
+on_accent = "#1e1e1e"
+hover = "#2a2d2e"
+selection = "#264f78"
+error = "#f77a7a"
+warning = "#d7ba7d"
+success = "#7eac6a"
+scrollbar = "#4f4f4f"
+current_line = "#282828"
+found = "#613214"
+
+[syntax]
+keyword = "#569cd6"
+function = "#dcdcaa"
+text = "#ce9178"
+number = "#b5cea8"
+comment = "#6c9c56"
+operator = "#d4d4d4"
+variable = "#9cdcfe"
+quoted = "#d4d4d4"
+
+[labels]
+red = "#f55353"
+orange = "#ce9178"
+yellow = "#dcdcaa"
+green = "#6a9955"
+blue = "#569cd6"
+purple = "#c586c0"
+gray = "#a0a0a0"

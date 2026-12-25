@@ -1,6 +1,12 @@
-# Themes
+# Themes and fonts
 
-A theme is a TOML file. Put it into `~/Library/Application Support/Raptor/config/themes/` and choose it with **Choose Theme…** in the command palette (`⇧⌘P`). Nothing has to be built or installed. The file's name, without `.toml`, is the theme's name. A file called `light.toml` or `dark.toml` replaces the built-in theme.
+Raptor comes with its own `light` and `dark` theme, which follow the system, and these: Atom One Dark and Light, Catppuccin Latte and Mocha, Dracula, GitHub Dark and Light, Gruvbox Dark and Light, Monokai, Nord, Solarized Dark and Light, Tokyo Night, and VS Code Dark and Light (the colors of the Monaco editor). Choose one with **Choose Theme…** in the command palette (`⇧⌘P`) or the Raptor menu.
+
+**Choose Font…** changes the font of the editor and the results. It lists the fixed-width fonts that are installed on the Mac, so install a font to add it. Another font can be named in `editor_font` in `settings.toml`.
+
+## Your own theme
+
+A theme is a TOML file. Put it into `~/Library/Application Support/Raptor/config/themes/` and choose it with **Choose Theme…** in the command palette (`⇧⌘P`). Nothing has to be built or installed. The file's name, without `.toml`, is the theme's name. A file with the name of a built-in theme, such as `light.toml`, replaces it.
 
 [dusk.toml](dusk.toml) is an example. The built-in themes list every color: [light.toml](../../crates/ui/assets/themes/light.toml) and [dark.toml](../../crates/ui/assets/themes/dark.toml).
 

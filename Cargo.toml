@@ -35,6 +35,9 @@ socket2 = "=0.6.7"
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 webpki-roots = "=1.0.12"
 
+# What gpui draws text with. Lists the installed fonts.
+core-text = "=21.0.0"
+
 arc-swap = "=1.9.5"
 async-channel = "=2.5.0"
 async-lock = "=3.5.0"

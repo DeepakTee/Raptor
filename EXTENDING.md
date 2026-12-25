@@ -1,6 +1,6 @@
 # Extending Raptor
 
-There are two database engines, MySQL and PostgreSQL, two ways to connect, three introspection steps and two themes. Each of these sits behind one interface. Apart from the engine, the interfaces have had only one real user each, so expect them to change when a second one arrives.
+There are two database engines, MySQL and PostgreSQL, two ways to connect, three introspection steps, and themes that come as files. Each of these sits behind one interface. Apart from the engine, the interfaces have had only one real user each, so expect them to change when a second one arrives.
 
 `scripts/check-arch.sh` enforces which crate may use which. `CLAUDE.md` explains the crates.
 
@@ -36,6 +36,6 @@ A new kind of introspection step:
 
 ## A theme
 
-Write a file. See [docs/themes](docs/themes/README.md). To ship one with the app, add it to `crates/ui/assets/themes/` and to `Theme::built_in` (`crates/ui/src/theme.rs`), whose test checks the contrast.
+Write a file. See [docs/themes](docs/themes/README.md). To ship one with the app, add it to `crates/ui/assets/themes/` and to `well_known!` (`crates/ui/src/theme.rs`), whose test checks that it is complete and has enough contrast. Name the origin of its colors in `THEMES.txt` beside it.
 
-To add a new color name, add it to the `colors!` lists in `crates/ui/src/theme.rs` and to both built-in files. Rust code in `ui` holds no color values.
+To add a new color name, add it to the `colors!` lists in `crates/ui/src/theme.rs` and to every built-in file. Rust code in `ui` holds no color values.

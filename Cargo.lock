@@ -6760,6 +6760,7 @@ name = "raptor-ui"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "core-text",
  "gpui-kit",
  "image",
  "lsp-types",

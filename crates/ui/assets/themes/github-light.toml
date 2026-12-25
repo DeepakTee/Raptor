@@ -1,0 +1,40 @@
+# GitHub Light. Colors from GitHub's Primer (THEMES.txt has the license).
+# Some are lighter or darker than there, to be readable at 4.5:1.
+appearance = "light"
+
+[colors]
+background = "#ffffff"
+panel = "#f6f8fa"
+popover = "#ffffff"
+line = "#d0d7de"
+text = "#24292f"
+muted = "#57606a"
+accent = "#0969da"
+on_accent = "#ffffff"
+hover = "#eaeef2"
+selection = "#ddf4ff"
+error = "#c8212c"
+warning = "#8c5d00"
+success = "#187633"
+scrollbar = "#afb8c1"
+current_line = "#f6f8fa"
+found = "#fae17d"
+
+[syntax]
+keyword = "#cf222e"
+function = "#8250df"
+text = "#0a3069"
+number = "#0550ae"
+comment = "#6a727c"
+operator = "#0550ae"
+variable = "#953800"
+quoted = "#24292f"
+
+[labels]
+red = "#cf222e"
+orange = "#bc4c00"
+yellow = "#9a6700"
+green = "#1a7f37"
+blue = "#0969da"
+purple = "#8250df"
+gray = "#6a727c"

@@ -14,8 +14,39 @@ pub const ROW: Pixels = px(28.);
 pub const TINT: f32 = 0.1;
 /// The radius of corners.
 pub const CORNER: Pixels = px(6.);
-const CODE_FONT: &str = "JetBrains Mono NL";
+/// The font that comes with the app.
+pub const CODE_FONT: &str = "JetBrains Mono NL";
 const SYSTEM_FONT: &str = ".SystemUIFont";
+
+macro_rules! well_known {
+    ($($name:literal => $file:literal,)*) => {
+        /// Themes that people know from other editors, and their files.
+        const WELL_KNOWN: &[(&str, &str)] = &[$((
+            $name,
+            include_str!(concat!("../assets/themes/", $file, ".toml")),
+        )),*];
+    };
+}
+
+// The licenses of the colors are in assets/themes/THEMES.txt.
+well_known! {
+    "Atom One Dark" => "atom-one-dark",
+    "Atom One Light" => "atom-one-light",
+    "Catppuccin Latte" => "catppuccin-latte",
+    "Catppuccin Mocha" => "catppuccin-mocha",
+    "Dracula" => "dracula",
+    "GitHub Dark" => "github-dark",
+    "GitHub Light" => "github-light",
+    "Gruvbox Dark" => "gruvbox-dark",
+    "Gruvbox Light" => "gruvbox-light",
+    "Monokai" => "monokai",
+    "Nord" => "nord",
+    "Solarized Dark" => "solarized-dark",
+    "Solarized Light" => "solarized-light",
+    "Tokyo Night" => "tokyo-night",
+    "VS Code Dark" => "vs-code-dark",
+    "VS Code Light" => "vs-code-light",
+}
 
 macro_rules! colors {
     ($(#[$about:meta])* $group:ident { $($(#[$doc:meta])* $name:ident,)* }) => {
@@ -141,8 +172,8 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// The themes that come with the app.
-    pub fn built_in() -> [Self; 2] {
+    /// The app's own themes, light and dark. Others are based on them.
+    pub fn basic() -> [Self; 2] {
         let read = |name: &str, dark, text| {
             let empty = Self {
                 name: name.to_owned().into(),
@@ -160,6 +191,15 @@ impl Theme {
         ]
     }
 
+    /// Every theme that comes with the app.
+    pub fn built_in() -> Vec<Self> {
+        let known = WELL_KNOWN.iter().filter_map(|(name, text)| {
+            // A test reads them all.
+            Self::read(&ThemeFile { name: (*name).into(), text: (*text).into() }).ok()
+        });
+        Self::basic().into_iter().chain(known).collect()
+    }
+
     /// Reads a user's theme file. An error is a sentence for the user.
     pub fn read(file: &ThemeFile) -> Result<Self, String> {
         let wrong = |what: String| format!("The theme {} is not used: {what}.", file.name);
@@ -173,7 +213,7 @@ impl Theme {
             Some("dark") => true,
             _ => return Err(wrong("appearance must be \"light\" or \"dark\"".into())),
         };
-        let [light, night] = Self::built_in();
+        let [light, night] = Self::basic();
         let base = Self { name: file.name.clone().into(), ..if dark { night } else { light } };
         base.filled(&file.text).map_err(wrong)
     }
@@ -231,7 +271,7 @@ impl ActiveLook for App {
 
 /// Every theme that can be chosen, and what is wrong with the others.
 pub fn available(files: &[ThemeFile]) -> (Vec<Theme>, Vec<String>) {
-    let mut themes = Theme::built_in().to_vec();
+    let mut themes = Theme::built_in();
     let mut problems = Vec::new();
     for file in files {
         match Theme::read(file) {
@@ -266,7 +306,7 @@ pub fn apply(read: &ReadSettings, appearance: WindowAppearance, cx: &mut App) ->
         if problems.is_empty() {
             problems.push(format!("There is no theme called {}.", settings.theme));
         }
-        let [light, night] = Theme::built_in();
+        let [light, night] = Theme::basic();
         if dark { night } else { light }
     });
     let font = settings.editor_font.trim();
@@ -384,6 +424,13 @@ mod tests {
     fn built_in_themes_are_complete_and_readable() {
         let example = file("dusk", include_str!("../../../docs/themes/dusk.toml"));
         let example = Theme::read(&example).unwrap();
+        assert_eq!(Theme::built_in().len(), 2 + WELL_KNOWN.len(), "a file cannot be read");
+        for (name, text) in WELL_KNOWN {
+            // What is left out would come from another theme.
+            for color in [Colors::NAMES, Syntax::NAMES, Labels::NAMES].concat() {
+                assert!(text.contains(&format!("\n{color} = ")), "{name} has no {color}");
+            }
+        }
         for theme in Theme::built_in().into_iter().chain([example]) {
             let c = theme.colors;
             let empty = Hsla::default();
@@ -427,13 +474,14 @@ mod tests {
     fn a_users_theme_needs_only_what_it_changes() {
         let text = "appearance = \"dark\"\n[colors]\naccent = \"#ff8800\"\n";
         let theme = Theme::read(&file("night", text)).unwrap();
-        let [_, dark] = Theme::built_in();
+        let [_, dark] = Theme::basic();
         assert_ne!(theme.colors.accent, dark.colors.accent);
         assert_eq!(theme.colors.text, dark.colors.text);
         let (themes, problems) = available(&[file("night", text), file("light", text)]);
         assert!(problems.is_empty());
         let names: Vec<_> = themes.iter().map(|t| &*t.name).collect();
-        assert_eq!(names, ["dark", "night", "light"], "a file replaces a built-in theme");
+        assert_eq!(names[0], "dark");
+        assert!(names.ends_with(&["night", "light"]), "a file replaces a built-in theme");
         assert!(choose(themes.clone(), SYSTEM, true).unwrap().name == "dark");
         assert!(choose(themes, "none", true).is_none());
     }
