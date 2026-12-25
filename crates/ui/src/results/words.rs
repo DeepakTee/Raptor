@@ -31,6 +31,21 @@ pub fn lasted(time: Duration) -> String {
     }
 }
 
+/// `1536` as `1.5 KB`.
+pub fn sized(bytes: u64) -> String {
+    const UNITS: [&str; 3] = ["KB", "MB", "GB"];
+    if bytes < 1024 {
+        return counted(bytes, "byte");
+    }
+    let mut size = bytes as f64 / 1024.;
+    let mut unit = 0;
+    while size >= 1024. && unit + 1 < UNITS.len() {
+        size /= 1024.;
+        unit += 1;
+    }
+    format!("{size:.1} {}", UNITS[unit])
+}
+
 /// What a result holds, such as `500 rows, limit reached`.
 pub fn held(rows: u64, end: Option<End>) -> String {
     let rows = counted(rows, "row");
@@ -82,6 +97,8 @@ mod tests {
             [7, 1250, 125_000].map(|ms| lasted(Duration::from_millis(ms))),
             ["7 ms", "1.2 s", "2 min 5 s"]
         );
+        assert_eq!([1, 1023, 1536].map(sized), ["1 byte", "1,023 bytes", "1.5 KB"]);
+        assert_eq!(sized(256 * 1024 * 1024), "256.0 MB");
         assert_eq!(held(500, Some(End::Done(StopReason::RowLimit))), "500 rows, limit reached");
         assert_eq!(held(2, Some(End::Broken)), "2 rows, incomplete");
     }

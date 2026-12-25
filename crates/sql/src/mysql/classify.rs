@@ -41,6 +41,7 @@ impl Part<'_> {
 
 pub(super) fn inspect(text: &str, dialect: &MySql) -> StatementFacts {
     let (parts, doubtful) = parts(text, dialect);
+    let holds_password = holds_password(&parts);
     let mut statements = parts // The lexer does not end a statement inside an executable comment, but the
         // server does.
         .split(|p| p.kind == TokenKind::Delimiter || p.is_symbol(";"))
@@ -65,7 +66,31 @@ pub(super) fn inspect(text: &str, dialect: &MySql) -> StatementFacts {
         facts.keeps_state = true;
         facts.changes_context = true;
     }
-    facts
+    StatementFacts { holds_password, ..facts }
+}
+
+/// Whether a statement names the password of an account, as in `IDENTIFIED BY`,
+/// `SET PASSWORD` or `SOURCE_PASSWORD = '…'`. Columns with such a name do not
+/// count.
+fn holds_password(parts: &[Part<'_>]) -> bool {
+    let verbs = ["CREATE", "ALTER", "GRANT", "SET", "CHANGE", "START", "CLONE"];
+    let mut managing = false;
+    let mut begins = true;
+    parts.iter().enumerate().any(|(at, part)| {
+        if std::mem::take(&mut begins) {
+            managing = part.is_any(&verbs);
+        }
+        begins = part.kind == TokenKind::Delimiter || part.is_symbol(";");
+        let word = matches!(part.kind, TokenKind::ReservedWord | TokenKind::Word);
+        if !managing || !word {
+            return false;
+        }
+        let mut next = parts[at + 1..].iter().skip_while(|p| p.is_symbol("=") || p.is_symbol(":="));
+        part.is("IDENTIFIED")
+            || (part.is("PASSWORD") && at > 0 && parts[at - 1].is("SET"))
+            || (part.text.to_ascii_uppercase().ends_with("PASSWORD")
+                && next.next().is_some_and(|p| p.kind == TokenKind::Text))
+    })
 }
 
 /// The tokens that matter, and whether the server might see something else.

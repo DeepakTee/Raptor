@@ -205,6 +205,10 @@ pub enum Command {
         /// The job to stop.
         job: JobId,
     },
+    /// List the statements that were run, latest first.
+    ListHistory,
+    /// Forget every statement that was run.
+    ClearHistory,
     /// Read rows from a stored result.
     FetchRows {
         /// The result.
@@ -234,6 +238,9 @@ pub enum Command {
         selection: Option<Selection>,
         /// How to write it.
         format: CopyFormat,
+        /// Whether a line with the columns' names comes first. Only for tabs and
+        /// CSV, because the other formats always have the names.
+        names: bool,
     },
     /// Write everything that a result holds to a CSV file.
     ExportResult {
@@ -282,6 +289,8 @@ impl fmt::Debug for Command {
             Self::Run { .. } => "Run",
             Self::CloseSession { .. } => "CloseSession",
             Self::Cancel { .. } => "Cancel",
+            Self::ListHistory => "ListHistory",
+            Self::ClearHistory => "ClearHistory",
             Self::FetchRows { .. } => "FetchRows",
             Self::CloseResult { .. } => "CloseResult",
             Self::SortResult { .. } => "SortResult",

@@ -29,6 +29,10 @@ gpui_kit::actions!(
 const CONTEXT: &str = "Picker";
 /// Rows that fit without scrolling.
 const SHOWN: usize = 12;
+/// Lines below the list.
+const PREVIEW: usize = 8;
+/// Letters of a long text that the search looks at.
+const SEARCHED: usize = 10_000;
 
 /// Binds its keys. Call it after `gpui_kit::init`.
 pub fn init(cx: &mut App) {
@@ -57,6 +61,12 @@ pub struct Item {
     pub detail: SharedString,
     /// What choosing it does. Runs after the list is gone.
     pub chosen: Chosen,
+    /// More to search in, in lower case.
+    words: String,
+    /// What the box below the list shows while the line is selected.
+    preview: SharedString,
+    /// One line below that.
+    facts: SharedString,
 }
 
 impl Item {
@@ -66,7 +76,29 @@ impl Item {
         detail: impl Into<SharedString>,
         chosen: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
-        Self { label: label.into(), detail: detail.into(), chosen: Rc::new(chosen) }
+        Self {
+            label: label.into(),
+            detail: detail.into(),
+            chosen: Rc::new(chosen),
+            words: String::new(),
+            preview: SharedString::default(),
+            facts: SharedString::default(),
+        }
+    }
+
+    /// Shows a line about it below its text.
+    pub fn facts(mut self, facts: impl Into<SharedString>) -> Self {
+        self.facts = facts.into();
+        self
+    }
+
+    /// Also finds the line by this text, and shows its start below the list.
+    pub fn text(mut self, text: &str) -> Self {
+        let start = text.char_indices().nth(SEARCHED).map_or(text, |(at, _)| &text[..at]);
+        self.words = format!("{start} {}", self.detail).to_lowercase();
+        let lines = start.lines().take(PREVIEW).map(|line| line.replace('\t', "    "));
+        self.preview = lines.collect::<Vec<_>>().join("\n").into();
+        self
     }
 }
 
@@ -80,6 +112,8 @@ pub struct Picker {
     found: Vec<usize>,
     selected: usize,
     nothing: SharedString,
+    /// The lines stay in their order, and only whole words find them.
+    in_order: bool,
     input: Entity<InputState>,
     scroll: UniformListScrollHandle,
     _typed: Subscription,
@@ -109,15 +143,27 @@ impl Picker {
             items,
             selected: 0,
             nothing: nothing.into(),
+            in_order: false,
             input,
             scroll: UniformListScrollHandle::new(),
             _typed,
         }
     }
 
+    /// Keeps the lines in their order, for texts too long to rank.
+    pub fn in_order(mut self) -> Self {
+        self.in_order = true;
+        self
+    }
+
     /// The labels that are listed now, best first.
     pub fn labels(&self) -> Vec<SharedString> {
         self.found.iter().map(|&ix| self.items[ix].label.clone()).collect()
+    }
+
+    /// The line below the text of the selected one.
+    pub fn selected_facts(&self) -> Option<SharedString> {
+        self.found.get(self.selected).map(|&ix| self.items[ix].facts.clone())
     }
 
     /// The selected label.
@@ -127,6 +173,13 @@ impl Picker {
 
     fn search(&mut self, cx: &mut Context<Self>) {
         let typed = self.input.read(cx).value();
+        if self.in_order {
+            let typed = typed.to_lowercase();
+            let fits = |item: &Item| typed.split_whitespace().all(|word| item.words.contains(word));
+            let all = self.items.iter().enumerate();
+            self.found = all.filter(|(_, item)| fits(item)).map(|(ix, _)| ix).collect();
+            return self.searched(cx);
+        }
         let mut found: Vec<_> = self
             .items
             .iter()
@@ -136,6 +189,10 @@ impl Picker {
         // Equal ones stay in their order.
         found.sort_unstable();
         self.found = found.into_iter().map(|(_, ix)| ix).collect();
+        self.searched(cx);
+    }
+
+    fn searched(&mut self, cx: &mut Context<Self>) {
         self.selected = 0;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
@@ -197,6 +254,10 @@ impl Render for Picker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = *cx.colors();
         let count = self.found.len();
+        let look = cx.look().clone();
+        let selected = self.found.get(self.selected).map(|&ix| &self.items[ix]);
+        let facts = selected.map(|item| item.facts.clone()).filter(|text| !text.is_empty());
+        let preview = selected.map(|item| item.preview.clone()).filter(|text| !text.is_empty());
         floating(cx)
             .key_context(CONTEXT)
             .w(px(560.))
@@ -224,6 +285,33 @@ impl Render for Picker {
                 .h(ROW * count.min(SHOWN) as f32)
                 .into_any_element()
             })
+            .children(preview.map(|text| {
+                // Always as high, so that the list does not move.
+                div()
+                    .id("preview")
+                    .h(look.code_size * 1.4 * PREVIEW as f32 + px(16.))
+                    .p_2()
+                    .overflow_hidden()
+                    .border_t_1()
+                    .border_color(colors.line)
+                    .text_color(colors.muted)
+                    .font_family(look.code_font)
+                    .text_size(look.code_size)
+                    .line_height(relative(1.4))
+                    .children(text.lines().map(|line| {
+                        // An empty line would have no height.
+                        let line = if line.is_empty() { " " } else { line };
+                        div().truncate().child(line.to_owned())
+                    }))
+            }))
+            .children(facts.map(|text| {
+                div()
+                    .px_2()
+                    .py_1()
+                    .border_t_1()
+                    .border_color(colors.line)
+                    .child(div().truncate().child(text))
+            }))
     }
 }
 

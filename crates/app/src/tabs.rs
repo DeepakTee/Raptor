@@ -96,6 +96,8 @@ pub enum Why {
     Check(TabId),
     /// To open a tab, with what the closed one had.
     Open(Box<TabState>),
+    /// To open a new tab that begins with this text.
+    Fill(Box<TabState>, String),
     /// To open the scratch file again that was closed last.
     ReopenLast(Box<TabState>),
     /// Because its tab is closed.
@@ -373,6 +375,19 @@ impl Tabs {
             ..TabState::default()
         };
         vec![Step::Send(Box::new(FileCommand::NewScratch), Why::Open(Box::new(state)))]
+    }
+
+    /// Opens a scratch tab with a text.
+    pub fn new_tab_with(
+        &self,
+        text: String,
+        profile: Option<ProfileId>,
+        schema: Option<String>,
+    ) -> Vec<Step> {
+        let state =
+            TabState { profile: profile.map(|profile| profile.0), schema, ..TabState::default() };
+        let why = Why::Fill(Box::new(state), text);
+        vec![Step::Send(Box::new(FileCommand::NewScratch), why)]
     }
 
     /// Opens files of the user, or brings their tabs to the front.
@@ -688,6 +703,13 @@ impl Tabs {
                     self.ask(id, Ask::NotUtf8);
                 }
                 vec![Step::Load(id, file.text)]
+            }
+            (Why::Fill(state, text), EventKind::File(FileEvent::Opened(file))) => {
+                let id = self.add(&file, TabState::clone(state), now);
+                self.active = self.tabs.len() - 1;
+                // The file is still empty.
+                self.changed(id, now);
+                vec![Step::Load(id, text.clone())]
             }
             (_, EventKind::File(FileEvent::AlreadyOpen(path))) => {
                 let id = self.tabs.iter().find(|tab| tab.path == path).map(|tab| tab.id);

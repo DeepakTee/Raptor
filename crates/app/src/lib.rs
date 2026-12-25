@@ -47,9 +47,9 @@ pub use raptor_sql::{
 };
 
 pub use raptor_store::{
-    Autosave, ClosedScratch, Folders, How, Instance, LineEnding, Profile, Replaces, SecretKind,
-    SessionState, Settings, SshJump, SshLogin, SshProfile, Stamp, TabState, TextFormat, ThemeFile,
-    TlsChoice, TlsProfile, WindowPlace, record_crashes, same_file,
+    Autosave, ClosedScratch, Folders, How, Instance, LineEnding, PastEnd, PastRun, Profile,
+    Replaces, SecretKind, SessionState, Settings, SshJump, SshLogin, SshProfile, Stamp, TabState,
+    TextFormat, ThemeFile, TlsChoice, TlsProfile, WindowPlace, record_crashes, same_file,
 };
 
 /// The product name. Every front end reads it from here.

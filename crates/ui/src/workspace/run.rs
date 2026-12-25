@@ -3,17 +3,30 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use raptor_app::{DbError, Limits, Refusal, RunPart, ServiceError, Span, TabId, TabSession};
+use raptor_app::{
+    CopyFormat, DbError, Limits, Refusal, RunPart, ServiceError, Span, TabId, TabSession,
+};
 
 use super::*;
 use crate::{
     connections::ConnectionsEvent,
-    results::{ResultsEvent, Sent, grouped, start_of},
+    results::{ResultsEvent, Sent, counted, grouped, start_of},
     status::Link,
 };
 
 /// The limits to choose from.
 const ROW_LIMITS: [u64; 5] = [100, 500, 1000, 10_000, 100_000];
+
+/// The formats to copy in, and whether they begin with the columns' names.
+const COPY_FORMATS: [(&str, CopyFormat, bool); 7] = [
+    ("CSV with column names", CopyFormat::Csv, true),
+    ("CSV without column names", CopyFormat::Csv, false),
+    ("TSV with column names", CopyFormat::Tabs, true),
+    ("TSV without column names", CopyFormat::Tabs, false),
+    ("JSON", CopyFormat::Json, true),
+    ("Markdown table", CopyFormat::Markdown, true),
+    ("INSERT statements", CopyFormat::Insert, true),
+];
 
 type Then = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
@@ -437,6 +450,36 @@ impl Workspace {
         self.pick(hint, "There is no such limit.", items.collect(), window, cx);
     }
 
+    /// Asks for a format, and copies the selected cells or the whole result.
+    fn choose_format(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let results = self.results.read(cx);
+        let Some(grid) = results.grid().map(|grid| grid.read(cx)) else {
+            return self.tell("There is no result to copy.", cx);
+        };
+        let selection = grid.selection(cx).filter(|_| !all);
+        let (rows, columns) = match &selection {
+            Some(some) => (some.rows.iter().map(|r| r.end - r.start).sum(), some.columns.len()),
+            None => (grid.result().len(), grid.result().columns().len()),
+        };
+        let size = format!("{}, {}", counted(rows, "row"), counted(columns as u64, "column"));
+        let mut formats = COPY_FORMATS;
+        // The last choice comes first, so that Enter repeats it.
+        formats.sort_by_key(|(_, format, names)| results.last_copy() != Some((*format, *names)));
+        let (handle, pane) = (grid.handle(), self.results.clone());
+        let items = formats.into_iter().map(|(name, format, names)| {
+            let (pane, selection) = (pane.clone(), selection.clone());
+            Item::new(name, size.clone(), move |_, cx| {
+                let selection = selection.clone();
+                pane.update(cx, |pane, cx| pane.copy_as(handle, selection, format, names, cx));
+            })
+        });
+        let hint = match selection {
+            Some(_) => "Copy the selected cells as",
+            None => "Copy the whole result as",
+        };
+        self.pick(hint, "There is no such format.", items.collect(), window, cx);
+    }
+
     /// What the actions about running do.
     pub(super) fn run_actions(
         &self,
@@ -449,6 +492,12 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &RunFile, window, cx| this.run(true, window, cx)))
             .on_action(cx.listener(|this, _: &CancelQuery, window, cx| this.cancel_run(window, cx)))
             .on_action(cx.listener(Self::choose_limit))
+            .on_action(cx.listener(|this, _: &CopyAs, window, cx| {
+                this.choose_format(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CopyAllAs, window, cx| {
+                this.choose_format(true, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &LoadAllRows, window, cx| {
                 this.load_all(window, cx);
             }));

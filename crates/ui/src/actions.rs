@@ -111,6 +111,10 @@ entries! {
     RunFile, "Run Whole File", Query, ["cmd-shift-enter"];
     /// Stops the query.
     CancelQuery, "Cancel Query", Query, ["cmd-."];
+    /// Lists the statements that were run.
+    ShowHistory, "Query History…", Query, ["cmd-y"];
+    /// Forgets the statements that were run.
+    ClearHistory, "Clear Query History…", Query, [];
     /// Chooses how many rows a query may return.
     ChooseLimit, "Row Limit…", Query, [];
     /// Runs the query of the result again, without a limit.
@@ -123,6 +127,10 @@ entries! {
     ShowValue, "Show Value", Query, [];
     /// Sorts the loaded rows by the column of the cell.
     SortColumn, "Sort by Column", Query, [];
+    /// Copies the selected cells in a format to choose.
+    CopyAs, "Copy As…", Query, ["cmd-shift-c"];
+    /// Copies the whole result in a format to choose.
+    CopyAllAs, "Copy Whole Result As…", Query, [];
     /// Copies the selected cells as CSV.
     CopyCsv, "Copy as CSV", Query, [];
     /// Copies the selected cells as statements.

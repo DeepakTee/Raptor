@@ -118,9 +118,12 @@ fn planted_markers_reach_no_file() {
         }
         // Hosts and users belong in the profiles, and nowhere else.
         let allowed = file.ends_with("config/profiles.toml");
+        // SQL belongs in the history, and nowhere else.
+        let history = file.ends_with("data/history.jsonl");
         for text in private {
             let found = contains(&bytes, text);
-            assert!(!found || (allowed && text != "MARKER-sql"), "{text} in {}", file.display());
+            let expected = if text == "MARKER-sql" { history } else { allowed };
+            assert!(!found || expected, "{text} in {}", file.display());
         }
     }
     assert!(!seen.contains("MARKER"), "{seen}");

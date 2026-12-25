@@ -7,7 +7,8 @@ A native SQL client for MySQL 8.0 and later, for Macs with Apple silicon. It is 
 - **Autocomplete** for tables, columns, aliases, subqueries and whole `JOIN` conditions from foreign keys. It works while you type and also while a schema is still loading.
 - **Connections**, direct or through SSH, with TLS. Paste a `jdbc:mysql://` or `mysql://` address to fill in the form.
 - **Queries in `.sql` tabs** that survive a crash, each with its own database session and transaction.
-- **Results** in a grid for hundreds of thousands of rows. Copy as text, CSV or `INSERT`, or export as CSV.
+- **Results** in a grid for hundreds of thousands of rows. Copy some cells or all of it as CSV, TSV, JSON, Markdown or `INSERT`, with or without column names, or export as CSV.
+- **Query history**: every statement that you ran, searchable, with its connection, outcome, how long it took and how much came back.
 - **Caution with writes.** Raptor asks before an `UPDATE` or `DELETE` without `WHERE`, refuses writes on connections that you mark read-only, and never runs a statement again by itself.
 
 It is not finished: there is no download yet. It has been tested on one Mac, with macOS 26.
@@ -40,6 +41,8 @@ Move `Raptor.app` to your Applications folder to keep it. An app that you built 
 | Every command | `⇧⌘P` |
 | Run the statement / the whole file | `⌘↩` / `⇧⌘↩` |
 | Cancel | `⌘.` |
+| Query history | `⌘Y` |
+| Copy cells / choose a format | `⌘C` / `⇧⌘C` |
 | Go to table | `⌘P` |
 | Schema / editor / results | `⌘1` / `⌘2` / `⌘3` |
 | New tab / close / reopen | `⌘T` / `⌘W` / `⇧⌘T` |
@@ -52,13 +55,13 @@ There is also a command line tool, which prints suggestions and results: `cargo 
 ## Your data
 
 - **Passwords** are in the macOS Keychain, never in files. Raptor sends nothing to anybody but your servers: no telemetry and no search for updates.
-- **Not encrypted on disk:** the schema cache, scratch files and the text of closed tabs. Anybody who can read your user folder can read them. They can contain table names, comments and whatever you typed. For the cache, turn off **Keep table and column names on this Mac** in the connection's form. Use FileVault for the rest.
+- **Not encrypted on disk:** the schema cache, scratch files, the text of closed tabs and the query history. Anybody who can read your user folder can read them. They can contain table names, comments and whatever you typed. For the cache, turn off **Keep table and column names on this Mac** in the connection's form. **Clear Query History** in the command palette empties the history. Statements that set the password of a database account are never in it. Use FileVault for the rest.
 - **Logs** contain error codes and times, but no SQL, values, hosts or user names.
 
 | What | Where |
 | --- | --- |
 | Connections, settings, themes | `~/Library/Application Support/Raptor/config` |
-| Scratch files, closed tabs, session | `~/Library/Application Support/Raptor/data` |
+| Scratch files, closed tabs, session, query history | `~/Library/Application Support/Raptor/data` |
 | Schema cache | `~/Library/Caches/Raptor` |
 | Logs | `~/Library/Logs/Raptor` |
 

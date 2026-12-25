@@ -46,6 +46,8 @@ pub struct StatementFacts {
     pub keeps_state: bool,
     /// It may change the default schema, or how the server reads SQL.
     pub changes_context: bool,
+    /// It holds the password of an account, so nothing may keep its text.
+    pub holds_password: bool,
 }
 
 /// What a limit on the number of rows does to a statement.

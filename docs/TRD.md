@@ -229,6 +229,7 @@ User text outranks everything else, so each write path has a defined worst case.
 | Session state | JSON, versioned, previous copy kept | Tabs, cursors, connection per tab |
 | Catalog cache | Binary, versioned, checksummed | Schema names and comments |
 | Recently accepted completions | JSON per profile | Object names only |
+| Query history | JSON lines, at most 16 MB | Statements, profile names, schemas, outcomes; no values from results, no error messages |
 | Secrets | macOS Keychain | Database and SSH passwords, key passphrases |
 
 Files in the app folders are readable by the owner only.
@@ -301,7 +302,7 @@ The main threats are leaked credentials, an accidental write to production, a ho
 - **SEC-1:** Hold secrets in a type that hides itself when printed and clears its memory when dropped. Read them from the Keychain only when connecting.
 - **SEC-2:** Logs use a fixed set of allowed fields. SQL text, values, hosts and user names are not on it. A test plants marker values and searches every log, config and crash file for them.
 - **SEC-3:** On a read-only profile, refuse writes, DDL, `CALL`, `SET GLOBAL`, `KILL`, unknown statements and any attempt to switch the transaction mode. A restricted MySQL user is still the only real guarantee.
-- **SEC-4:** The catalog cache, scratch files and closed tabs sit on disk unencrypted. State this in the README, and offer a per-profile “do not cache schema” option.
+- **SEC-4:** The catalog cache, scratch files, closed tabs and query history sit on disk unencrypted. State this in the README, and offer a per-profile “do not cache schema” option.
 - **SEC-5:** Sign with the hardened runtime, notarize, and ship outside the Mac App Store. Its sandbox would restrict access to `~/.ssh`.
 - **SEC-6:** `cargo deny` checks licenses, security advisories and crate sources on every build and once a day.
 

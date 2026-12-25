@@ -29,7 +29,7 @@ Version 1 covers connecting, browsing the schema, writing SQL and reading result
 | Connection | Connection form, optional JDBC URI, TLS, SSH tunnel, saved profiles | Cloud IAM login, SSH one-time codes, multi-host JDBC URIs |
 | Schema | Tables, views, columns, keys, indexes, routines, triggers | Visual table designer, ER diagrams |
 | Editor | Tabs, highlighting, autocomplete, find and replace | SQL formatter, refactoring, AI features |
-| Results | Virtualized grid, copy, sort of loaded rows, CSV export | Editing cells, charts |
+| Results | Virtualized grid, copy in several formats, sort of loaded rows, CSV export, query history | Editing cells, charts |
 | App | Light and dark themes, user theme files, session restore | Windows, Linux, Intel Macs, plugins, sync, accounts, telemetry |
 
 Do not build anything in the right-hand column, even if it looks quick. Record the idea in the repository’s `LATER.md` instead.
@@ -335,7 +335,8 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - Rows appear as they arrive; the grid does not wait for the full result.
 - Show `NULL` distinctly from an empty string. Show `BIGINT` and `DECIMAL` exactly, dates as the server sent them, and binary data as hex with its size.
 - Truncate long cells in the grid and show the full value in a side viewer, with JSON indented.
-- Select cells, rows or ranges. Copy as tab-separated text, CSV, or `INSERT` statements.
+- Select cells, rows or ranges. Copy them or the whole result as CSV, TSV, JSON, a Markdown table or `INSERT` statements. CSV and TSV with or without column names.
+- **Query history:** list the statements that were run, latest first, with connection, outcome, duration and age. For the selected one, also the time until the first result, the time to read the rows and their size. Search by text. Choosing one opens it in a new tab and never runs it. The user can clear the list.
 - Clicking a header sorts the loaded rows only. Label it that way when the result is limited.
 - Errors show MySQL’s code and message, and underline the position in the editor when the server gives one.
 

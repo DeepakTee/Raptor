@@ -14,8 +14,8 @@ use raptor_db::{
 };
 use raptor_sql::{CompletionRequest, TokenKind, mysql::MySql};
 use raptor_store::{
-    CacheStore, Folders, Keychain, Log, MemorySecrets, Profile, ProfileStore, RecentStore,
-    ScratchStore, SecretKind, SecretStore, SessionStore, SettingsStore, StoreError,
+    CacheStore, Folders, HistoryStore, Keychain, Log, MemorySecrets, Profile, ProfileStore,
+    RecentStore, ScratchStore, SecretKind, SecretStore, SessionStore, SettingsStore, StoreError,
 };
 
 use crate::{
@@ -31,6 +31,8 @@ use crate::{
     run::{self, Run},
 };
 
+/// Statements in one answer to `ListHistory`.
+const MOST_HISTORY: usize = 5000;
 /// Rows in one answer to `FetchRows`.
 const MOST_ROWS: u64 = 10_000;
 
@@ -109,6 +111,7 @@ impl LocalService {
                 cache: CacheStore::new(&folders),
                 cache_writer: Mutex::default(),
                 recent: RecentStore::new(&folders),
+                history: HistoryStore::new(&folders),
                 log: Log::new(&folders),
             })
         });
@@ -197,6 +200,7 @@ impl Service for LocalService {
         }
         let pool = match request.command {
             Command::File(_) => &self.files,
+            Command::ListHistory | Command::ClearHistory => &self.core.history,
             _ if quick => &self.completion,
             Command::FetchRows { .. }
             | Command::SortResult { .. }
@@ -414,6 +418,16 @@ impl Core {
                 });
                 return Ok(Progress::HandedOver);
             }
+            Command::ListHistory => {
+                let store = self.files.as_ref().map(|store| store.history.latest(MOST_HISTORY));
+                let runs = store.transpose().map_err(files)?.unwrap_or_default();
+                self.jobs.emit(job, EventKind::History(runs));
+            }
+            Command::ClearHistory => {
+                if let Some(store) = &self.files {
+                    store.history.clear().map_err(files)?;
+                }
+            }
             Command::FetchRows { result, start, count } => {
                 let stored = self.result(result)?;
                 let end = start.saturating_add(count.min(MOST_ROWS));
@@ -422,13 +436,13 @@ impl Core {
             }
             Command::CloseResult { result } => self.results.close(result),
             Command::SortResult { result, by } => self.result(result)?.sort(by),
-            Command::CopyResult { result, selection, format } => {
+            Command::CopyResult { result, selection, format, names } => {
                 let stored = self.result(result)?;
                 let selection = selection.unwrap_or_else(|| Selection::all(&stored));
                 let mut text = Vec::new();
                 let language = self.language(None).ok_or(ServiceError::NotFound)?;
                 Writer::new(&stored, selection)
-                    .write(format, &*language, &mut text, &|| stop.is_set())
+                    .write(format, names, &*language, &mut text, &|| stop.is_set())
                     .map_err(|_| ServiceError::Cancelled)?;
                 // The writer writes only text.
                 let text = String::from_utf8_lossy(&text).into_owned();

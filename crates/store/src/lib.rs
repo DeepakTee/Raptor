@@ -6,6 +6,7 @@ mod autosave;
 mod cache;
 mod document;
 mod files;
+mod history;
 mod instance;
 mod log;
 mod paths;
@@ -22,6 +23,7 @@ pub use document::{
     Document, How, LineEnding, OpenError, Replaces, SaveError, Stamp, TextFormat, same_file, save,
 };
 pub use files::export;
+pub use history::{HistoryStore, PastEnd, PastRun};
 pub use instance::Instance;
 pub use log::{Field, Log, record_crashes};
 pub use paths::Folders;

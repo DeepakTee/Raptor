@@ -3,7 +3,7 @@ use std::{fmt, time::SystemTime};
 use raptor_catalog::{CatalogVersion, ObjectDef};
 use raptor_db::{ColumnMeta, DbError, RunSummary};
 use raptor_sql::{CompletionList, Diagnostic, Span, StatementKind, StatementSpan, Token};
-use raptor_store::Profile;
+use raptor_store::{PastRun, Profile};
 use serde::{Deserialize, Serialize};
 
 use crate::{End, FileEvent, JobId, ProfileId, Question, ResultHandle, Secret, TabId};
@@ -132,6 +132,8 @@ pub enum EventKind {
         /// How.
         end: End,
     },
+    /// The answer to `ListHistory`, latest first.
+    History(Vec<PastRun>),
     /// The answer to `CopyResult`.
     Copied(String),
     /// A result was written to a file.
@@ -183,6 +185,7 @@ impl fmt::Debug for EventKind {
             Self::SessionChanged { .. } => f.write_str("SessionChanged"),
             Self::Reconnected { .. } => f.write_str("Reconnected"),
             Self::ResultEnded { .. } => f.write_str("ResultEnded"),
+            Self::History(_) => f.write_str("History"),
             Self::Copied(_) => f.write_str("Copied"),
             Self::Exported { .. } => f.write_str("Exported"),
             Self::ResultStarted { .. } => f.write_str("ResultStarted"),

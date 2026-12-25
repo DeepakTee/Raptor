@@ -124,6 +124,16 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 109. **Third-party licenses are a text file inside the app**, made at build time from what each package brings along (M5-3).
 110. **A release from CI is an artifact, not a published release.** Publishing is the owner's step (M5-3).
 
+111. **There is a query history**, which the owner asked for on 25 Dec 2026. It is a file of its own, not a log, so SEC-2 still holds for logs. Each statement is added when it ends, by the window and by the command-line tool.
+112. **Some statements are not in the history**: those that set the password of a database account (`StatementFacts::holds_password`), those longer than 256 KB, which are mostly values, and those on a profile that is not saved. At 16 MB the older half goes.
+113. **A failed statement is kept with its error code only**, because the message may quote values.
+114. **The history outlives its profile.** Deleting a profile keeps its statements, which then open on the connection of the tab in front. "Clear Query History…" deletes everything.
+115. **The list shows the latest 5,000 statements and repeats in a row once.** The file has them all.
+116. **⇧⌘C asks for a format, and ⌘C stays tab-separated without names**, so that pasting one value or a block never changes with an earlier choice. The format chosen last comes first until the app closes. This was also asked for by the owner.
+117. **Only CSV and TSV can leave out the column names.** Markdown has no table without a header, and JSON and `INSERT` need them.
+118. **JSON has numbers with every digit, and nested JSON as it is.** Programs that read numbers as floating point, such as JavaScript, may round large ones. A number that JSON does not allow, such as `007`, is text. A name that appears twice gets a number (`id`, `id_2`), so that no value is lost.
+119. **The history measures only on this side**: the total time, the time until the first result, the time to read the rows, and the size of the values. Rows examined or index use would need more statements in the user's session, which could change what `SHOW WARNINGS` or `ROW_COUNT()` answer. The first time includes the network.
+
 ## Open for the owner
 
 - License. Needed before the first public commit.

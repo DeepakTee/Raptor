@@ -165,6 +165,10 @@ fn main() {
         take("value", &mut cx);
         press("escape cmd-2 cmd-shift-enter", &mut cx);
         take("messages", &mut cx);
+        press("cmd-y", &mut cx);
+        take("history", &mut cx);
+        press("escape cmd-alt-] cmd-3 cmd-shift-c", &mut cx);
+        take("copy-as", &mut cx);
     }
 }
 

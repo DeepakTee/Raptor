@@ -25,8 +25,8 @@ use raptor_app::{
 
 use crate::{
     actions::{
-        CancelQuery, ChooseLimit, CloseResult, CopyCsv, CopyInsert, ExportCsv, FocusEditor,
-        LoadAllRows, NextResult, PreviousResult, Run, ShowValue, SortColumn,
+        CancelQuery, ChooseLimit, CloseResult, CopyAllAs, CopyCsv, CopyInsert, ExportCsv,
+        FocusEditor, LoadAllRows, NextResult, PreviousResult, Run, ShowValue, SortColumn,
     },
     backend::Backend,
     controls::{TextButton, empty_state},
@@ -36,9 +36,9 @@ use crate::{
 pub use grid::{Grid, GridEvent};
 pub use marks::Place;
 pub use viewer::{Value, ValueEvent};
-pub use words::{grouped, start_of};
+pub use words::{counted, grouped, lasted, sized, start_of};
 
-use words::{changed, counted, held, lasted};
+use words::{changed, held};
 
 /// Messages that are drawn. A file may have thousands of statements.
 const MESSAGES: usize = 200;
@@ -142,6 +142,8 @@ pub struct ResultsPane {
     /// The tab in front.
     tab: Option<TabId>,
     limit: Option<u64>,
+    /// The format chosen last, and whether it was with names.
+    last_copy: Option<(CopyFormat, bool)>,
     value: Option<Entity<Value>>,
     halves: Entity<ResizableState>,
     /// How wide the value is.
@@ -165,6 +167,7 @@ impl ResultsPane {
             slots: HashMap::new(),
             tab: None,
             limit: raptor_app::Limits::default().rows,
+            last_copy: None,
             value: None,
             halves: cx.new(|_| ResizableState::default()),
             value_width: px(340.),
@@ -205,6 +208,11 @@ impl ResultsPane {
     /// The most rows of a result.
     pub fn limit(&self) -> Option<u64> {
         self.limit
+    }
+
+    /// The format that the user has chosen last, and whether it was with names.
+    pub fn last_copy(&self) -> Option<(CopyFormat, bool)> {
+        self.last_copy
     }
 
     /// Changes the limit for the next runs.
@@ -581,7 +589,10 @@ impl ResultsPane {
                 if let Some(Place { row, column }) = place {
                     let row = row as u64..row as u64 + 1;
                     let one = Selection { rows: vec![row], columns: vec![column] };
-                    this.copy_cells(Some(one), CopyFormat::Tabs, cx);
+                    let result = this.grid().map(|grid| grid.read(cx).handle());
+                    if let Some(result) = result {
+                        this.copy_cells(result, Some(one), CopyFormat::Tabs, false, cx);
+                    }
                 }
             }
         })
@@ -616,13 +627,39 @@ impl ResultsPane {
         if selection.is_none() && format == CopyFormat::Tabs {
             return cx.emit(ResultsEvent::Tell("Select cells first.".into()));
         }
-        self.copy_cells(selection, format, cx);
+        let result = grid.read(cx).handle();
+        self.copy_cells(result, selection, format, format != CopyFormat::Tabs, cx);
     }
 
-    fn copy_cells(&self, selection: Option<Selection>, format: CopyFormat, cx: &mut Context<Self>) {
-        let Some(result) = self.grid().map(|grid| grid.read(cx).handle()) else { return };
+    /// Copies cells, or everything, in a format that the user has chosen.
+    pub fn copy_as(
+        &mut self,
+        result: ResultHandle,
+        selection: Option<Selection>,
+        format: CopyFormat,
+        names: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.last_copy = Some((format, names));
+        let page = self.page().filter(|page| page.grid.read(cx).handle() == result);
+        let end = page.and_then(|page| page.end);
+        if selection.is_none() && end != Some(End::Done(StopReason::Complete)) {
+            let text = "Copied the rows that are loaded. The statement may return more than these.";
+            cx.emit(ResultsEvent::Tell(text.into()));
+        }
+        self.copy_cells(result, selection, format, names, cx);
+    }
+
+    fn copy_cells(
+        &self,
+        result: ResultHandle,
+        selection: Option<Selection>,
+        format: CopyFormat,
+        names: bool,
+        cx: &mut Context<Self>,
+    ) {
         let this = cx.weak_entity();
-        let command = Command::CopyResult { result, selection, format };
+        let command = Command::CopyResult { result, selection, format, names };
         Backend::send(cx, command, move |event, cx| match event {
             EventKind::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             EventKind::Failed(error) => tell(&this, error.to_string(), cx),
@@ -820,6 +857,11 @@ impl ResultsPane {
                 let label = counted(warnings as u64, "Warning");
                 bar.child(TextButton::new("warnings", label).on_click(move |window, cx| {
                     let _ = this.update(cx, |this, cx| this.choose(None, window, cx));
+                }))
+            })
+            .when(page.is_some(), |bar| {
+                bar.child(TextButton::new("copy-all", "Copy…").on_click(|window, cx| {
+                    window.dispatch_action(Box::new(CopyAllAs), cx);
                 }))
             })
             .when(limited, |bar| {

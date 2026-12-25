@@ -2,7 +2,7 @@
 
 use std::{
     sync::{Arc, Mutex, Weak},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use raptor_catalog::ServerSettings;
@@ -11,7 +11,7 @@ use raptor_db::{
     sleep, spawn, timeout,
 };
 use raptor_sql::{Language, RowLimit, Span, StatementFacts, StatementKind};
-use raptor_store::Profile;
+use raptor_store::{PastEnd, PastRun, Profile};
 
 use crate::{
     Answer, End, EventKind, JobId, ProfileId, Question, Refusal, RunPart, ServiceError, TabId,
@@ -222,6 +222,16 @@ impl Core {
     }
 }
 
+/// What a statement has returned.
+#[derive(Clone, Copy)]
+struct Returned {
+    rows: u64,
+    /// The size of the values.
+    bytes: u64,
+    /// From sending the statement to the first result.
+    first: Duration,
+}
+
 struct Work {
     core: Arc<Core>,
     job: JobId,
@@ -374,7 +384,27 @@ impl Work {
         let Planned { span, facts, .. } = *planned;
         self.core.jobs.emit(self.job, EventKind::StatementStarted { span });
         let transaction = self.open()?.session.in_transaction();
+        let schema = self.open()?.schema.clone();
+        let (at, clock) = (SystemTime::now(), Instant::now());
         let result = self.send(span, facts).await;
+        if !facts.holds_password {
+            let returned = result.as_ref().ok().and_then(|(_, returned)| *returned);
+            // The time that the messages show, too.
+            let took = match &result {
+                Ok((Ok(summary), _)) => summary.elapsed,
+                _ => clock.elapsed(),
+            };
+            let end = match &result {
+                Ok((Ok(_), Some(returned))) => PastEnd::Rows(returned.rows),
+                Ok((Ok(summary), None)) => PastEnd::Changed(summary.affected_rows),
+                Ok((Err(error), _)) if error.kind != ErrorKind::Cancelled => {
+                    PastEnd::Failed(error.code.clone())
+                }
+                _ => PastEnd::Cancelled,
+            };
+            self.remember(span, schema, at, took, returned, end);
+        }
+        let result = result.map(|(result, _)| result);
         let open = self.open()?;
         open.used = Instant::now();
         open.keeps_state |= facts.keeps_state;
@@ -411,6 +441,43 @@ impl Work {
         Ok(summary)
     }
 
+    /// Adds a statement to the history. That it cannot be written is no reason to
+    /// fail, and nothing waits for it.
+    fn remember(
+        &self,
+        span: Span,
+        schema: Option<String>,
+        at: SystemTime,
+        took: Duration,
+        returned: Option<Returned>,
+        end: PastEnd,
+    ) {
+        // Nothing of a profile that is not saved is written anywhere.
+        if self.core.files.is_none() || lock(&self.core.unsaved).contains_key(&self.run.profile) {
+            return;
+        }
+        let milliseconds = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+        let run = PastRun {
+            at: milliseconds(at.duration_since(UNIX_EPOCH).unwrap_or_default()),
+            profile: self.run.profile.0.clone(),
+            profile_name: self.connection.profile.name.clone(),
+            schema,
+            statement: self.run.text[span.range()].to_owned(),
+            end,
+            took: milliseconds(took),
+            first: returned.map(|returned| milliseconds(returned.first.min(took))),
+            bytes: returned.map(|returned| returned.bytes),
+        };
+        let core = self.core.clone();
+        self.core.history.spawn(move || {
+            if let Some(files) = &core.files
+                && files.history.add(&run).is_err()
+            {
+                files.log.write("history not written", &[]);
+            }
+        });
+    }
+
     /// Reads the default schema and the settings again.
     async fn follow(&mut self) -> Result<(), ServiceError> {
         let connection = self.connection.clone();
@@ -434,12 +501,13 @@ impl Work {
         }
     }
 
-    /// Sends a statement and stores what it returns. Fails if the tab closes.
+    /// Sends a statement and stores what it returns. Also says what that was,
+    /// if there was a result. Fails if the tab closes.
     async fn send(
         &mut self,
         span: Span,
         facts: StatementFacts,
-    ) -> Result<Result<RunSummary, DbError>, ServiceError> {
+    ) -> Result<(Result<RunSummary, DbError>, Option<Returned>), ServiceError> {
         let run = RunId(self.core.next_run());
         let statement = Statement {
             run,
@@ -476,8 +544,8 @@ impl Work {
         let result = abort.abort.or(session.run(statement, limits, sender)).await;
         ended.set();
         // Everything has been sent, so this only waits for the last rows.
-        let _ = storing.await;
-        result
+        let returned = storing.await.ok().flatten();
+        Ok((result?, returned))
     }
 
     /// The last step, however the run has ended.
@@ -492,20 +560,24 @@ impl Work {
     }
 }
 
-/// Stores the results of one statement as they arrive.
+/// Stores the results of one statement as they arrive. Returns what they
+/// hold together, if there are any.
 async fn store(
     core: Arc<Core>,
     job: JobId,
     stop: Stop,
     parts: async_channel::Receiver<ResultPart>,
-) {
+) -> Option<Returned> {
+    let begun = Instant::now();
     let results = &core.results;
     let mut current = None;
+    let mut returned = None;
     while let Ok(part) = parts.recv().await {
         match (part, &current) {
             (ResultPart::Columns(columns), _) => {
                 let (result, stored) = results.open(columns.clone());
                 core.jobs.emit(job, EventKind::ResultStarted { result, columns });
+                returned.get_or_insert(Returned { rows: 0, bytes: 0, first: begun.elapsed() });
                 current = Some((result, stored));
             }
             (ResultPart::Rows(rows), Some((result, stored))) => {
@@ -522,6 +594,10 @@ async fn store(
                 }
                 if stop.is_set() && results.is_full() {
                     break;
+                }
+                if let Some(returned) = &mut returned {
+                    returned.rows += rows.len() as u64;
+                    returned.bytes += rows.data_bytes();
                 }
                 let total = results.push(stored, rows);
                 core.jobs.emit(job, EventKind::RowsStored { result: *result, total });
@@ -540,6 +616,7 @@ async fn store(
         results.end(&stored, End::Broken);
         core.jobs.emit(job, EventKind::ResultEnded { result, end: End::Broken });
     }
+    returned
 }
 
 #[cfg(test)]

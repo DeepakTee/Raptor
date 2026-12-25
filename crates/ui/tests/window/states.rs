@@ -105,7 +105,9 @@ fn every_action_is_in_the_palette_somewhere() {
 fn tab_reaches_the_buttons() {
     let mut app = showing(5);
     // Backwards from the grid are the buttons above it.
-    app.keys("cmd-3");
+    app.keys("cmd-3 shift-tab enter");
+    assert!(app.labels().iter().any(|label| label == "JSON"), "{:?}", app.labels());
+    app.keys("escape");
     let mut steps = 0;
     while !app.is_picking() {
         steps += 1;

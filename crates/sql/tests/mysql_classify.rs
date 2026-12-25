@@ -315,3 +315,34 @@ fn what_a_session_keeps_is_known() {
         assert_eq!((facts.keeps_state, facts.changes_context), (keeps, context), "{sql}");
     }
 }
+
+#[test]
+fn passwords_of_accounts_are_noticed() {
+    let language = server(8, 4, &[]);
+    for sql in [
+        "CREATE USER a IDENTIFIED BY 'x'",
+        "create user a identified with caching_sha2_password by 'x'",
+        "ALTER USER a IDENTIFIED BY 'x' REPLACE 'y'",
+        "GRANT ALL ON *.* TO a IDENTIFIED BY 'x'",
+        "SET PASSWORD = 'x'",
+        "SET PASSWORD FOR a = 'x'",
+        "SET GLOBAL some_password = 'x'",
+        "CHANGE REPLICATION SOURCE TO SOURCE_USER = 'a', SOURCE_PASSWORD = 'x'",
+        "START REPLICA USER = 'a' PASSWORD = 'x'",
+        "CREATE SERVER s FOREIGN DATA WRAPPER mysql OPTIONS (USER 'a', PASSWORD 'x')",
+        "CLONE INSTANCE FROM a@b:3306 IDENTIFIED BY 'x'",
+        "/*! CREATE USER a IDENTIFIED BY 'x' */",
+    ] {
+        assert!(language.inspect(sql).holds_password, "{sql}");
+    }
+    for sql in [
+        "SELECT password FROM users WHERE password = 'x'",
+        "UPDATE users SET password = 'x' WHERE id = 1",
+        "CREATE TABLE users (id INT, password VARCHAR(99) DEFAULT 'x')",
+        "SELECT 'CREATE USER a IDENTIFIED BY'",
+        "SET @a = 'password'",
+        "",
+    ] {
+        assert!(!language.inspect(sql).holds_password, "{sql}");
+    }
+}

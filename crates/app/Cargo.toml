@@ -21,13 +21,13 @@ raptor-db.workspace = true
 raptor-sql.workspace = true
 raptor-store.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
 tempfile.workspace = true
 raptor-app = { workspace = true, features = ["samples"] }
 pollster.workspace = true
-serde_json.workspace = true
 
 [[test]]
 name = "connection_failures"

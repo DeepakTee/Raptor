@@ -489,7 +489,7 @@ fn results_are_sorted_copied_exported_and_closed() {
     let result = results(&app.run("SELECT 1"))[0];
     app.all(Command::SortResult { result, by: Some(SortBy { column: 0, descending: true }) });
     let selection = Some(Selection { rows: vec![0..1, 1..2], columns: vec![0, 1] });
-    let copy = Command::CopyResult { result, selection, format: CopyFormat::Insert };
+    let copy = Command::CopyResult { result, selection, format: CopyFormat::Insert, names: true };
     let expected = "INSERT INTO orders (id, name) VALUES\n  (499, NULL),\n  (498, 'name 498');\n";
     assert_eq!(app.all(copy)[0], EventKind::Copied(expected.into()));
     let path = app.folder.path().join("out.csv");
@@ -503,4 +503,60 @@ fn results_are_sorted_copied_exported_and_closed() {
     app.all(Command::CloseResult { result });
     let gone = app.all(Command::FetchRows { result, start: 0, count: 1 });
     assert_eq!(error(&gone), &ServiceError::NotFound);
+}
+
+fn history(app: &App) -> Vec<PastRun> {
+    match app.all(Command::ListHistory).swap_remove(0) {
+        EventKind::History(runs) => runs,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn every_statement_is_in_the_history() {
+    let app = app();
+    let summary = RunSummary { elapsed: Duration::from_secs(9), ..Default::default() };
+    app.answers("SELECT 1", SampleAnswer { results: vec![rows(3)], summary, ..Default::default() });
+    let failure = DbError { code: Some("1064".into()), ..DbError::new(Stage::Statement, "MARKER") };
+    app.answers("SELEC", SampleAnswer { error: Some(failure), ..Default::default() });
+    app.run("SELECT 1; UPDATE t SET a = 1 WHERE id = 2; SELEC; SELECT 'never'");
+    app.run("CREATE USER me IDENTIFIED BY 'secret'");
+    // Was refused, so it did not run.
+    app.run("DELETE FROM t");
+    let found = history(&app);
+    let short: Vec<_> = found.iter().map(|run| (&*run.statement, run.end.clone())).collect();
+    assert_eq!(
+        short,
+        [
+            ("SELEC", PastEnd::Failed(Some("1064".into()))),
+            ("UPDATE t SET a = 1 WHERE id = 2", PastEnd::Changed(0)),
+            ("SELECT 1", PastEnd::Rows(3)),
+        ]
+    );
+    assert_eq!((&*found[0].profile_name, found[0].schema.as_deref()), ("Test", Some("shop")));
+    assert_eq!(found[0].profile, app.profile.id);
+    // `0`, `1` and `2`, and `name 0` and `name 2`.
+    assert_eq!((found[2].took, found[2].bytes), (9000, Some(15)));
+    assert!(found[2].first.unwrap() < 9000);
+    assert_eq!((found[1].first, found[1].bytes), (None, None));
+    let file = std::fs::read_to_string(app.folder.path().join("data/history.jsonl")).unwrap();
+    assert!(!file.contains("secret") && !file.contains("MARKER"));
+    app.all(Command::ClearHistory);
+    assert_eq!(history(&app), []);
+}
+
+#[test]
+fn a_profile_that_is_not_saved_leaves_no_history() {
+    let app = app();
+    let mut profile = app.profile.clone();
+    profile.id = "unsaved".into();
+    let secrets = vec![(SecretKind::DatabasePassword, "".into())];
+    app.all(Command::UseProfile { profile: Box::new(profile), secrets });
+    let mut command = app.command(1, "SELECT 1");
+    if let Command::Run { profile, .. } = &mut command {
+        *profile = ProfileId("unsaved".into());
+    }
+    assert!(matches!(app.all(command).last(), Some(EventKind::Finished { .. })));
+    assert_eq!(app.ran(), ["SELECT 1"]);
+    assert_eq!(history(&app), []);
 }

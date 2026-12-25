@@ -146,6 +146,11 @@ impl RowBatch {
         (end & NULL == 0).then(|| &values.bytes[start as usize..end as usize])
     }
 
+    /// The bytes of its values alone, as the server sent them.
+    pub fn data_bytes(&self) -> u64 {
+        self.columns.iter().map(|c| c.bytes.len() as u64).sum()
+    }
+
     /// The memory it takes, including the index over it (RES-2).
     pub fn memory(&self) -> usize {
         let of = |c: &ColumnValues| {

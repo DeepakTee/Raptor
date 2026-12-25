@@ -1,6 +1,7 @@
 //! Rows as text for other programs.
 
 use std::{
+    collections::HashSet,
     io::{self, Write},
     ops::Range,
     path::Path,
@@ -8,7 +9,7 @@ use std::{
 
 use raptor_db::{ColumnMeta, ValueKind};
 use raptor_sql::Language;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use super::{Rows, StoredResult};
 
@@ -21,8 +22,12 @@ pub enum CopyFormat {
     /// Values with tabs between them, for spreadsheets. A single value is copied
     /// as it is.
     Tabs,
-    /// CSV with a line of names.
+    /// CSV.
     Csv,
+    /// An array with an object for each row.
+    Json,
+    /// A table in Markdown.
+    Markdown,
     /// `INSERT` statements.
     Insert,
 }
@@ -70,16 +75,18 @@ impl<'a> Writer<'a> {
         Self { columns, rows: result.snapshot(), selection }
     }
 
-    /// Writes the rows, and says how many. `stopped` is asked now and then.
+    /// Writes the rows, and says how many. `names` puts the columns' names before
+    /// tabs and CSV. `stopped` is asked now and then.
     pub fn write(
         &self,
         format: CopyFormat,
+        names: bool,
         language: &dyn Language,
         out: &mut dyn Write,
         stopped: &dyn Fn() -> bool,
     ) -> io::Result<u64> {
         match format {
-            CopyFormat::Tabs if self.is_single() => {
+            CopyFormat::Tabs if !names && self.is_single() => {
                 let position = self.selection.positions(self.rows.total).next();
                 let column = self.selection.columns.first().copied();
                 if let (Some(position), Some(column)) = (position, column) {
@@ -88,8 +95,10 @@ impl<'a> Writer<'a> {
                 }
                 Ok(1)
             }
-            CopyFormat::Tabs => self.separated(b'\t', false, out, stopped),
-            CopyFormat::Csv => self.separated(b',', true, out, stopped),
+            CopyFormat::Tabs => self.separated(b'\t', names, out, stopped),
+            CopyFormat::Csv => self.separated(b',', names, out, stopped),
+            CopyFormat::Json => self.json(out, stopped),
+            CopyFormat::Markdown => self.markdown(out, stopped),
             CopyFormat::Insert => self.inserts(language, out, stopped),
         }
     }
@@ -144,6 +153,82 @@ impl<'a> Writer<'a> {
                 }
             }
             out.write_all(b"\n")?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    fn is_number(&self, column: usize) -> bool {
+        let kind = self.columns[column].kind;
+        matches!(kind, ValueKind::Integer | ValueKind::Decimal | ValueKind::Float)
+    }
+
+    /// The names of the selected columns. A result may have a name twice, but an
+    /// object in JSON would lose one of the values.
+    fn unique_names(&self) -> Vec<String> {
+        let names = self.selection.columns.iter().map(|ix| &*self.columns[*ix].name);
+        let taken: HashSet<&str> = names.clone().collect();
+        let mut used = HashSet::new();
+        names
+            .map(|name| {
+                let others = (2..).map(|n| format!("{name}_{n}"));
+                let others = others.filter(|other| !taken.contains(&**other));
+                let mut all = std::iter::once(name.to_owned()).chain(others);
+                // There is always another number.
+                all.find(|name| used.insert(name.clone())).unwrap_or_default()
+            })
+            .collect()
+    }
+
+    /// Numbers keep every digit (API-4), and JSON stays JSON.
+    fn json(&self, out: &mut dyn Write, stopped: &dyn Fn() -> bool) -> io::Result<u64> {
+        let names = self.unique_names().into_iter().map(|name| serde_json::to_string(&name));
+        let names = names.collect::<Result<Vec<_>, _>>()?;
+        let mut count = 0;
+        out.write_all(b"[")?;
+        for position in self.selection.positions(self.rows.total) {
+            check(count, stopped)?;
+            out.write_all(if count > 0 { b",\n  {" } else { b"\n  {" })?;
+            for (ix, column) in self.selection.columns.iter().enumerate() {
+                write!(out, "{}{}: ", if ix > 0 { ", " } else { "" }, names[ix])?;
+                let Some(text) = self.text(position, *column) else {
+                    out.write_all(b"null")?;
+                    continue;
+                };
+                let raw = self.is_number(*column) || self.columns[*column].kind == ValueKind::Json;
+                // Such as `007` from a column with ZEROFILL, which is no number.
+                if raw && serde_json::from_str::<IgnoredAny>(&text).is_ok() {
+                    out.write_all(text.as_bytes())?;
+                } else {
+                    serde_json::to_writer(&mut *out, &*text)?;
+                }
+            }
+            out.write_all(b"}")?;
+            count += 1;
+        }
+        out.write_all(if count > 0 { b"\n]\n" } else { b"]\n" })?;
+        Ok(count)
+    }
+
+    /// `NULL` is that word, to differ from an empty text.
+    fn markdown(&self, out: &mut dyn Write, stopped: &dyn Fn() -> bool) -> io::Result<u64> {
+        let columns = &self.selection.columns;
+        for column in columns {
+            write!(out, "| {} ", in_a_table(&self.columns[*column].name))?;
+        }
+        out.write_all(b"|\n")?;
+        for column in columns {
+            write!(out, "| {} ", if self.is_number(*column) { "---:" } else { "---" })?;
+        }
+        out.write_all(b"|\n")?;
+        let mut count = 0;
+        for position in self.selection.positions(self.rows.total) {
+            check(count, stopped)?;
+            for column in columns {
+                let text = self.text(position, *column);
+                write!(out, "| {} ", in_a_table(text.as_deref().unwrap_or("NULL")))?;
+            }
+            out.write_all(b"|\n")?;
             count += 1;
         }
         Ok(count)
@@ -209,7 +294,7 @@ pub(crate) fn export(
     let writer = Writer::new(result, selection);
     let mut count = 0;
     raptor_store::export(path, |out| {
-        count = writer.write(format, language, out, stopped)?;
+        count = writer.write(format, true, language, out, stopped)?;
         Ok(())
     })?;
     Ok(count)
@@ -221,6 +306,12 @@ fn check(count: u64, stopped: &dyn Fn() -> bool) -> io::Result<()> {
         return Err(io::ErrorKind::Interrupted.into());
     }
     Ok(())
+}
+
+/// A text for a cell of a Markdown table, which has to stay on one line.
+fn in_a_table(text: &str) -> String {
+    let text = text.replace('|', "\\|").replace("\r\n", "<br>");
+    text.replace(['\n', '\r'], "<br>")
 }
 
 /// Writes a field, with quotes if it needs them.

@@ -20,7 +20,9 @@ use super::{
     words::grouped,
 };
 use crate::{
-    actions::{CopyCsv, CopyInsert, ExportCsv, FocusEditor, ShowValue, SortColumn},
+    actions::{
+        CopyAllAs, CopyAs, CopyCsv, CopyInsert, ExportCsv, FocusEditor, ShowValue, SortColumn,
+    },
     controls::{TextButton, empty_state},
     theme::{ActiveLook as _, ROW},
 };
@@ -548,6 +550,8 @@ impl TableDelegate for Cells {
             None => menu,
         };
         menu.menu("Copy", Box::new(Copy))
+            .menu("Copy As…", Box::new(CopyAs))
+            .menu("Copy Whole Result As…", Box::new(CopyAllAs))
             .menu("Copy as CSV", Box::new(CopyCsv))
             .menu("Copy as INSERT", Box::new(CopyInsert))
             .separator()

@@ -1,6 +1,7 @@
 //! The main window: where everything is, and what the actions do.
 
 mod connect;
+mod history;
 mod run;
 
 use std::{
@@ -436,10 +437,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.pick_with(|window, cx| Picker::new(hint, nothing, items, window, cx), window, cx);
+    }
+
+    fn pick_with(
+        &mut self,
+        picker: impl FnOnce(&mut Window, &mut Context<Picker>) -> Picker,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.picker.is_none() {
             self.before = window.focused(cx);
         }
-        let picker = cx.new(|cx| Picker::new(hint, nothing, items, window, cx));
+        let picker = cx.new(|cx| picker(window, cx));
         cx.subscribe_in(&picker, window, |this, picker, closed: &Closed, window, cx| {
             // A click on an item can be followed by one outside.
             if this.picker.as_ref() != Some(picker) {
@@ -659,6 +669,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::quit))
             .map(|root| self.run_actions(root, window, cx))
             .on_action(cx.listener(Self::show_closed))
+            .on_action(cx.listener(Self::show_history))
+            .on_action(cx.listener(Self::clear_history))
             .map(|root| self.tab_actions(root, cx))
             .map(|root| self.connection_actions(root, cx))
             .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {

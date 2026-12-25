@@ -476,7 +476,7 @@ fn closing_a_running_tab_asks() {
     app.keys("cmd-enter cmd-w");
     app.asked("still running");
     app.keys("right enter");
-    app.wait("another tab", |view, cx| !App::is_running(view, cx));
+    app.wait("another tab", |view, cx| view.editor(cx).is_some() && !App::is_running(view, cx));
     assert_eq!(app.text(), "");
 }
 
@@ -603,4 +603,91 @@ fn stop_reasons_are_part_of_the_sentence() {
     assert_eq!(app.sentence(), "1 row, 0 ms");
     app.keys("cmd-3 cmd-alt-]");
     assert_eq!(app.sentence(), "2 rows, 0 ms");
+}
+
+impl App {
+    /// Chooses a line of the open list, and returns what is copied then.
+    fn copied_as(&mut self, format: &str) -> String {
+        self.wait("the formats", |view, _| view.picker().is_some());
+        self.type_text(format);
+        self.copied("enter").replace('\r', "")
+    }
+}
+
+#[test]
+fn a_format_can_be_chosen_for_some_cells_or_all() {
+    let mut app = showing(2);
+    app.keys("cmd-3 down shift-right cmd-shift-c");
+    assert_eq!(app.labels().len(), 7);
+    assert_eq!(app.copied_as("csv without"), "2,Example 0\n");
+    app.keys("cmd-shift-c");
+    assert_eq!(app.labels()[0], "CSV without column names", "the last one comes first");
+    assert_eq!(app.copied_as("tsv with column"), "id\tname\n2\tExample 0\n");
+    app.keys("cmd-shift-c");
+    assert_eq!(app.copied_as("json"), "[\n  {\"id\": 2, \"name\": \"Example 0\"}\n]\n");
+    app.command("copy whole result as");
+    let table = "| id | name | note |\n| ---: | --- | --- |\n| 2 | Example 0 | NULL |\n\
+                 | 1 | Example 1 |  |\n";
+    assert_eq!(app.copied_as("markdown"), table);
+    assert_eq!(app.told(), None);
+    // Cmd+C stays as it was.
+    assert_eq!(app.copied("cmd-c"), "2\tExample 0\n");
+}
+
+#[test]
+fn copying_all_of_a_limited_result_says_so() {
+    let mut app = showing(501);
+    app.command("copy whole result as");
+    assert_eq!(app.copied_as("csv with column").lines().count(), 501);
+    assert!(app.told().unwrap().contains("may return more"));
+}
+
+#[test]
+fn a_statement_from_the_history_opens_in_a_new_tab() {
+    let server = SampleServer::default();
+    let first = "SELECT *\nFROM orders\nWHERE note = 'Special'";
+    answers(&server, first, returning(orders(3)));
+    let mut app = with_text(&server, first);
+    app.keys("cmd-enter");
+    app.over();
+    app.put("SELECT 2");
+    for _ in 0..2 {
+        app.keys("cmd-enter");
+        app.over();
+    }
+    app.keys("cmd-y");
+    app.wait("the history", |view, _| view.picker().is_some());
+    app.draw();
+    let one_line = "SELECT * FROM orders WHERE note = 'Special'";
+    assert_eq!(app.labels(), ["SELECT 2", one_line], "repeats are listed once");
+    app.type_text("special ORDERS local-dev");
+    assert_eq!(app.labels(), [one_line]);
+    let facts = app.look(|view, cx| view.picker().unwrap().read(cx).selected_facts().unwrap());
+    assert!(facts.starts_with("Took 12 ms · first result after "), "{facts}");
+    assert!(
+        facts.contains(" · reading rows ") && facts.ends_with("bytes · schema shop"),
+        "{facts}"
+    );
+    app.keys("enter");
+    app.wait("the tab", |view, cx| view.tabs().read(cx).titles().len() == 2);
+    app.draw();
+    assert_eq!(app.text(), first);
+    let schema = app.look(|view, cx| view.tabs().read(cx).active().unwrap().schema.clone());
+    assert_eq!(schema.as_deref(), Some("shop"));
+    assert_eq!(ran(&server).len(), 3, "nothing runs by itself");
+    // The text is kept like any other.
+    app.settle();
+    let folder = app.path().join("data/scratch");
+    let files = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path());
+    let kept = files.filter_map(|file| std::fs::read_to_string(file).ok()).any(|t| t == first);
+    assert!(kept);
+
+    app.command("clear query history");
+    let (_, buttons) = app.question().unwrap();
+    assert_eq!(buttons, ["Cancel", "Clear History"]);
+    app.keys("right enter");
+    app.settle();
+    app.keys("cmd-y");
+    app.wait("the history", |view, _| view.picker().is_some());
+    assert_eq!(app.labels(), [""; 0]);
 }

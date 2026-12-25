@@ -33,10 +33,15 @@ fn one(kind: ValueKind, value: Option<&[u8]>) -> Arc<StoredResult> {
     result(&[kind], &[&[value]])
 }
 
+/// With names, except for tabs.
 fn write(result: &StoredResult, format: CopyFormat) -> String {
+    write_with(result, format, format != CopyFormat::Tabs)
+}
+
+fn write_with(result: &StoredResult, format: CopyFormat, names: bool) -> String {
     let mut out = Vec::new();
     let writer = Writer::new(result, Selection::all(result));
-    writer.write(format, &MySql::default(), &mut out, NEVER).unwrap();
+    writer.write(format, names, &MySql::default(), &mut out, NEVER).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -173,6 +178,55 @@ fn inserts_quote_what_needs_it() {
 }
 
 #[test]
+fn names_can_be_left_out_or_added() {
+    let rows: [Row<'_>; 1] = [&[Some(b"1"), None]];
+    let two = result(&[ValueKind::Integer, ValueKind::Text], &rows);
+    assert_eq!(write_with(&two, CopyFormat::Csv, true), "a,b\n1,\n");
+    assert_eq!(write_with(&two, CopyFormat::Csv, false), "1,\n");
+    assert_eq!(write_with(&two, CopyFormat::Tabs, true), "a\tb\n1\t\n");
+    assert_eq!(write_with(&two, CopyFormat::Tabs, false), "1\t\n");
+    let single = one(ValueKind::Integer, Some(b"1"));
+    assert_eq!(write_with(&single, CopyFormat::Tabs, true), "a\n1\n");
+}
+
+#[test]
+fn json_loses_nothing() {
+    use ValueKind::{Binary, Decimal, Integer, Json};
+    let rows: [Row<'_>; 2] = [
+        &[Some(b"18446744073709551615"), Some(b"-0.10"), Some(b"{\"x\": [1.0]}"), Some(b"\0\xff")],
+        &[Some(b"007"), None, None, None],
+    ];
+    let text = write(&result(&[Integer, Decimal, Json, Binary], &rows), CopyFormat::Json);
+    assert_eq!(
+        text,
+        "[\n  {\"a\": 18446744073709551615, \"b\": -0.10, \"c\": {\"x\": [1.0]}, \"d\": \"0x00FF\"},\n  \
+         {\"a\": \"007\", \"b\": null, \"c\": null, \"d\": null}\n]\n"
+    );
+    for text in TEXTS {
+        let json = write(&one(ValueKind::Text, Some(text.as_bytes())), CopyFormat::Json);
+        let read: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(read[0]["a"], text, "{json}");
+    }
+    assert_eq!(write(&result(&[Integer], &[]), CopyFormat::Json), "[]\n");
+    // Two tables in a join often have the same names.
+    let columns = ["id", "id", "id_2"].map(|name| column(name, Integer));
+    let (_, joined) = Results::new(0).open(columns.into());
+    joined.change(|rows| rows.push(batch(&[&[Some(b"1"), Some(b"2"), Some(b"3")]])));
+    let text = write(&joined, CopyFormat::Json);
+    assert_eq!(text, "[\n  {\"id\": 1, \"id_3\": 2, \"id_2\": 3}\n]\n");
+}
+
+#[test]
+fn markdown_keeps_every_row_on_a_line() {
+    let rows: [Row<'_>; 2] = [&[Some(b"1"), Some(b"x|y\r\nz")], &[None, Some(b"")]];
+    let result = result(&[ValueKind::Integer, ValueKind::Text], &rows);
+    assert_eq!(
+        write(&result, CopyFormat::Markdown),
+        "| a | b |\n| ---: | --- |\n| 1 | x\\|y<br>z |\n| NULL |  |\n"
+    );
+}
+
+#[test]
 fn many_rows_become_several_inserts() {
     let rows: Vec<Row<'_>> = vec![&[Some(b"1")]; 1001];
     let insert = write(&result(&[ValueKind::Integer], &rows), CopyFormat::Insert);
@@ -189,7 +243,7 @@ fn a_selection_is_copied_in_its_order() {
     let selection = Selection { rows: vec![0..1, 2..9], columns: vec![1, 0, 7] };
     let mut out = Vec::new();
     let writer = Writer::new(&result, selection);
-    let count = writer.write(CopyFormat::Tabs, &MySql::default(), &mut out, NEVER).unwrap();
+    let count = writer.write(CopyFormat::Tabs, false, &MySql::default(), &mut out, NEVER).unwrap();
     assert_eq!((count, out.as_slice()), (2, &b"z\t3\nx\t1\n"[..]));
 }
 

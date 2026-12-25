@@ -109,7 +109,7 @@ fn print(
 ) -> Result<(), Problem> {
     for (result, end) in results {
         let format = CopyFormat::Csv;
-        let copy = Command::CopyResult { result: *result, selection: None, format };
+        let copy = Command::CopyResult { result: *result, selection: None, format, names: true };
         connect::perform(service, copy, |event| {
             if let EventKind::Copied(text) = event {
                 print!("{text}");

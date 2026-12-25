@@ -69,6 +69,10 @@ The single record of what is done. If asked to "continue", start here.
   Blocked: a signed app needs the owner's Apple Developer membership and a clean Mac. Everything else is done.
 - [ ] **M5 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
+## Asked for by the owner after M5
+
+- [x] Query history, and copying in a format to choose (`DECISIONS.md` entries 111 to 118)
+
 ## Owner
 
 - [ ] Choose a license, before the first public commit
