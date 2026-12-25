@@ -1,5 +1,4 @@
 # Gray text after the cursor. The editor hides it while the popup is open.
-pending: until M1-7
 
 case: inline condition
 rule: inline.condition

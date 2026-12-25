@@ -20,6 +20,7 @@ impl Language for Stub {
         let item = |label: &str, kind| CompletionItem {
             label: label.into(),
             insert: format!("`{label}`"),
+            cursor: None,
             kind,
             detail: Some("bigint, customers".into()),
             comment: Some("A comment".into()),

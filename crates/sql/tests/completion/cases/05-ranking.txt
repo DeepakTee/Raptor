@@ -1,5 +1,4 @@
 # The order of suggestions.
-pending: until M1-7
 
 case: exact then prefix then word start then fuzzy
 rule: rank.match

@@ -1,5 +1,4 @@
 # What is offered at each place: one group for each row of the PRD's table.
-pending: until M1-7
 
 # Expressions
 

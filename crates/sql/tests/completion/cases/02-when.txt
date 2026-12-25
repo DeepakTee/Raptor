@@ -1,6 +1,5 @@
 # When the popup appears. `trigger: typed` means the user typed the last
 # character; without it, the user pressed the shortcut.
-pending: until M1-7
 
 case: typed letter
 rule: when.typed

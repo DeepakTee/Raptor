@@ -72,3 +72,18 @@ fn completion_cases() {
     assert!(failures.is_empty(), "\n\n{}\n", failures.join("\n\n"));
     assert!(passed + pending > 0, "no case has that name");
 }
+
+#[test]
+fn the_same_input_gives_the_same_output() {
+    let wanted = ["columns of all joined tables", "linked tables first after a comma", "no from"];
+    let cases: Vec<_> =
+        all_cases().into_iter().filter(|c| wanted.contains(&c.name.as_str())).collect();
+    assert_eq!(cases.len(), wanted.len());
+    for case in cases {
+        let first = check::list(&case, &catalogs::for_case(&case));
+        for _ in 0..1_000 / wanted.len() + 1 {
+            // A new catalog and engine each time, so no hash order can be shared.
+            assert_eq!(check::list(&case, &catalogs::for_case(&case)), first, "{}", case.name);
+        }
+    }
+}

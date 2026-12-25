@@ -15,6 +15,7 @@ use super::{
         Step, Tree, Typed, View,
     },
 };
+use crate::Token;
 
 /// The most columns a table can have, and so a query's result.
 const MAX_COLUMNS: usize = 4_096;
@@ -55,6 +56,8 @@ pub(super) enum Relation {
 pub(super) struct Scope<'a> {
     pub tree: Tree<'a>,
     pub typed: &'a Typed,
+    /// The statement's tokens that matter.
+    pub tokens: &'a [Token],
     catalog: &'a CatalogSnapshot,
     current_schema: Option<&'a str>,
     /// For each block, what its sources are.
@@ -81,6 +84,7 @@ pub(super) fn analyze<'a>(
         outputs: vec![None; tree.blocks.len()],
         tree,
         typed: &input.typed,
+        tokens: &input.tokens,
         catalog,
         current_schema,
         work: MAX_WORK,
@@ -102,7 +106,7 @@ pub(super) fn analyze<'a>(
 }
 
 impl<'a> Scope<'a> {
-    // What M1-7 asks.
+    // What completion and diagnostics ask.
 
     /// What fits at the cursor.
     pub fn position(&self) -> &Position<'a> {
@@ -115,7 +119,7 @@ impl<'a> Scope<'a> {
         self.levels_from(self.tree.cursor.as_ref().and_then(|c| c.env.view))
     }
 
-    fn levels_from(&self, view: Option<View>) -> impl Iterator<Item = View> {
+    pub fn levels_from(&self, view: Option<View>) -> impl Iterator<Item = View> {
         std::iter::successors(view, |view| self.tree.blocks[view.block].outer)
     }
 
@@ -160,6 +164,13 @@ impl<'a> Scope<'a> {
             Relation::Query(output) => (**output).clone(),
             Relation::Missing | Relation::Unknown => Output::default(),
         }
+    }
+
+    /// Whether a table's columns have loaded.
+    pub fn is_loaded(&self, relation: &Relation) -> bool {
+        let Relation::Table(id) = relation else { return false };
+        let table = self.catalog.object_by_id(*id);
+        table.is_some_and(|t| t.schema().stage() == LoadStage::Structure)
     }
 
     /// Names from the select list that the clause at the cursor can use.

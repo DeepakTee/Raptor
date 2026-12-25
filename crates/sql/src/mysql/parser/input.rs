@@ -102,6 +102,11 @@ pub(in crate::mysql) fn at_cursor(text: &str, cursor: usize, dialect: &MySql) ->
     Some(input)
 }
 
+/// A whole statement, without a cursor.
+pub(in crate::mysql) fn whole(tokens: &[Token], extent: Span) -> Input {
+    of_extent(tokens, extent)
+}
+
 /// The tokens of one statement that matter.
 fn of_extent(tokens: &[Token], extent: Span) -> Input {
     let start = tokens.partition_point(|t| t.span.start < extent.start);

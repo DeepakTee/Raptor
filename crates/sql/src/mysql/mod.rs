@@ -1,7 +1,8 @@
 //! The MySQL dialect, 8.0 and later.
 
 mod classify;
-mod complete; // M1-7
+mod complete;
+mod diagnose;
 mod lexer;
 mod parser;
 mod quote;
@@ -76,22 +77,21 @@ impl Language for MySql {
         classify::inspect(statement, self)
     }
 
-    /// Offers nothing until M1-7.
     fn complete(
         &self,
         request: &CompletionRequest<'_>,
         catalog: &CatalogSnapshot,
     ) -> CompletionList {
-        CompletionList {
-            document_version: request.document_version,
-            catalog_version: catalog.version(),
-            ..CompletionList::default()
-        }
+        complete::complete(request, catalog, self)
     }
 
-    /// Finds nothing until M1-7.
-    fn diagnose(&self, _: &str, _: Option<&str>, _: &CatalogSnapshot) -> Vec<Diagnostic> {
-        Vec::new()
+    fn diagnose(
+        &self,
+        text: &str,
+        current_schema: Option<&str>,
+        catalog: &CatalogSnapshot,
+    ) -> Vec<Diagnostic> {
+        diagnose::diagnose(text, current_schema, catalog, self)
     }
 
     fn quote_name(&self, name: &str) -> String {

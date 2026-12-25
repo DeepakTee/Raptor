@@ -43,6 +43,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 32. **The parser knows the cursor.** The token there counts as a name wherever one could stand, and even a complete keyword does while the cursor touches it. This finds out what fits in the same pass, without rules on the text before the cursor (M1-5).
 33. **Past the limits in CMP-2, the statement is not parsed at all**, also not for error underlines. 128 levels fit a 512 KB stack, so completion can run on any macOS background thread (M1-5).
 34. **`MySql::describe_scope` is public**, outside the `Language` trait, to print the scope for debugging. Its output shows names from the query, so it must not be logged (SEC-2, M1-5).
+35. **While typing where an alias could stand, the popup needs two letters** (M1-7). After `FROM customers`, the user often writes `c` and Enter. With a popup open, Enter would insert `CROSS JOIN` instead.
+36. **Keywords and built-in functions match by their start or word starts, never fuzzily.** With hundreds of them, a fuzzy match is nearly always noise. Before anything is typed, only about 30 common functions are offered (M1-7).
+37. **A call is inserted with its parentheses**, with the cursor between them if it takes arguments. `CompletionItem::cursor` says where (M1-7).
+38. **Values in `INSERT ... VALUES (` and after `LIMIT` offer no columns**, because a column there is nearly always a mistake (M1-7).
 
 ## Open for the owner
 

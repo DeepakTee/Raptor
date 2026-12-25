@@ -90,6 +90,9 @@ pub struct CompletionItem {
     pub label: String,
     /// What replaces the typed word, with quotes and qualifiers where needed.
     pub insert: String,
+    /// Where the cursor goes, as a byte offset into `insert`. At its end if none.
+    #[serde(default)]
+    pub cursor: Option<usize>,
     /// What it is.
     pub kind: ItemKind,
     /// Its type or owning table.

@@ -1,5 +1,4 @@
 # Underlined errors. These cases have no cursor. Most must stay silent.
-pending: until M1-7
 
 case: unknown table
 rule: errors.unknown

@@ -1,5 +1,4 @@
 # The required cases, copied from "Required test cases" in docs/PRD.md.
-pending: until M1-7
 
 case: prd select list
 rule: suggest.expression, scope.whole-statement, rank.order

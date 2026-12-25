@@ -315,6 +315,11 @@ pub(super) fn function_effect(name: &str) -> FunctionEffect {
     })
 }
 
+/// Built-in functions that are not reserved words and only compute or read.
+pub(super) fn reading_functions() -> &'static [&'static str] {
+    READING_FUNCTIONS
+}
+
 /// Whether a space before `(` turns a built-in function into a stored one,
 /// unless `IGNORE_SPACE` is set.
 pub(super) fn needs_adjacent_parenthesis(name: &str) -> bool {

@@ -142,7 +142,6 @@ pub(in crate::mysql) enum Step {
 
 /// A column written in an expression.
 #[derive(Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "diagnostics read it from M1-7 on"))]
 pub(in crate::mysql) struct ColumnName<'a> {
     /// One to three names.
     pub names: Vec<Name<'a>>,

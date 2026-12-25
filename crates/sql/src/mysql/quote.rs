@@ -10,7 +10,12 @@ pub(super) fn quote_name(name: &str, dialect: &MySql) -> String {
         && name.chars().all(|c| c <= '\u{ffff}')
         && name.starts_with(|c: char| !c.is_ascii_digit() && c != '$')
         && !is_reserved(name, dialect.version);
-    if plain { name.to_owned() } else { format!("`{}`", name.replace('`', "``")) }
+    if plain { name.to_owned() } else { in_backticks(name) }
+}
+
+/// Adds backticks whether or not the name needs them.
+pub(super) fn in_backticks(name: &str) -> String {
+    format!("`{}`", name.replace('`', "``"))
 }
 
 #[cfg(test)]

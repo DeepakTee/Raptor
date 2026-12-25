@@ -117,6 +117,7 @@ fn every_event_survives_serialization() {
             items: vec![CompletionItem {
                 label: "group".into(),
                 insert: "`group`".into(),
+                cursor: None,
                 kind: ItemKind::Table,
                 detail: None,
                 comment: None,

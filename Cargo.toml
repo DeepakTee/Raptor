@@ -45,3 +45,11 @@ todo = "warn"
 
 [profile.release]
 lto = "thin"
+
+# The pure crates have tests over thousands of inputs. This keeps their checks on
+# and makes them several times faster.
+[profile.dev.package.raptor-sql]
+opt-level = 1
+
+[profile.dev.package.raptor-catalog]
+opt-level = 1

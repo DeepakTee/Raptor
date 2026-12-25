@@ -1,5 +1,4 @@
 # Which names the cursor can see.
-pending: until M1-7
 
 # Unfinished SQL
 

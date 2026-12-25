@@ -16,7 +16,7 @@ use std::borrow::Cow;
 
 #[cfg(test)]
 pub(super) use input::MAX_DEPTH;
-pub(super) use input::{Input, Typed, at_cursor};
+pub(super) use input::{Input, Typed, at_cursor, unquote, whole};
 pub(super) use tree::*;
 
 use crate::{Span, Token, TokenKind};
@@ -93,6 +93,11 @@ const STOPS: &[&str] = &[
     "WINDOW",
     "WITH",
 ];
+
+/// Whether a word starts a clause or a join.
+pub(super) fn is_clause_word(word: &str) -> bool {
+    STOPS.iter().any(|stop| stop.eq_ignore_ascii_case(word))
+}
 
 const SET_OPERATORS: &[&str] = &["UNION", "INTERSECT", "EXCEPT"];
 
