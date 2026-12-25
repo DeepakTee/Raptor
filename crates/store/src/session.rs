@@ -13,7 +13,8 @@ const VERSION: u32 = 1;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionState {
-    version: u32,
+    /// The version of the format. Saving sets it.
+    pub version: u32,
     /// The tabs, from left to right.
     pub tabs: Vec<TabState>,
     /// The tab in front.

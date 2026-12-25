@@ -6,7 +6,7 @@ use raptor_sql::CompletionTrigger;
 use raptor_store::{Profile, SecretKind};
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, Secret};
+use crate::{Answer, FileCommand, Secret};
 
 /// Who is asking. The policy gate reads this (MCP-2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -47,6 +47,8 @@ pub struct Request {
 /// Everything a front end can ask for.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum Command {
+    /// Something around tabs, files and settings.
+    File(FileCommand),
     /// List the saved profiles.
     ListProfiles,
     /// Save a profile, or replace the one with its id. Open sessions keep the
@@ -201,6 +203,7 @@ impl fmt::Debug for Command {
     /// Only the name: the rest holds SQL, hosts and schema names (SEC-2).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::File(_) => "File",
             Self::ListProfiles => "ListProfiles",
             Self::SaveProfile { .. } => "SaveProfile",
             Self::UseProfile { .. } => "UseProfile",

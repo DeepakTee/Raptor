@@ -8,6 +8,7 @@ mod command;
 mod connection;
 mod core;
 mod event;
+mod files;
 mod jobs;
 mod local;
 mod policy;
@@ -19,6 +20,9 @@ mod service;
 pub use self::core::{Dialect, EngineKind, Timing};
 pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, TabId};
 pub use event::{CellValue, Event, EventKind, Refusal, ServiceError};
+pub use files::{
+    FileCommand, FileEvent, KeepText, OpenFile, ReadSettings, Restored, SaveProblem, SaveText,
+};
 pub use local::{LocalService, Setup};
 pub use profiles::usual_tls;
 pub use question::{Answer, Question, Secret};
@@ -36,8 +40,9 @@ pub use raptor_sql::{
 };
 
 pub use raptor_store::{
-    Folders, Profile, SecretKind, SshJump, SshLogin, SshProfile, TlsChoice, TlsProfile,
-    record_crashes,
+    Autosave, ClosedScratch, Folders, How, Instance, LineEnding, Profile, Replaces, SecretKind,
+    SessionState, Settings, SshJump, SshLogin, SshProfile, Stamp, TabState, TextFormat, ThemeFile,
+    TlsChoice, TlsProfile, WindowPlace, record_crashes, same_file,
 };
 
 /// The product name. Every front end reads it from here.

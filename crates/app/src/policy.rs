@@ -24,6 +24,8 @@ pub(crate) fn check(
         Actor::User | Actor::Cli => {}
     }
     match &request.command {
+        // They belong to the window's tabs.
+        Command::File(_) if request.actor != Actor::User => Err(Refusal::NotAllowed),
         Command::RunStatement { profile, text, confirmed, .. } => {
             let Circumstances { read_only, facts } = look_up(profile, text);
             if read_only && !facts.allowed_when_read_only() {

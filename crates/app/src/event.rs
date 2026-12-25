@@ -6,7 +6,7 @@ use raptor_sql::{CompletionList, StatementKind};
 use raptor_store::Profile;
 use serde::{Deserialize, Serialize};
 
-use crate::{JobId, ProfileId, Question, ResultHandle, Secret};
+use crate::{FileEvent, JobId, ProfileId, Question, ResultHandle, Secret};
 
 /// Something that happened while doing a job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -20,6 +20,8 @@ pub struct Event {
 /// What happened. A job ends with exactly one `Finished` or `Failed`.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum EventKind {
+    /// Something happened to files.
+    File(FileEvent),
     /// Every saved profile, now or after a change.
     Profiles(Vec<Profile>),
     /// The job waits until the user has answered.
@@ -114,6 +116,7 @@ impl fmt::Debug for EventKind {
     /// Only the name: the rest holds values and schema names (SEC-2).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::File(_) => f.write_str("File"),
             Self::Profiles(_) => f.write_str("Profiles"),
             Self::Asked(_) => f.write_str("Asked"),
             Self::SecretsNotSaved => f.write_str("SecretsNotSaved"),

@@ -10,7 +10,8 @@ use raptor_catalog::{Catalog, CatalogDelta, CatalogSnapshot, ServerSettings};
 use raptor_db::{Engine, ssh::SshFiles};
 use raptor_sql::Language;
 use raptor_store::{
-    CacheStore, Field, Log, MemorySecrets, Profile, ProfileStore, RecentStore, SecretStore,
+    CacheStore, Field, Log, MemorySecrets, Profile, ProfileStore, RecentStore, ScratchStore,
+    SecretStore, SessionStore, SettingsStore,
 };
 
 use crate::{
@@ -77,6 +78,10 @@ pub(crate) struct Files {
     /// Held while a cache file is written or deleted.
     pub cache_writer: Mutex<()>,
     pub recent: RecentStore,
+    /// Tabs' text that the user has not saved.
+    pub scratch: ScratchStore,
+    pub session: SessionStore,
+    pub settings: SettingsStore,
     pub log: Log,
 }
 

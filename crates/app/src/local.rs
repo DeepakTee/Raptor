@@ -15,7 +15,7 @@ use raptor_db::{
 use raptor_sql::{CompletionRequest, StatementFacts, TokenKind, mysql::MySql};
 use raptor_store::{
     CacheStore, Folders, Keychain, Log, MemorySecrets, Profile, ProfileStore, RecentStore,
-    SecretKind, SecretStore, StoreError,
+    ScratchStore, SecretKind, SecretStore, SessionStore, SettingsStore, StoreError,
 };
 
 use crate::{
@@ -81,6 +81,8 @@ pub struct LocalService {
     completion: Pool,
     /// One thread, so that commands take effect in the order they were sent.
     commands: Pool,
+    /// One more, so that a slow server or a Keychain prompt cannot hold up saving.
+    files: Pool,
 }
 
 impl LocalService {
@@ -89,12 +91,19 @@ impl LocalService {
         let default = setup.engines.first().map(|(name, _)| name.clone()).unwrap_or_default();
         let known = setup.catalogs.into_iter();
         let known = known.map(|(id, catalog)| (id, Known::new(&default, catalog, None)));
-        let files = setup.folders.map(|folders| Files {
-            profiles: ProfileStore::new(&folders),
-            cache: CacheStore::new(&folders),
-            cache_writer: Mutex::default(),
-            recent: RecentStore::new(&folders),
-            log: Log::new(&folders),
+        let files = setup.folders.and_then(|folders| {
+            // Fails only if the data folder is not writable. Then every command
+            // that needs files says so.
+            Some(Files {
+                scratch: ScratchStore::new(&folders).ok()?,
+                session: SessionStore::new(&folders),
+                settings: SettingsStore::new(&folders),
+                profiles: ProfileStore::new(&folders),
+                cache: CacheStore::new(&folders),
+                cache_writer: Mutex::default(),
+                recent: RecentStore::new(&folders),
+                log: Log::new(&folders),
+            })
         });
         let core = Core::new(
             setup.engines,
@@ -108,6 +117,7 @@ impl LocalService {
             core: Arc::new(core),
             completion: Pool::new("completion", 2),
             commands: Pool::new("commands", 1),
+            files: Pool::new("files", 1),
         }
     }
 
@@ -168,7 +178,11 @@ impl Service for LocalService {
             self.core.jobs.run(job, || core.perform(job, stop, request));
             return job;
         }
-        let pool = if quick { &self.completion } else { &self.commands };
+        let pool = match request.command {
+            Command::File(_) => &self.files,
+            _ if quick => &self.completion,
+            _ => &self.commands,
+        };
         pool.spawn(move || core.jobs.run(job, || core.perform(job, stop, request)));
         job
     }
@@ -244,6 +258,7 @@ impl Core {
         policy::check(&request, |profile, text| self.circumstances(profile, text))
             .map_err(ServiceError::Refused)?;
         match request.command {
+            Command::File(command) => self.perform_file(job, command)?,
             Command::Cancel { job } => self.jobs.cancel(job),
             Command::Answer { job, answer } => self.answer(job, answer)?,
             Command::Suspend => {
