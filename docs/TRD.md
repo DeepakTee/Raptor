@@ -322,7 +322,7 @@ The main threats are leaked credentials, an accidental write to production, a ho
 - **SEC-2:** Logs use a fixed set of allowed fields. SQL text, values, hosts and user names are not on it. A test plants marker values and searches every log, config and crash file for them.
 - **SEC-3:** On a read-only profile, refuse writes, DDL, `CALL`, `SET GLOBAL`, `KILL`, unknown statements and any attempt to switch the transaction mode. A restricted MySQL user is still the only real guarantee.
 - **SEC-4:** The catalog cache, scratch files, closed tabs, query history and favorite queries sit on disk unencrypted. State this in the README, and offer a per-profile “do not cache schema” option.
-- **SEC-5:** Sign with the hardened runtime, notarize, and ship outside the Mac App Store. Its sandbox would restrict access to `~/.ssh`.
+- **SEC-5:** Sign with the hardened runtime, notarize, and ship outside the Mac App Store. Its sandbox would restrict access to `~/.ssh`. Until there is a Developer ID, `DECISIONS.md` entry 144 allows an image that is not notarized.
 - **SEC-6:** `cargo deny` checks licenses, security advisories and crate sources on every build and once a day.
 
 ## Performance budgets
@@ -375,7 +375,7 @@ The database job must include these failure cases:
 - A result larger than the memory cap stops, and the session is usable within 5 seconds.
 - A user with few privileges, and a server with `lower_case_table_names` set to 1.
 
-A release is a signed, notarized disk image built from a tag. Version 1 has no automatic updater; a Help menu item opens the releases page.
+A release is a signed, notarized disk image built from a tag (for now without notarization, `DECISIONS.md` entry 144). Version 1 has no automatic updater; a Help menu item opens the releases page.
 
 ## Delivery plan
 

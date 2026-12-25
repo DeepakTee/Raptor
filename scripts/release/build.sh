@@ -4,7 +4,7 @@
 #   scripts/release/build.sh
 #
 # Without further settings the app is signed only for this Mac ("ad hoc"). It
-# runs here, but other Macs refuse it. To make one for others, set:
+# runs here, but other Macs block it until the user allows it. To avoid that, set:
 #
 #   SIGN_AS          a "Developer ID Application: ..." identity in the keychain
 #   NOTARY_PROFILE   a profile saved with `xcrun notarytool store-credentials`

@@ -1,9 +1,12 @@
 name: Release
 
-# Builds a signed disk image for a tag such as v0.1.0 and keeps it as an
-# artifact of this run. The owner publishes it by hand.
+# Builds a disk image. For a tag such as v0.1.0 it goes into a draft release,
+# which the owner publishes by hand. A run started by hand only keeps it as an
+# artifact of that run, and never signs it.
 #
-# Needs the environment "release" with these secrets:
+# A tag is signed and notarized if the environment "release" has these secrets.
+# Without CERTIFICATE the image is signed ad hoc, and macOS blocks the first
+# start until the user allows it (DECISIONS.md, entry 144):
 #   CERTIFICATE            Developer ID Application certificate, .p12 in base64
 #   CERTIFICATE_PASSWORD   its password
 #   SIGN_AS                the certificate's name
@@ -12,22 +15,35 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   image:
-    name: Signed disk image
+    name: Disk image
     runs-on: macos-15 # Apple silicon
     environment: release
     timeout-minutes: 90
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Compare the tag with the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version."
+            exit 1
+          fi
       - run: rustup toolchain install
       - name: Prepare signing
+        id: signing
+        if: github.ref_type == 'tag'
         env:
           CERTIFICATE: ${{ secrets.CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
@@ -35,6 +51,10 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: |
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::There is no certificate, so the disk image is not signed for other Macs."
+            exit 0
+          fi
           keychain=$RUNNER_TEMP/release.keychain-db
           password=$(uuidgen)
           security create-keychain -p "$password" "$keychain"
@@ -49,9 +69,10 @@ jobs:
           xcrun notarytool store-credentials raptor --keychain "$keychain" \
             --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
           rm "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
+          echo "signed=true" >>"$GITHUB_OUTPUT"
       - run: scripts/release/build.sh
         env:
-          SIGN_AS: ${{ secrets.SIGN_AS }}
+          SIGN_AS: ${{ steps.signing.outputs.signed == 'true' && secrets.SIGN_AS || '' }}
           NOTARY_PROFILE: raptor
           NOTARY_KEYCHAIN: ${{ runner.temp }}/release.keychain-db
           RELEASES_URL: ${{ github.server_url }}/${{ github.repository }}/releases
@@ -60,3 +81,30 @@ jobs:
           name: Raptor
           path: target/release-app/*.dmg
           if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: image
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job may write, and it runs no code of the repository.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Raptor
+          path: image
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SIGNED: ${{ needs.image.outputs.signed }}
+        run: |
+          notes="For Macs with Apple silicon and macOS 15 or later."
+          if [ "$SIGNED" != true ]; then
+            notes+=$'\n\n'"This app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then choose **Open Anyway** in System Settings > Privacy & Security."
+          fi
+          gh release create "$GITHUB_REF_NAME" image/*.dmg --draft --verify-tag \
+            --title "Raptor $GITHUB_REF_NAME" --notes "$notes"

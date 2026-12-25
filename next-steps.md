@@ -66,7 +66,7 @@ The single record of what is done. For the big picture, read [docs/README.md](do
 - [x] [M5-1: States, themes and accessibility](docs/tasks/M5-1-polish.md) (after M4 gate)
 - [x] [M5-2: Performance and architecture proof](docs/tasks/M5-2-performance.md) (after M4 gate)
 - [~] [M5-3: Release and docs](docs/tasks/M5-3-release.md) (after M5-1, M5-2)
-  Blocked: a signed app needs the owner's Apple Developer membership and a clean Mac. Everything else is done.
+  Blocked: a signed app needs the owner's Apple Developer membership and a clean Mac. Until then a tag builds an image that is not notarized (`DECISIONS.md` entry 144); that workflow has not run yet. Everything else is done.
 - [ ] **M5 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ## Asked for by the owner after M5

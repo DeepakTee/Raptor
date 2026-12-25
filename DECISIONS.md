@@ -170,6 +170,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 142. **Commits carry GitHub's no-reply address** (owner, 25 Dec 2026). The history was rewritten once for this, before the repository was public, so older commit ids no longer exist.
 143. **Raptor is free for noncommercial use and paid for work** (owner, 26 Dec 2026), because it is meant to earn money. The license is PolyForm Strict 1.0.0, with a permission for one's own changes added. This replaces the license of entry 141, under which companies could use it for free. The rest of that entry stands. The owner, who holds the rights, needs no license.
 
+## Releases
+
+144. **Until there is an Apple Developer membership, a tag builds a disk image that is not notarized** (owner, 26 Dec 2026). It is signed ad hoc and goes into a draft release, which the owner publishes by hand. macOS blocks its first start until the user allows it. This is an exception to SEC-5 in the TRD for the time being: the M5 gate stays open, and tags are signed as soon as the secrets named in `.github/workflows/release.yml` exist.
+
 ## Open for the owner
 
 - How a paid license is sold, its terms and its price. A lawyer should read both licenses first.
