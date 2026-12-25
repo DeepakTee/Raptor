@@ -85,6 +85,12 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 72. **Save As refuses a file that is open in another tab**, because two tabs would then write to it (M3-4).
 73. **Closing the window quits the app**, since there is only one window (M3-4).
 74. **A scratch tab whose text cannot be written, such as on a full disk, asks before it closes** (M3-4).
+75. **The connection of the tab in front connects by itself**, once per start, also after a restart of the app. The PRD restores a tab's connection, and suggestions need the schema. Nothing is run (M3-5).
+76. **A form without a password asks for one at login**, also for a database user that has none. An empty answer that is remembered ends the question (M3-5).
+77. **A URI can be pasted into the Host field as well**, because people do that. A pasted URI that cannot be read stays in view only if it holds no user or password (M3-5).
+78. **Comment, details and definition of an object open in a panel**, with Space or "Show Details". This reads the definition from the server, so moving through the tree never does (M3-5).
+79. **For a new SSH host key, Cancel has the focus**, so that Enter trusts nobody (M3-5).
+80. **`app` has a server in memory behind its `samples` feature**, since tests of `ui` may not reach `db` (ARC-1). It is not in the app that users get (M3-5).
 
 ## Open for the owner
 

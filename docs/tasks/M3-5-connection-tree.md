@@ -36,4 +36,31 @@ Table design and data editing.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built on 25 Dec 2026.
+
+- **Form:** `connections/form.rs`. A problem stands below the field that caused it, and a failed test changes nothing that was typed. Errors are placed by the stage that failed, never by an error code.
+- **JDBC URI:** a paste fills in the form, shows what is ignored or changed, and shows the URI again without its password.
+- **Questions:** new host key, changed key (only "Close"), missing password or passphrase. They wait for each other, and go away if their job ends.
+- **Connections:** `connections/mod.rs` holds the list and the state of each connection. Cmd+K chooses the tab's connection, Shift+Cmd+K its schema.
+- **Tree:** `schema_tree/`. Schemas, tables, views, routines, triggers, columns, keys, indexes, foreign keys, parameters and unknown details, with filter and load state. Rows point into the snapshot and hold no text.
+- **Go to Table** (Cmd+P) lists every table and view, those of the current schema first, and shows the chosen one in the tree.
+
+Measured on the owner's M3 Pro, release build, without a screen, on the large catalog (5,000 tables, 4,006 rows listed). Main thread per key, to the next frame:
+
+| Action | Median | 95% | Worst |
+| --- | --- | --- | --- |
+| Move down | 0.36 ms | 0.37 ms | 0.41 ms |
+| Page down | 0.50 ms | 0.53 ms | 0.65 ms |
+| Open or close a schema | 0.29 ms | 0.78 ms | 2.06 ms |
+| Type into the filter | 1.12 ms | 1.16 ms | 1.42 ms |
+
+Tests: 15 window tests with a server in memory, 6 unit tests.
+
+Not tested: the mouse and right-click menus, VoiceOver, the file dialogs, sleep and wake, and a real server through the window. The real Keychain and SSH were tested below the window in M2.
+
+For other tasks:
+
+- `Workspace::ask` now takes a function that builds the dialog, and queues questions. `Dialog` answers with `Reply { button, text, checked }`.
+- `Workspace::use_connection` fills in `Status`; M4 sets only `Status::result`.
+- `raptor_app::samples::SampleServer` is the server for window tests. Its `run` returns nothing yet, so M4-3 has to extend it.
+- Quitting sends `Disconnect` for every open connection.

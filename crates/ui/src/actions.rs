@@ -126,6 +126,10 @@ entries! {
     Disconnect, "Disconnect", Connection, [];
     /// Reads the schema again.
     RefreshSchema, "Refresh Schema", Connection, ["cmd-r"];
+    /// Copies the name of what is selected in the tree.
+    CopyName, "Copy Name", Connection, [];
+    /// Shows the comment and definition of what is selected in the tree.
+    ShowDetails, "Show Details", Connection, [];
 }
 
 /// The entry of an action.

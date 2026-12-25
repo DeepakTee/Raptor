@@ -7,10 +7,16 @@ use gpui_kit::{
     AppContext as _, Focusable as _, HeadlessAppContext, Keystroke, base::Root, px, size,
 };
 use raptor_app::{
-    Folders, LocalService, ProfileId, ReadSettings, Restored, Setup,
-    catalog::test_support::{shop_and_billing, snapshot},
+    Command, LocalService, Profile, ProfileId, ReadSettings, Restored, Secret, SecretKind,
+    catalog::{ObjectKind, ObjectName},
+    samples::SampleServer,
 };
-use raptor_ui::{actions, workspace::Workspace};
+use raptor_ui::{
+    actions,
+    backend::Backend,
+    connections::Field,
+    workspace::{Sheet, Workspace},
+};
 
 const QUERY: &str = "-- Orders of this week, newest first
 SELECT o.id, c.name, count(*) AS items, 'paid' AS state
@@ -27,10 +33,9 @@ fn main() {
     std::fs::create_dir_all(&folder).expect("a folder that can be written");
     for theme in ["light", "dark"] {
         let root = tempfile::tempdir().expect("a folder");
-        let folders = Some(Folders::inside(root.path()).expect("folders"));
-        let profile = ProfileId("shop".into());
-        let catalogs = vec![(profile.clone(), snapshot(shop_and_billing()))];
-        let setup = Setup { folders, catalogs, ..Setup::default() };
+        std::fs::write(root.path().join("ssh_config"), "Host bastion bastion-eu\n")
+            .expect("a file");
+        let setup = SampleServer::default().setup(root.path()).expect("folders");
         let service = Arc::new(LocalService::new(setup));
         let text = gpui_kit::platform::current_platform(true).text_system();
         let mut cx = HeadlessAppContext::with_platform(
@@ -60,32 +65,86 @@ fn main() {
             let picture = cx.capture_screenshot(window.into()).expect("a picture");
             picture.save(folder.join(format!("{name}-{theme}.png"))).expect("a file");
         };
-        take("window", &mut cx);
-        let _ = cx.update_window(window.into(), |_, window, cx| {
-            window.dispatch_action(Box::new(actions::ShowPalette), cx);
-        });
-        take("palette", &mut cx);
-
+        let act = |action: Box<dyn gpui_kit::Action>, cx: &mut HeadlessAppContext| {
+            let _ = cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_action(action, cx);
+            });
+            wait(cx);
+        };
+        let press = |keys: &'static str, cx: &mut HeadlessAppContext| {
+            for key in keys.split(' ') {
+                let key = Keystroke::parse(key).expect("a key");
+                let _ = cx.update_window(window.into(), |_, window, cx| {
+                    window.dispatch_keystroke(key, cx);
+                });
+                wait(cx);
+            }
+        };
         let view = opened.expect("the view");
+        wait(&mut cx);
+        take("first", &mut cx);
+        act(Box::new(actions::ShowPalette), &mut cx);
+        take("palette", &mut cx);
+        press("escape", &mut cx);
+
+        act(Box::new(actions::NewConnection), &mut cx);
+        take("form", &mut cx);
+        let form = cx.update(|cx| match view.read(cx).sheet() {
+            Some(Sheet::Form(form)) => form.clone(),
+            _ => panic!("no form"),
+        });
+        let _ = cx.update_window(window.into(), |_, window, cx| {
+            form.update(cx, |form, cx| {
+                form.set(Field::Host, "db.internal", window, cx);
+                form.set(Field::Port, "x", window, cx);
+                form.use_ssh(true, cx);
+                form.show_advanced(true, cx);
+                form.test(cx);
+            });
+        });
+        take("form-all", &mut cx);
+        press("escape", &mut cx);
+
+        let mut profile = Profile::new("local-dev", "mysql", "127.0.0.1", 3306);
+        profile.default_schema = Some("shop".into());
+        profile.color = Some("green".into());
+        let id = ProfileId(profile.id.clone());
+        let secrets = vec![(SecretKind::DatabasePassword, Secret::from(""))];
+        let save = Command::SaveProfile { profile: Box::new(profile), secrets };
+        cx.update(|cx| Backend::send(cx, save, |_, _| {}));
+        wait(&mut cx);
+        cx.update(|cx| view.update(cx, |view, cx| view.choose(id, cx)));
+        wait(&mut cx);
+        let tree = cx.update(|cx| view.read(cx).tree().clone());
+        let reveal = |kind, name: &str, cx: &mut HeadlessAppContext| {
+            let object = ObjectName { kind, name: name.into() };
+            let _ = cx.update_window(window.into(), |_, window, cx| {
+                tree.update(cx, |tree, cx| tree.reveal("shop", object, window, cx));
+            });
+            wait(cx);
+        };
+        reveal(ObjectKind::Table, "orders", &mut cx);
+        take("tree", &mut cx);
+        reveal(ObjectKind::View, "paid_orders", &mut cx);
+        press("space", &mut cx);
+        take("details", &mut cx);
+        press("escape", &mut cx);
+
         let editor = cx.update(|cx| view.read(cx).editor(cx).expect("an editor"));
         let _ = cx.update_window(window.into(), |_, window, cx| {
-            window.dispatch_keystroke(Keystroke::parse("escape").expect("a key"), cx);
-            editor.update(cx, |editor, cx| {
-                editor.set_source(Some(profile), Some("shop".into()), cx);
-                editor.insert(QUERY, window, cx);
-            });
+            editor.update(cx, |editor, cx| editor.insert(QUERY, window, cx));
             editor.read(cx).focus_handle(cx).focus(window, cx);
         });
-        for letter in ["o", "."] {
-            let _ = cx.update_window(window.into(), |_, window, cx| {
-                window.dispatch_keystroke(Keystroke::parse(letter).expect("a key"), cx);
-            });
-            for _ in 0..50 {
-                cx.run_until_parked();
-                cx.advance_clock(Duration::from_millis(10));
-                std::thread::sleep(Duration::from_millis(2));
-            }
-        }
+        press("o .", &mut cx);
         take("editor", &mut cx);
+    }
+}
+
+/// Lets the service answer.
+fn wait(cx: &mut HeadlessAppContext) {
+    for _ in 0..50 {
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(2));
     }
 }

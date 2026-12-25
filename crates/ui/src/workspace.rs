@@ -1,6 +1,8 @@
 //! The main window: where everything is, and what the actions do.
 
-use std::time::Duration;
+mod connect;
+
+use std::{collections::VecDeque, time::Duration};
 
 use gpui_kit::{
     base::{ResizableState, h_resizable, resizable_panel, v_resizable},
@@ -8,22 +10,26 @@ use gpui_kit::{
     *,
 };
 use raptor_app::{
-    Command, EventKind, FileCommand, FileEvent, Restored, SessionState, Settings, WindowPlace,
+    Command, EventKind, FileCommand, FileEvent, JobId, ProfileId, Restored, SessionState, Settings,
+    WindowPlace,
 };
 
 use crate::{
     actions::{self, *},
     backend::Backend,
+    connections::Connections,
     controls::TextButton,
-    dialog::{Answered, Dialog, Pressed},
+    dialog::{Answered, Dialog, Reply},
     editor::SqlEditor,
     picker::{Closed, Item, Picker},
     results::ResultsPane,
+    schema_tree::SchemaTree,
     status::{Status, status_bar},
     tabs::{TabStrip, TabsEvent},
     theme::{self, ActiveLook as _, SYSTEM},
-    tree::SchemaTree,
 };
+
+pub use connect::Sheet;
 
 /// The strip at the top, which holds the window's buttons and the tabs.
 const STRIP: Pixels = px(40.);
@@ -42,12 +48,35 @@ pub struct Notice {
     text: SharedString,
 }
 
+type BuildDialog = Box<dyn FnOnce(&mut Window, &mut Context<Dialog>) -> Dialog>;
+
+/// A question that waits for its turn.
+struct Waiting {
+    job: Option<JobId>,
+    dialog: BuildDialog,
+    answered: Answered,
+}
+
+/// The question that is open.
+struct OpenDialog {
+    job: Option<JobId>,
+    dialog: Entity<Dialog>,
+    answered: Answered,
+}
+
 /// The content of the window.
 pub struct Workspace {
     focus: FocusHandle,
     tree: Entity<SchemaTree>,
     tabs: Entity<TabStrip>,
-    dialog: Option<(Entity<Dialog>, Answered)>,
+    connections: Entity<Connections>,
+    dialog: Option<OpenDialog>,
+    /// What had the focus before the question.
+    before_dialog: Option<FocusHandle>,
+    /// Questions that wait for their turn.
+    questions: VecDeque<Waiting>,
+    sheet: Option<Sheet>,
+    before_sheet: Option<FocusHandle>,
     results: Entity<ResultsPane>,
     columns: Entity<ResizableState>,
     halves: Entity<ResizableState>,
@@ -95,19 +124,22 @@ impl Workspace {
         let Restored { settings: read, session, .. } = restored;
         let (columns, halves) =
             (cx.new(|_| ResizableState::default()), cx.new(|_| ResizableState::default()));
-        let watching = vec![
+        let connections = cx.new(Connections::new);
+        let tree = cx.new(|cx| SchemaTree::new(connections.clone(), window, cx));
+        let mut watching = vec![
             cx.observe_window_appearance(window, |this, window, cx| this.dress(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| this.remember(window, cx)),
             cx.subscribe_in(&tabs, window, |this, _, event, window, cx| {
                 match event {
                     TabsEvent::Changed => this.remember(window, cx),
-                    TabsEvent::Front => {}
+                    TabsEvent::Front => this.use_connection(cx),
                     TabsEvent::Tell(text) => this.tell(text.clone(), cx),
                 }
                 this.ask_about_tab(window, cx);
                 cx.notify();
             }),
         ];
+        watching.extend(Self::watch_connections(&connections, &tree, window, cx));
         window.on_window_should_close(cx, |window, cx| {
             // The app is its window.
             window.dispatch_action(Box::new(Quit), cx);
@@ -118,9 +150,14 @@ impl Workspace {
         cx.on_app_quit(|this, cx| this.write_everything(cx)).detach();
         Self {
             focus,
-            tree: cx.new(SchemaTree::new),
+            tree,
             tabs,
+            connections,
             dialog: None,
+            before_dialog: None,
+            questions: VecDeque::new(),
+            sheet: None,
+            before_sheet: None,
             results: cx.new(ResultsPane::new),
             columns,
             halves,
@@ -163,7 +200,7 @@ impl Workspace {
 
     /// The open question, if there is one.
     pub fn dialog(&self) -> Option<&Entity<Dialog>> {
-        self.dialog.as_ref().map(|(dialog, _)| dialog)
+        self.dialog.as_ref().map(|open| &open.dialog)
     }
 
     fn focus_editor(&self, window: &mut Window, cx: &mut App) {
@@ -173,28 +210,72 @@ impl Workspace {
 
     // Questions
 
-    /// Asks the user. Only one question is open at a time.
+    /// Asks the user, once the questions before this one are answered.
     pub fn ask(
         &mut self,
-        dialog: Entity<Dialog>,
+        dialog: impl FnOnce(&mut Window, &mut Context<Dialog>) -> Dialog + 'static,
         answered: Answered,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.subscribe_in(&dialog, window, |this, dialog, pressed: &Pressed, window, cx| {
-            if this.dialog.as_ref().is_none_or(|(open, _)| open != dialog) {
+        self.ask_for(None, Box::new(dialog), answered, window, cx);
+    }
+
+    /// The same, for a job that may end before the user has answered.
+    fn ask_for(
+        &mut self,
+        job: Option<JobId>,
+        dialog: BuildDialog,
+        answered: Answered,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.questions.push_back(Waiting { job, dialog, answered });
+        self.ask_next(window, cx);
+    }
+
+    fn ask_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let Some(Waiting { job, dialog, answered }) = self.questions.pop_front() else { return };
+        self.before_dialog = window.focused(cx);
+        let dialog = cx.new(|cx| dialog(window, cx));
+        cx.subscribe_in(&dialog, window, |this, dialog, reply: &Reply, window, cx| {
+            if this.dialog.as_ref().is_none_or(|open| open.dialog != *dialog) {
                 return;
             }
-            let Some((_, answered)) = this.dialog.take() else { return };
-            this.focus_editor(window, cx);
-            cx.notify();
-            let Pressed(button) = *pressed;
+            let Some(answered) = this.take_dialog(window, cx) else { return };
+            let reply = reply.clone();
             // Later, because the answer may change this view.
-            window.defer(cx, move |window, cx| answered(button, window, cx));
+            cx.defer_in(window, move |this, window, cx| {
+                window.defer(cx, move |window, cx| answered(reply, window, cx));
+                this.ask_next(window, cx);
+            });
         })
         .detach();
-        self.dialog = Some((dialog, answered));
+        self.dialog = Some(OpenDialog { job, dialog, answered });
         cx.notify();
+    }
+
+    /// Closes the question. Whoever calls this asks the next one.
+    fn take_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Answered> {
+        let OpenDialog { answered, .. } = self.dialog.take()?;
+        match self.before_dialog.take() {
+            Some(focus) => focus.focus(window, cx),
+            None => self.focus_editor(window, cx),
+        }
+        cx.notify();
+        Some(answered)
+    }
+
+    /// Forgets the questions of a job that has ended.
+    fn withdraw(&mut self, job: JobId, window: &mut Window, cx: &mut Context<Self>) {
+        self.questions.retain(|waiting| waiting.job != Some(job));
+        if self.dialog.as_ref().is_some_and(|open| open.job == Some(job)) {
+            self.take_dialog(window, cx);
+            self.ask_next(window, cx);
+        }
     }
 
     fn ask_about_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -203,13 +284,14 @@ impl Workspace {
         let title = ask.text(&tabs.all().title(id));
         let choices = ask.choices();
         let dismissal = choices.iter().position(|choice| *choice == ask.dismissal());
-        let labels = choices.iter().map(|choice| choice.label());
-        let dialog =
-            cx.new(|cx| Dialog::new(title, labels, dismissal.unwrap_or_default(), window, cx));
+        let labels: Vec<_> = choices.iter().map(|choice| choice.label()).collect();
+        let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
+            Dialog::new(title, labels, dismissal.unwrap_or_default(), window, cx)
+        };
         let this = cx.weak_entity();
-        let answered = move |button: usize, window: &mut Window, cx: &mut App| {
+        let answered = move |reply: Reply, window: &mut Window, cx: &mut App| {
             let _ = this.update(cx, |this, cx| {
-                this.tabs.update(cx, |tabs, cx| tabs.answer(choices[button], window, cx));
+                this.tabs.update(cx, |tabs, cx| tabs.answer(choices[reply.button], window, cx));
                 this.ask_about_tab(window, cx);
             });
         };
@@ -225,7 +307,11 @@ impl Workspace {
             tabs.last_words(cx)
         });
         commands.push(FileCommand::SaveSession(Box::new(self.session.clone())));
-        Backend::finish(cx, commands.into_iter().map(Command::File).collect())
+        let mut commands: Vec<_> = commands.into_iter().map(Command::File).collect();
+        // The server and the tunnel should not have to notice by themselves.
+        let open = self.connections.read(cx).open().into_iter();
+        commands.extend(open.map(|profile| Command::Disconnect { profile }));
+        Backend::finish(cx, commands)
     }
 
     fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
@@ -548,6 +634,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::quit))
             .on_action(cx.listener(Self::show_closed))
             .map(|root| self.tab_actions(root, cx))
+            .map(|root| self.connection_actions(root, cx))
             .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
                 TabStrip::open_files(&this.tabs.clone(), dropped.paths().to_vec(), cx);
             }))
@@ -618,7 +705,22 @@ impl Render for Workspace {
                         .with_priority(1),
                 )
             })
-            .when_some(self.dialog.as_ref().map(|(dialog, _)| dialog.clone()), |this, dialog| {
+            .when_some(self.sheet.clone(), |this, sheet| {
+                let left = (window.viewport_size().width - px(600.)) / 2.;
+                let sheet = match sheet {
+                    Sheet::Form(form) => form.into_any_element(),
+                    Sheet::Details(details) => details.into_any_element(),
+                };
+                this.child(
+                    deferred(
+                        div().absolute().inset_0().occlude().child(
+                            div().absolute().top(px(48.)).left(left.max(px(0.))).child(sheet),
+                        ),
+                    )
+                    .with_priority(1),
+                )
+            })
+            .when_some(self.dialog().cloned(), |this, dialog| {
                 let left = (window.viewport_size().width - px(440.)) / 2.;
                 this.child(
                     // Keeps the mouse away from everything behind it.

@@ -5,15 +5,16 @@
 pub mod actions;
 mod assets;
 pub mod backend;
+pub mod connections;
 pub mod controls;
 pub mod dialog;
 pub mod editor;
 pub mod picker;
 mod results;
+pub mod schema_tree;
 pub mod status;
 pub mod tabs;
 pub mod theme;
-mod tree;
 pub mod workspace;
 
 pub use assets::Assets;
@@ -37,6 +38,8 @@ pub fn init(service: Arc<LocalService>, cx: &mut App) {
     picker::init(cx);
     editor::init(cx);
     dialog::init(cx);
+    connections::init(cx);
+    schema_tree::init(cx);
     // The window's own handler comes first and writes everything.
     cx.on_action(|_: &actions::Quit, cx| cx.quit());
     cx.on_action(|_: &actions::Hide, cx| cx.hide());

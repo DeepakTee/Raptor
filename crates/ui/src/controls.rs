@@ -32,6 +32,7 @@ pub struct TextButton {
     label: SharedString,
     weight: Weight,
     enabled: bool,
+    chosen: Option<bool>,
     focus: Option<FocusHandle>,
     #[allow(clippy::type_complexity)]
     click: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App)>>,
@@ -45,6 +46,7 @@ impl TextButton {
             label: label.into(),
             weight: Weight::Plain,
             enabled: true,
+            chosen: None,
             focus: None,
             click: None,
         }
@@ -59,6 +61,12 @@ impl TextButton {
     /// Whether it can be used.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Makes it one of several to choose from, and says whether it is chosen.
+    pub fn chosen(mut self, chosen: bool) -> Self {
+        self.chosen = Some(chosen);
         self
     }
 
@@ -86,8 +94,9 @@ impl RenderOnce for TextButton {
         div()
             .id(self.id)
             .test_support()
-            .role(Role::Button)
+            .role(if self.chosen.is_some() { Role::RadioButton } else { Role::Button })
             .aria_label(self.label.clone())
+            .when_some(self.chosen, |this, chosen| this.aria_selected(chosen))
             .track_focus(&focus)
             .flex()
             .items_center()
@@ -103,11 +112,76 @@ impl RenderOnce for TextButton {
             .when(main, |this| this.bg(colors.accent).text_color(colors.on_accent))
             .when(!main, |this| this.text_color(colors.text))
             .when(!self.enabled, |this| this.text_color(colors.muted))
-            .when(self.enabled && !main, |this| this.hover(move |style| style.bg(colors.hover)))
+            .when(self.chosen == Some(true), |this| this.bg(colors.selection))
+            .when(self.enabled && !main && self.chosen != Some(true), |this| {
+                this.hover(move |style| style.bg(colors.hover))
+            })
             .when_some(click, |this, click| {
                 // Also hears Enter and Space while it has the focus.
                 this.on_click(move |_, window, cx| click(window, cx))
             })
+            .child(self.label)
+    }
+}
+
+/// A switch with a label. `change` gets the new state.
+pub fn toggle(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Toggle {
+    Toggle { id: id.into(), label: label.into(), on, change: std::rc::Rc::new(change) }
+}
+
+/// See [`toggle`].
+#[derive(IntoElement)]
+pub struct Toggle {
+    id: ElementId,
+    label: SharedString,
+    on: bool,
+    #[allow(clippy::type_complexity)]
+    change: std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>,
+}
+
+impl RenderOnce for Toggle {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = *cx.colors();
+        let focus = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle());
+        let focus = focus.read(cx).clone().tab_stop(true);
+        let focused = focus.is_focused(window);
+        let (on, change) = (self.on, self.change);
+        div()
+            .id(self.id)
+            .test_support()
+            .role(Role::Switch)
+            .aria_label(self.label.clone())
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .track_focus(&focus)
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(ROW)
+            .on_click(move |_, window, cx| change(!on, window, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .w(px(30.))
+                    .h(px(18.))
+                    .p(px(2.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if focused { colors.text } else { colors.line })
+                    .bg(if on { colors.accent } else { colors.hover })
+                    .when(on, |this| this.justify_end())
+                    .child(div().size(px(12.)).rounded_full().bg(if on {
+                        colors.on_accent
+                    } else {
+                        colors.muted
+                    })),
+            )
             .child(self.label)
     }
 }

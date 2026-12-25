@@ -15,6 +15,8 @@ mod policy;
 mod pool;
 mod profiles;
 mod question;
+#[cfg(feature = "samples")]
+pub mod samples;
 mod service;
 mod tabs;
 

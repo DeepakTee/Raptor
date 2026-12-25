@@ -8,12 +8,13 @@ publish.workspace = true
 
 [features]
 # Sample catalogs, for the command-line tool and tests.
-samples = ["raptor-catalog/test-support"]
+samples = ["raptor-catalog/test-support", "dep:async-trait"]
 # Tests that need the lab: scripts/db-tests.sh
 db-tests = []
 
 [dependencies]
 async-channel.workspace = true
+async-trait = { workspace = true, optional = true }
 async-lock.workspace = true
 raptor-catalog.workspace = true
 raptor-db.workspace = true
