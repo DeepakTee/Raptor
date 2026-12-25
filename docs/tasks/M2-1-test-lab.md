@@ -35,4 +35,17 @@ Product code, and registering any runner.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** `testlab/`: seven MySQL servers and three SSH servers in Docker Compose, pinned by digest, driven by `testlab/lab.sh`. `scripts/db-tests.sh` starts them, runs the tests behind `db-tests` and removes only a lab that it started. `docs/testing.md` explains it.
+
+**Measured** on an M3 Pro: the lab is ready in about 9 seconds once the images are there. `load-large` adds 5,000 tables with 100,000 columns in 19 seconds. All servers together take about 5 GB.
+
+**Checked by hand:** key login, the jump host, `hidden` reached only over SSH, cutting connections, swapping the host key, and a capture that shows the traffic of `notls`. Three tests check the servers' versions and TLS. Without Docker the script fails.
+
+**For other tasks:**
+
+- Include `testlab/lab.rs` for ports, keys and `lab::run`. Tests in one crate live in `tests/lab/`.
+- Servers keep their data in memory, so `stop` and `start` give a fresh server, on another port. Read the port again.
+- Tests share the servers. Create a schema of your own to change something.
+- The Compose project is always `raptor-testlab`, so only one lab runs at a time.
+
+**Left to the owner:** the private copy, the runner and its macOS account.

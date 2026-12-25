@@ -1,0 +1,13 @@
+Port 22
+HostKey /etc/ssh/lab_host_key
+AuthorizedKeysFile /etc/ssh/lab_authorized_keys
+StrictModes no
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowTcpForwarding yes
+MaxStartups 100:30:200
+MaxSessions 100
+LogLevel VERBOSE
+# Tests fail to log in on purpose, and must not be locked out for it.
+PerSourcePenalties no

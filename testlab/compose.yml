@@ -1,0 +1,104 @@
+# Disposable servers for tests. Start them with testlab/lab.sh, never directly:
+# it makes the keys and certificates in testlab/run first.
+#
+# Every published port is a random one on 127.0.0.1. The passwords are for these
+# servers only.
+
+x-mysql: &mysql
+  environment:
+    MYSQL_ROOT_PASSWORD: lab-root-password
+  # In memory: faster, and nothing is left behind.
+  tmpfs: [/var/lib/mysql]
+  volumes:
+    - ./sql:/docker-entrypoint-initdb.d:ro
+    - ./run/tls:/tls:ro
+  healthcheck:
+    # Over TCP: the server that runs the setup scripts listens on no port.
+    test: mysqladmin ping --get-server-public-key -h 127.0.0.1 -uroot -plab-root-password --silent
+    interval: 1s
+    timeout: 5s
+    retries: 120
+
+services:
+  mysql80:
+    <<: *mysql
+    image: ${MYSQL80:?}
+    command: &command >-
+      --ssl-ca=/tls/ca.pem --ssl-cert=/tls/server.pem --ssl-key=/tls/server.key
+      --skip-log-bin --innodb-flush-log-at-trx-commit=0 --innodb-buffer-pool-size=64M
+      --innodb-file-per-table=OFF --max-connections=200
+    ports: ["127.0.0.1::3306"]
+    networks: [edge, private]
+  mysql84:
+    <<: *mysql
+    image: ${MYSQL84:?}
+    command: *command
+    ports: ["127.0.0.1::3306"]
+    networks: [edge, private]
+  mysql97:
+    <<: *mysql
+    image: ${MYSQL97:?}
+    command: *command
+    ports: ["127.0.0.1::3306"]
+    networks: [edge, private]
+
+  # The host cannot reach it. Only the SSH servers can.
+  hidden:
+    <<: *mysql
+    image: ${MYSQL84:?}
+    command: *command
+    networks: [private]
+  # No TLS at all.
+  notls:
+    <<: *mysql
+    image: ${MYSQL84:?}
+    command: >-
+      --tls-version= --skip-log-bin --innodb-flush-log-at-trx-commit=0
+      --innodb-buffer-pool-size=64M
+    ports: ["127.0.0.1::3306"]
+    networks: [edge, private]
+  # Signed by the lab's authority, for another host.
+  wronghost:
+    <<: *mysql
+    image: ${MYSQL84:?}
+    command: >-
+      --ssl-ca=/tls/ca.pem --ssl-cert=/tls/wrong.pem --ssl-key=/tls/wrong.key
+      --skip-log-bin --innodb-flush-log-at-trx-commit=0 --innodb-buffer-pool-size=64M
+    ports: ["127.0.0.1::3306"]
+    networks: [edge, private]
+  # Table names in small letters.
+  lowercase:
+    <<: *mysql
+    image: ${MYSQL84:?}
+    command: >-
+      --lower-case-table-names=1 --ssl-ca=/tls/ca.pem --ssl-cert=/tls/server.pem
+      --ssl-key=/tls/server.key --skip-log-bin --innodb-flush-log-at-trx-commit=0
+      --innodb-buffer-pool-size=64M
+    ports: ["127.0.0.1::3306"]
+    networks: [edge, private]
+
+  ssh: &ssh
+    build:
+      context: ssh
+      args:
+        IMAGE: ${ALPINE:?}
+    environment:
+      HOST_KEY: host_key
+    volumes: ["./run/ssh:/keys:ro"]
+    ports: ["127.0.0.1::22"]
+    networks: [edge, private]
+  # The way to `inner`, which nothing else reaches.
+  jump:
+    <<: *ssh
+    networks: [edge, middle]
+  inner:
+    <<: *ssh
+    ports: []
+    networks: [middle, private]
+
+networks:
+  edge:
+  middle:
+    internal: true
+  private:
+    internal: true
