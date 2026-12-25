@@ -13,6 +13,14 @@ lsp-types.workspace = true
 raptor-app.workspace = true
 toml.workspace = true
 
+[features]
+# Tests that need the lab: scripts/db-tests.sh
+db-tests = []
+
+[[test]]
+name = "lab"
+required-features = ["db-tests"]
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 image.workspace = true

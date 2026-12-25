@@ -59,11 +59,11 @@ The single record of what is done. If asked to "continue", start here.
 - [x] [M4-2: Result store and export](docs/tasks/M4-2-result-store.md) (after M3 gate)
 - [x] [M4-3: Run service and safety](docs/tasks/M4-3-run-service.md) (after M4-1, M4-2)
 - [x] [M4-4: Results grid](docs/tasks/M4-4-results-grid.md) (after M4-3)
-- [ ] **M4 gate** passes, see [GATES.md](docs/tasks/GATES.md)
+- [x] **M4 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ## M5: finish
 
-- [ ] [M5-1: States, themes and accessibility](docs/tasks/M5-1-polish.md) (after M4 gate)
+- [~] [M5-1: States, themes and accessibility](docs/tasks/M5-1-polish.md) (after M4 gate)
 - [ ] [M5-2: Performance and architecture proof](docs/tasks/M5-2-performance.md) (after M4 gate)
 - [ ] [M5-3: Release and docs](docs/tasks/M5-3-release.md) (after M5-1, M5-2)
 - [ ] **M5 gate** passes, see [GATES.md](docs/tasks/GATES.md)

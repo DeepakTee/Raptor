@@ -50,6 +50,6 @@ Measured on the owner's MacBook Pro (M3 Pro), release build, 100,000 rows of 12 
 
 This leaves out the graphics chip and the display, because it draws without a screen. M5-2 measures a visible window.
 
-Not tested: the save dialog for the CSV file, right-click menus, VoiceOver, and a real server through the window. The kit places rows with 32-bit numbers, so past about 600,000 rows scrolling is off by a pixel or more; no value is affected.
+Not tested: the save dialog for the CSV file, right-click menus and VoiceOver. 5 more tests drive the window with real servers (`crates/ui/tests/lab/`, run by `scripts/db-tests.sh`). The kit places rows with 32-bit numbers, so past about 600,000 rows scrolling is off by a pixel or more; no value is affected.
 
 For other tasks: `Status` has `transaction`. `TabStrip` emits `Closed`. `Ask::Running` is new in `app`. `SampleState::stubborn` makes the server in memory ignore cancels. Decisions 97 to 103.

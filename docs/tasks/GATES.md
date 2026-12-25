@@ -61,12 +61,20 @@ Always: format, `clippy`, tests, `cargo deny` and `scripts/check-arch.sh` pass; 
 - Speed: key to frame 6.16 ms at the 95th percentile and 7.57 ms at worst, launch with 10 tabs 49 ms at the 95th percentile. Both without a screen, so waiting for the display is not included.
 
 ## M4: running and results
-- [ ] Cancelling `SELECT SLEEP(60)` returns within 1 second and the session still works
-- [ ] The cancel race passes 1,000 times; the memory-cap test leaves the session usable within 5 seconds
-- [ ] Two tabs keep separate transactions
-- [ ] Exact values survive display, copy and CSV export
-- [ ] Exactly 500 rows is not marked as limited
-- [ ] Scrolling holds 60 frames per second; added query time is within 20 ms
+- [x] Cancelling `SELECT SLEEP(60)` returns within 1 second and the session still works
+- [x] The cancel race passes 1,000 times; the memory-cap test leaves the session usable within 5 seconds
+- [x] Two tabs keep separate transactions
+- [x] Exact values survive display, copy and CSV export
+- [x] Exactly 500 rows is not marked as limited
+- [x] Scrolling holds 60 frames per second; added query time is within 20 ms
+
+**Result: passed, 25 Dec 2026**, on the owner's M3 Pro, by the same agent that built the milestone. Details: the reports of M4-1 to M4-4.
+
+- Cancel: `SELECT SLEEP(60)` ends within 1 second, tested through the window on 8.0, 8.4 and 9.7, and the session keeps its variables.
+- Race and memory cap: 1,000 cancels on each version, and the session answers after the cap.
+- Transactions, exact values and the limit of 500: tested through the window with real servers (`crates/ui/tests/lab/`).
+- Scrolling: 2.93 ms of the main thread for a frame at the 95th percentile with 100,000 rows of 12 columns, against 16.7 ms. Measured without a screen. M0 measured the same table in a visible window at about 144 frames per second.
+- Added query time: 0.64 ms at the 95th percentile for `SELECT 1`, against 20 ms.
 
 ## M5: finish
 - [ ] Every PRD state is designed in both themes; a new theme file works without a rebuild
