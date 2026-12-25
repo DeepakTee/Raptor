@@ -43,7 +43,8 @@ fn mistakes_on_the_command_line_are_explained() {
     for (arguments, expected) in [
         (&["nonsense"][..], "no command `nonsense`"),
         (&["complete", "--catalog", "shop", "SELECT 1"], "Mark the cursor"),
-        (&["complete", "SELECT |"], "Choose a catalog"),
+        (&["complete", "SELECT |"], "Choose one of"),
+        (&["complete", "--uri", "mysql://a:b@h", "|"], "Leave the password out"),
         (&["complete", "--catalog"], "needs a value"),
         (&["complete", "--catalog", "nope", "|"], "sample catalogs are"),
     ] {

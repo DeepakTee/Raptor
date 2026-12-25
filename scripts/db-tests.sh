@@ -15,5 +15,5 @@ if [ -z "$(docker ps -q --filter label=com.docker.compose.project=raptor-testlab
     trap 'testlab/lab.sh down >/dev/null 2>&1' EXIT
     testlab/lab.sh up >/dev/null
 fi
-cargo test --locked -p raptor-db --features raptor-db/db-tests \
-    --test lab "$@"
+cargo test --locked -p raptor-db -p raptor-cli \
+    --features raptor-db/db-tests,raptor-cli/db-tests --test lab "$@"

@@ -586,7 +586,10 @@ async fn with_key(
     let (path, passphrase) = (path.to_owned(), passphrase.cloned());
     // Unlocking a key is slow on purpose.
     let loaded = tokio::task::spawn_blocking(move || read_key(&path, passphrase.as_ref())).await;
-    let failed = |text| DbError::new(Stage::SshLogin, text);
+    let failed = |text| {
+        let kind = if text == LOCKED { ErrorKind::PassphraseNeeded } else { ErrorKind::Other };
+        DbError::new(Stage::SshLogin, text).with_kind(kind)
+    };
     let key = loaded.unwrap_or(Err("The SSH key cannot be read.")).map_err(failed)?;
     let hash = hash_for(handle, key.public_key()).await?;
     let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
@@ -594,13 +597,15 @@ async fn with_key(
     Ok(result.success())
 }
 
+const LOCKED: &str = "The SSH key needs its passphrase.";
+
 fn read_key(path: &Path, passphrase: Option<&SecretString>) -> Result<PrivateKey, &'static str> {
     use russh::keys::Error;
     let passphrase = passphrase.map(|p| p.expose_secret());
     load_secret_key(path, passphrase).map_err(|error| match error {
         Error::IO(e) if e.kind() == io::ErrorKind::NotFound => "The SSH key file does not exist.",
         Error::IO(_) => "The SSH key file cannot be read.",
-        Error::KeyIsEncrypted => "The SSH key needs its passphrase.",
+        Error::KeyIsEncrypted => LOCKED,
         _ if passphrase.is_some() => "The SSH key cannot be unlocked with this passphrase.",
         _ => "The SSH key file has a format that is not supported.",
     })

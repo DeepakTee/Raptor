@@ -79,7 +79,25 @@ where
 fn every_command_survives_serialization() {
     let profile = ProfileId("local".into());
     let object = ObjectName { kind: ObjectKind::Table, name: "orders".into() };
+    let mut saved = Box::new(Profile::new("Local", "mysql", "db.example.com", 3306));
+    saved.ssh = Some(SshProfile {
+        host: "bastion".into(),
+        port: 22,
+        user: "me".into(),
+        login: SshLogin::KeyFile("/key".into()),
+        jump: None,
+        unknown: Default::default(),
+    });
+    let secrets = vec![(SecretKind::DatabasePassword, Secret::from("s"))];
     for command in [
+        Command::ListProfiles,
+        Command::SaveProfile { profile: saved.clone(), secrets: secrets.clone() },
+        Command::TestConnection { profile: saved.clone(), secrets },
+        Command::ReadUri { profile: saved, uri: "mysql://h".into() },
+        Command::Answer {
+            job: JobId(1),
+            answer: Answer::Secret { secret: "s".into(), remember: true },
+        },
         Command::Connect { profile: profile.clone() },
         Command::Disconnect { profile: profile.clone() },
         Command::Refresh {
@@ -111,8 +129,19 @@ fn every_event_survives_serialization() {
     let result = ResultHandle(1);
     let exact = "123456789012345678901234567890.123456789";
     for kind in [
-        EventKind::Connected { profile: profile.clone(), server_version: "8.4.3".into() },
-        EventKind::CatalogChanged { profile, version: CatalogVersion(2), stale: true },
+        EventKind::Profiles(vec![Profile::new("Local", "mysql", "db.example.com", 3306)]),
+        EventKind::Asked(Question::HostKey { message: "m".into(), fingerprint: "f".into() }),
+        EventKind::Connected {
+            profile: profile.clone(),
+            server_version: "8.4.3".into(),
+            encrypted: true,
+        },
+        EventKind::CatalogChanged {
+            profile,
+            version: CatalogVersion(2),
+            stale: true,
+            refreshed: Some(std::time::SystemTime::UNIX_EPOCH),
+        },
         EventKind::Completed(CompletionList {
             items: vec![CompletionItem {
                 label: "group".into(),
@@ -175,6 +204,18 @@ fn debug_output_holds_no_user_data() {
             rows: vec![vec![CellValue::Text("MARKER".into())]],
         },
     };
+    let test = request(Command::TestConnection {
+        profile: Box::new(Profile::new("MARKER", "mysql", "MARKER", 3306)),
+        secrets: vec![(SecretKind::DatabasePassword, "MARKER".into())],
+    });
+    let asked = EventKind::Asked(Question::HostKey {
+        message: "MARKER".into(),
+        fingerprint: "MARKER".into(),
+    });
+    let answer = Answer::Secret { secret: "MARKER".into(), remember: true };
+    for text in [format!("{test:?}"), format!("{asked:?}"), format!("{answer:?}")] {
+        assert!(!text.contains("MARKER"), "{text}");
+    }
     for text in [format!("{run:?}"), format!("{failed:?}"), format!("{rows:?}")] {
         assert!(!text.contains("MARKER"), "{text}");
     }

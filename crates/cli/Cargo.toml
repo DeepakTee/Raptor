@@ -8,7 +8,19 @@ publish.workspace = true
 
 [dependencies]
 raptor-app = { workspace = true, features = ["samples"] }
+rustix.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Tests that need the lab: scripts/db-tests.sh
+db-tests = []
+
+[[test]]
+name = "lab"
+required-features = ["db-tests"]
 
 [lints]
 workspace = true

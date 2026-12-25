@@ -55,6 +55,12 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 44. **An SSH password also answers one hidden question** (`keyboard-interactive`), because many servers, including macOS, ask that way. A second question, such as a one-time code, is refused (M2-5).
 45. **`SchemaDef` says whether its names ignore case.** MySQL compares names in `information_schema` without case even where other names are case-sensitive (M2-6).
 46. **Only the comments of the system schemas are left out of the built-in metadata**, and a user sees only those of the four schemas that the server shows (M2-6).
+47. **A question to the user belongs to a job, and the job waits for `Answer`.** There is no time limit, and only a front end can answer (M2-7).
+48. **DDL refreshes whole schemas, not single objects**: the current one and every schema whose name occurs in the statement. One schema takes 8 queries, and this cannot miss an object that the statement changed indirectly. Foreign keys in a schema that is not named are updated by its next refresh (M2-7).
+49. **Commands and events carry secrets in the type `Secret`**, which can be serialized, because a form must hand over a password somehow. It hides itself in `Debug` output (API-4, SEC-1, M2-7).
+50. **An unsaved profile leaves nothing on disk**, also no schema cache (M2-7).
+51. **The CLI refuses a URI with a password in it**, because other programs can see arguments and shells keep them (M2-7).
+52. **New direct dependencies:** `async-lock` in `app` and `rustix` in `cli` (to hide a typed password). Both were in the tree already (M2-7).
 
 ## Open for the owner
 

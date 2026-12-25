@@ -6373,6 +6373,8 @@ name = "raptor-app"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "async-lock",
+ "async-trait",
  "pollster 1.0.3",
  "raptor-app",
  "raptor-catalog",
@@ -6381,6 +6383,7 @@ dependencies = [
  "raptor-store",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -6399,7 +6402,9 @@ name = "raptor-cli"
 version = "0.1.0"
 dependencies = [
  "raptor-app",
+ "rustix",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

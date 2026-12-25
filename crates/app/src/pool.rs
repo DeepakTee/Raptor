@@ -1,6 +1,11 @@
 //! Background threads for work that never waits on a server.
 
-use std::thread;
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    thread,
+};
+
+use crate::{ServiceError, jobs::panicked};
 
 type Work = Box<dyn FnOnce() + Send>;
 
@@ -15,7 +20,8 @@ impl Pool {
             let queue = queue.clone();
             let started = thread::Builder::new().name(name.into()).spawn(move || {
                 while let Ok(work) = queue.recv_blocking() {
-                    work();
+                    // A thread must outlive the work, whatever happens in it.
+                    let _ = catch_unwind(AssertUnwindSafe(work));
                 }
             });
             // Without any thread nothing works, and this runs only at launch.
@@ -24,9 +30,21 @@ impl Pool {
         Self(sender)
     }
 
-    /// Queues work. `work` must not panic: see [`Jobs::run`](crate::jobs::Jobs::run).
+    /// Queues work.
     pub fn spawn(&self, work: impl FnOnce() + Send + 'static) {
         // Only fails once every thread has ended, which they do after the pool.
         let _ = self.0.try_send(Box::new(work));
+    }
+
+    /// Queues work and waits for its result without blocking the caller.
+    pub async fn wait<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ServiceError> {
+        let (sender, result) = async_channel::bounded(1);
+        self.spawn(move || {
+            let _ = sender.try_send(work());
+        });
+        result.recv().await.map_err(|_| panicked())
     }
 }

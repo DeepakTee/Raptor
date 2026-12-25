@@ -1,16 +1,18 @@
 //! `raptor-cli complete`
 
 use raptor_app::{
-    Actor, Command, CompletionItem, CompletionList, CompletionTrigger, EventKind, ItemKind, Limits,
-    LocalService, ProfileId, Request, Service, Setup,
+    Command, CompletionItem, CompletionList, CompletionTrigger, EventKind, ItemKind, LocalService,
+    ProfileId, Setup,
     catalog::test_support::{large, shop_and_billing, snapshot},
 };
 
-use crate::Problem;
+use crate::{Problem, connect};
 
 #[derive(Default)]
 struct Options {
     catalog: Option<String>,
+    profile: Option<String>,
+    uri: Option<String>,
     schema: Option<String>,
     json: bool,
     sql: Option<String>,
@@ -23,6 +25,8 @@ fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem>
             || arguments.next().ok_or(Problem::Usage(format!("`{argument}` needs a value.")));
         match argument.as_str() {
             "--catalog" => options.catalog = Some(value()?),
+            "--profile" => options.profile = Some(value()?),
+            "--uri" => options.uri = Some(value()?),
             "--schema" => options.schema = Some(value()?),
             "--json" => options.json = true,
             other if other.starts_with("--") => {
@@ -35,31 +39,52 @@ fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem>
     Ok(options)
 }
 
-pub fn run(arguments: impl Iterator<Item = String>) -> Result<(), Problem> {
+pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> Result<(), Problem> {
     let options = read(arguments)?;
     let usage = |text: &str| Problem::Usage(text.into());
     let sql = options.sql.ok_or_else(|| usage("The SQL is missing."))?;
     let (before, after) = sql.split_once('|').ok_or_else(|| usage("Mark the cursor with `|`."))?;
-    let name = options.catalog.ok_or_else(|| usage("Choose a catalog with --catalog."))?;
-    let (delta, schema) = match name.as_str() {
-        "shop" => (shop_and_billing(), "shop"),
-        "large" => (large(), "app_0"),
-        _ => return Err(usage("The sample catalogs are `shop` and `large`.")),
+    let (service, profile, schema) = match (options.catalog, options.profile, options.uri) {
+        (Some(name), None, None) => {
+            let (delta, schema) = match name.as_str() {
+                "shop" => (shop_and_billing(), "shop"),
+                "large" => (large(), "app_0"),
+                _ => return Err(usage("The sample catalogs are `shop` and `large`.")),
+            };
+            let profile = ProfileId(name);
+            let catalogs = vec![(profile.clone(), snapshot(delta))];
+            let service = LocalService::new(Setup { catalogs, ..Setup::default() });
+            (service, profile, Some(schema.to_owned()))
+        }
+        (None, Some(name), None) => {
+            let service = connect::service(folder)?;
+            let profile = connect::saved(&service, &name)?;
+            connect::connected(service, profile)?
+        }
+        (None, None, Some(uri)) => {
+            let service = connect::service(folder)?;
+            let profile = connect::from_uri(&service, &uri)?;
+            connect::connected(service, profile)?
+        }
+        _ => return Err(usage("Choose one of --profile, --uri and --catalog.")),
     };
-    let profile = ProfileId(name);
-    let service = LocalService::new(Setup {
-        catalogs: vec![(profile.clone(), snapshot(delta))],
-        ..Setup::default()
-    });
     let command = Command::Complete {
-        profile: Some(profile),
-        current_schema: Some(options.schema.unwrap_or_else(|| schema.into())),
+        profile: Some(profile.clone()),
+        current_schema: options.schema.or(schema),
         text: format!("{before}{after}"),
         cursor: before.len(),
         document_version: 1,
         trigger: CompletionTrigger::Invoked,
     };
-    let list = ask(&service, command)?;
+    let mut found = None;
+    connect::perform(&service, command, |event| {
+        if let EventKind::Completed(list) = event {
+            found = Some(list);
+        }
+    })?;
+    // Waits until the schema is on disk, for the next time.
+    connect::perform(&service, Command::Disconnect { profile }, |_| {})?;
+    let list = found.unwrap_or_default();
     if options.json {
         let text = serde_json::to_string_pretty(&list);
         println!("{}", text.map_err(|e| Problem::Failed(e.to_string()))?);
@@ -67,20 +92,6 @@ pub fn run(arguments: impl Iterator<Item = String>) -> Result<(), Problem> {
         print(&list);
     }
     Ok(())
-}
-
-fn ask(service: &dyn Service, command: Command) -> Result<CompletionList, Problem> {
-    let events = service.events();
-    let job = service.submit(Request { actor: Actor::Cli, command, limits: Limits::default() });
-    while let Some(event) = events.next_blocking() {
-        match event.kind {
-            _ if event.job != job => {}
-            EventKind::Completed(list) => return Ok(list),
-            EventKind::Failed(error) => return Err(Problem::Failed(format!("Failed: {error:?}"))),
-            _ => {}
-        }
-    }
-    Err(Problem::Failed("The service stopped.".into()))
 }
 
 fn print(list: &CompletionList) {

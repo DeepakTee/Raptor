@@ -62,8 +62,15 @@ impl Language for Stub {
 fn service() -> (LocalService, mpsc::Receiver<()>) {
     let (sender, waiting) = mpsc::sync_channel(10);
     let service = LocalService::new(Setup {
-        dialect: Arc::new(move |_| Arc::new(Stub(sender.clone()))),
+        engines: vec![(
+            "stub".into(),
+            EngineKind {
+                engine: Arc::new(raptor_db::mysql::MySqlEngine::default()),
+                dialect: Arc::new(move |_| Arc::new(Stub(sender.clone()))),
+            },
+        )],
         catalogs: vec![(ProfileId("shop".into()), snapshot(shop_and_billing()))],
+        ..Setup::default()
     });
     (service, waiting)
 }
@@ -186,4 +193,33 @@ fn streams_end_with_the_service() {
     let stream = service.events();
     drop(service);
     assert_eq!(stream.next_blocking(), None);
+}
+
+#[test]
+fn a_uri_fills_in_a_profile_and_back() {
+    let service = LocalService::new(Setup::default());
+    let stream = service.events();
+    let mut profile = Profile::new("", "mysql", "", 3306);
+    profile.color = Some("red".into());
+    let uri = "jdbc:mysql://db.example.com:3307/shop?user=app&password=pw&foo=1";
+    let command = Command::ReadUri { profile: Box::new(profile), uri: uri.into() };
+    let found = events(&stream, submit(&service, Actor::User, command));
+    let EventKind::UriRead { profile, password, ignored, .. } = &found[0] else {
+        panic!("{found:?}")
+    };
+    assert_eq!((&*profile.host, profile.port, &*profile.user), ("db.example.com", 3307, "app"));
+    assert_eq!(profile.default_schema.as_deref(), Some("shop"));
+    assert_eq!(profile.color.as_deref(), Some("red"));
+    assert_eq!(profile.tls.mode, TlsChoice::Verify);
+    assert_eq!(password.as_ref().map(Secret::expose), Some("pw"));
+    assert_eq!(ignored, &["foo"]);
+
+    let command = Command::WriteUri { profile: profile.clone() };
+    let found = events(&stream, submit(&service, Actor::User, command));
+    let EventKind::UriWritten(uri) = &found[0] else { panic!("{found:?}") };
+    assert_eq!(uri, "jdbc:mysql://db.example.com:3307/shop?user=app&sslMode=VERIFY_IDENTITY");
+
+    let command = Command::ReadUri { profile: profile.clone(), uri: "nonsense".into() };
+    let found = events(&stream, submit(&service, Actor::User, command));
+    assert!(matches!(found[0], EventKind::Failed(ServiceError::BadUri(_))));
 }

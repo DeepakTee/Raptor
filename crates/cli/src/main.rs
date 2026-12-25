@@ -1,6 +1,7 @@
 //! Command-line front end. A thin binary that depends only on `raptor-app`.
 
 mod complete;
+mod connect;
 
 use std::process::ExitCode;
 
@@ -10,11 +11,17 @@ const USAGE: &str = "\
 Usage: raptor-cli <command>
 
 Commands:
-  complete --catalog NAME [--schema NAME] [--json] SQL
-      Prints suggestions for SQL, where `|` marks the cursor. The sample
-      catalogs are `shop` and `large`.
+  complete SOURCE [--schema NAME] [--json] SQL
+      Prints suggestions for SQL, where `|` marks the cursor. SOURCE is one of:
+        --profile NAME    a saved profile, by name or id
+        --uri URI         a server, such as jdbc:mysql://db.example.com/shop
+        --catalog NAME    a sample catalog, `shop` or `large`
+      Passwords that are not saved are asked for, never taken from arguments.
+  profiles [--json]
+      Lists the saved profiles.
 
 Options:
+  --folder PATH    Keeps files in PATH and passwords nowhere (first argument)
   -h, --help       Prints this text
   -V, --version    Prints the version";
 
@@ -27,7 +34,15 @@ enum Problem {
 }
 
 fn main() -> ExitCode {
-    let mut arguments = std::env::args().skip(1);
+    let mut arguments = std::env::args().skip(1).peekable();
+    let mut folder = None;
+    if arguments.next_if(|a| a == "--folder").is_some() {
+        folder = arguments.next();
+        if folder.is_none() {
+            eprintln!("`--folder` needs a path.");
+            return ExitCode::from(2);
+        }
+    }
     let result = match arguments.next().as_deref() {
         None | Some("-h" | "--help") => {
             println!("{PRODUCT_NAME} command-line tool\n\n{USAGE}");
@@ -37,7 +52,8 @@ fn main() -> ExitCode {
             println!("{PRODUCT_NAME} {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Some("complete") => complete::run(arguments),
+        Some("complete") => complete::run(arguments, folder),
+        Some("profiles") => connect::list(arguments, folder),
         Some(other) => Err(Problem::Usage(format!("There is no command `{other}`."))),
     };
     match result {

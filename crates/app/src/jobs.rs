@@ -2,11 +2,14 @@
 
 use std::{
     collections::HashMap,
+    future::Future,
     panic::{AssertUnwindSafe, catch_unwind},
+    pin::pin,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
     },
+    task::Poll,
 };
 
 use raptor_db::RunSummary;
@@ -21,17 +24,54 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// How a job ends.
 pub(crate) type Outcome = Result<Option<RunSummary>, ServiceError>;
 
+/// What is left of a job when its first piece of work is done.
+pub(crate) enum Progress {
+    /// Nothing: it ends.
+    Done,
+    /// Other work took it over, and ends it.
+    HandedOver,
+}
+
 /// Tells a job that nobody wants its answer any more.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Stop(Arc<AtomicBool>);
+#[derive(Clone, Debug)]
+pub(crate) struct Stop {
+    sender: async_channel::Sender<()>,
+    /// Nothing is ever sent: the channel closes.
+    receiver: async_channel::Receiver<()>,
+}
+
+impl Default for Stop {
+    fn default() -> Self {
+        let (sender, receiver) = async_channel::bounded(1);
+        Self { sender, receiver }
+    }
+}
 
 impl Stop {
     pub fn set(&self) {
-        self.0.store(true, Ordering::Release);
+        self.sender.close();
     }
 
     pub fn is_set(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.sender.is_closed()
+    }
+
+    /// Waits until it is set.
+    pub async fn wait(&self) {
+        let _ = self.receiver.recv().await;
+    }
+
+    /// Does work until it is done or nobody wants it. Then drops it halfway, so
+    /// the work must allow that.
+    pub async fn or<T>(&self, work: impl Future<Output = T>) -> Result<T, ServiceError> {
+        let (mut work, mut stopped) = (pin!(work), pin!(self.receiver.recv()));
+        std::future::poll_fn(|context| {
+            if stopped.as_mut().poll(context).is_ready() {
+                return Poll::Ready(Err(ServiceError::Cancelled));
+            }
+            work.as_mut().poll(context).map(Ok)
+        })
+        .await
     }
 }
 
@@ -71,6 +111,15 @@ impl Jobs {
         }
     }
 
+    /// Asks every job to stop.
+    pub fn cancel_all(&self) {
+        lock(&self.running).values().for_each(Stop::set);
+    }
+
+    pub fn is_running(&self, job: JobId) -> bool {
+        lock(&self.running).contains_key(&job)
+    }
+
     /// Ends a job with exactly one last event.
     pub fn end(&self, job: JobId, outcome: Outcome) {
         if lock(&self.running).remove(&job).is_some() {
@@ -85,12 +134,18 @@ impl Jobs {
     }
 
     /// Does a job's work and ends it, also if the work panics (CNC-6).
-    pub fn run(&self, job: JobId, work: impl FnOnce() -> Outcome) {
+    pub fn run(&self, job: JobId, work: impl FnOnce() -> Result<Progress, ServiceError>) {
         // A panic can only interrupt locks taken through `lock`, which is safe.
-        let outcome = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| {
-            // The panic's own text may quote user data, so it stays out (SEC-2).
-            Err(ServiceError::Internal("A background task stopped unexpectedly.".into()))
-        });
-        self.end(job, outcome);
+        match catch_unwind(AssertUnwindSafe(work)) {
+            Ok(Ok(Progress::HandedOver)) => {}
+            Ok(Ok(Progress::Done)) => self.end(job, Ok(None)),
+            Ok(Err(error)) => self.end(job, Err(error)),
+            Err(_) => self.end(job, Err(panicked())),
+        }
     }
+}
+
+/// The panic's own text may quote user data, so it stays out (SEC-2).
+pub(crate) fn panicked() -> ServiceError {
+    ServiceError::Internal("A background task stopped unexpectedly.".into())
 }

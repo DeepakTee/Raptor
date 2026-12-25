@@ -40,8 +40,8 @@ The single record of what is done. If asked to "continue", start here.
 - [x] [M2-4: MySQL sessions and TLS](docs/tasks/M2-4-mysql-tls.md) (after M2-1)
 - [x] [M2-5: SSH tunnel](docs/tasks/M2-5-ssh.md) (after M2-1)
 - [x] [M2-6: Introspection](docs/tasks/M2-6-introspection.md) (after M2-4)
-- [~] [M2-7: Connection service](docs/tasks/M2-7-connection-service.md) (after M2-2, M2-3, M2-4, M2-5, M2-6)
-- [ ] [M2-8: Connection failure suite](docs/tasks/M2-8-failure-suite.md) (after M2-7)
+- [x] [M2-7: Connection service](docs/tasks/M2-7-connection-service.md) (after M2-2, M2-3, M2-4, M2-5, M2-6)
+- [~] [M2-8: Connection failure suite](docs/tasks/M2-8-failure-suite.md) (after M2-7)
 - [ ] **M2 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ## M3: editor and tabs

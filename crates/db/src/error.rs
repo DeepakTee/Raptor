@@ -33,6 +33,8 @@ pub enum ErrorKind {
     /// The profile requires TLS and the server did not provide it, or its
     /// certificate did not pass.
     TlsRefused,
+    /// The SSH key file is locked. Ask for its passphrase.
+    PassphraseNeeded,
     /// The SSH server is not known yet. The user may accept its key.
     HostKeyUnknown {
         /// The key's fingerprint, to show to the user.

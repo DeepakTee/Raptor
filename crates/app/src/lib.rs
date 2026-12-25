@@ -5,16 +5,23 @@
 //! be serialized, so a front end may live in another process.
 
 mod command;
+mod connection;
+mod core;
 mod event;
 mod jobs;
 mod local;
 mod policy;
 mod pool;
+mod profiles;
+mod question;
 mod service;
 
+pub use self::core::{Dialect, EngineKind, Timing};
 pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, TabId};
 pub use event::{CellValue, Event, EventKind, Refusal, ServiceError};
-pub use local::{Dialect, LocalService, Setup};
+pub use local::{LocalService, Setup};
+pub use profiles::usual_tls;
+pub use question::{Answer, Question, Secret};
 pub use service::{EventStream, Service};
 
 // Front ends may depend only on this crate (DECISIONS.md entry 5).
@@ -28,7 +35,10 @@ pub use raptor_sql::{
     StatementFacts, StatementKind, StatementSpan, Token, TokenKind,
 };
 
-use raptor_store as _; // used from M2-2
+pub use raptor_store::{
+    Folders, Profile, SecretKind, SshJump, SshLogin, SshProfile, TlsChoice, TlsProfile,
+    record_crashes,
+};
 
 /// The product name. Every front end reads it from here.
 pub const PRODUCT_NAME: &str = "Raptor";

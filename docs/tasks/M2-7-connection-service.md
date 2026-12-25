@@ -38,4 +38,22 @@ Any window.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+**Built (25 Dec 2026):** the service in `crates/app` (`core.rs` for what is shared, `connection.rs` for opening sessions and the background loader, `local.rs` for the commands, `question.rs` for what the user is asked, `policy.rs` for the gate), and `raptor-cli` with `--profile`, `--uri`, `--folder` and `profiles`.
+
+**Checked against the lab:** the CLI gives the same suggestions as for the sample catalog on MySQL 8.0, 8.4 and 9.7 by URI, from a saved profile, and through SSH with a key, a locked key and a password. `JOIN` after `orders` offers `invoices` from `billing`. An SSH host that is not trusted is not written to `known_hosts`.
+
+**Checked with the fake engine** (`crates/app/tests/connections.rs`, 15 tests): loading order, cache before the server answers, stale marks, refresh of one schema, DDL refresh, refresh on focus, idle close, questions, cancelling, deleting, a panic while loading, and logs. 40 runs in a row passed.
+
+**For other tasks:**
+
+- `Command::Connect` ends when the whole schema is loaded. `Connected` arrives as soon as the server has answered, and `CatalogChanged` with every part.
+- A job may emit `Asked`. Send `Command::Answer` with its job id. It waits until then, or until it is cancelled.
+- `LocalService::refresh_after_ddl` is the hook for M4-3. It reads names again, then the current schema and every schema that the statement names.
+- `Core::open` opens a session for any use, and shares the tunnel. M4-3 opens tab sessions with it.
+- `Suspend` closes tunnels before the Mac sleeps. The window must send it.
+- `Disconnect` returns once the cache is on disk. Send it before the app quits.
+- Changed settings of a connected profile count after it is disconnected. Only read-only counts at once, if it was turned on.
+
+**Not built here:** closing idle *tab* sessions, because there are none before M4-3. The loader's own session closes after the profile's idle time.
+
+**Not tested:** the CLI's hidden password prompt on a real terminal; tests answer through a pipe. The real Keychain was not touched.

@@ -12,7 +12,7 @@ use crate::{Folders, StoreError, files};
 
 /// Change it whenever the format or any catalog type changes. Old files are then
 /// deleted and the schema is read from the server again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MARK: &[u8; 8] = b"raptor\0c";
 const HEADER: usize = MARK.len() + 4 + 4;
 

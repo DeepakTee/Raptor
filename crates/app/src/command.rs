@@ -3,7 +3,10 @@ use std::fmt;
 use raptor_catalog::ObjectName;
 use raptor_db::{IntrospectScope, IntrospectStep, Limits};
 use raptor_sql::CompletionTrigger;
+use raptor_store::{Profile, SecretKind};
 use serde::{Deserialize, Serialize};
+
+use crate::{Answer, Secret};
 
 /// Who is asking. The policy gate reads this (MCP-2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -31,7 +34,7 @@ pub struct JobId(pub u64);
 pub struct ResultHandle(pub u64);
 
 /// One thing a front end asks for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     /// Who is asking.
     pub actor: Actor,
@@ -42,8 +45,58 @@ pub struct Request {
 }
 
 /// Everything a front end can ask for.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum Command {
+    /// List the saved profiles.
+    ListProfiles,
+    /// Save a profile, or replace the one with its id. Open sessions keep the
+    /// old settings until the profile is disconnected.
+    SaveProfile {
+        /// The profile.
+        profile: Box<Profile>,
+        /// Secrets to save with it. The others stay as they are.
+        secrets: Vec<(SecretKind, Secret)>,
+    },
+    /// Use a profile until the app closes, without writing it anywhere.
+    UseProfile {
+        /// The profile.
+        profile: Box<Profile>,
+        /// Its secrets. The user is asked for others.
+        secrets: Vec<(SecretKind, Secret)>,
+    },
+    /// Disconnect a profile and delete it, with its secrets and cached schema.
+    DeleteProfile {
+        /// The profile to delete.
+        profile: ProfileId,
+    },
+    /// Log in once with settings that may not be saved yet.
+    TestConnection {
+        /// The settings.
+        profile: Box<Profile>,
+        /// The secrets typed so far. Others are read from the Keychain.
+        secrets: Vec<(SecretKind, Secret)>,
+    },
+    /// Fill in a profile from a connection URI.
+    ReadUri {
+        /// What to fill in. Settings that the URI does not name stay.
+        profile: Box<Profile>,
+        /// The URI. It may hold a password.
+        uri: Secret,
+    },
+    /// Write a profile as a URI, without its password.
+    WriteUri {
+        /// The profile.
+        profile: Box<Profile>,
+    },
+    /// List the hosts in the user's SSH config.
+    ListSshHosts,
+    /// Answer the question that a job has asked.
+    Answer {
+        /// The job that waits.
+        job: JobId,
+        /// What the user said.
+        answer: Answer,
+    },
     /// Connect a profile and load its schema.
     Connect {
         /// The profile to connect.
@@ -63,6 +116,23 @@ pub enum Command {
         /// How much.
         scope: IntrospectScope,
     },
+    /// A tab needs this schema now. Loads it next, if it is not loaded yet.
+    UseSchema {
+        /// The profile.
+        profile: ProfileId,
+        /// The schema.
+        schema: String,
+    },
+    /// The window has the focus again. Refreshes the schema if that has not
+    /// happened lately.
+    WindowFocused {
+        /// The current tab's profile.
+        profile: ProfileId,
+        /// The current tab's schema.
+        schema: String,
+    },
+    /// The Mac is about to sleep. Closes every tunnel (CON-4).
+    Suspend,
     /// Everything the catalog knows about one object.
     Describe {
         /// The profile to look in.
@@ -86,6 +156,13 @@ pub enum Command {
         document_version: u64,
         /// Why completion was asked for.
         trigger: CompletionTrigger,
+    },
+    /// The user accepted a suggestion. It ranks higher from now on.
+    Accept {
+        /// The profile it came from.
+        profile: ProfileId,
+        /// The suggestion's label.
+        label: String,
     },
     /// Run one statement in a tab's session.
     RunStatement {
@@ -124,6 +201,19 @@ impl fmt::Debug for Command {
     /// Only the name: the rest holds SQL, hosts and schema names (SEC-2).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::ListProfiles => "ListProfiles",
+            Self::SaveProfile { .. } => "SaveProfile",
+            Self::UseProfile { .. } => "UseProfile",
+            Self::DeleteProfile { .. } => "DeleteProfile",
+            Self::TestConnection { .. } => "TestConnection",
+            Self::ReadUri { .. } => "ReadUri",
+            Self::WriteUri { .. } => "WriteUri",
+            Self::ListSshHosts => "ListSshHosts",
+            Self::Answer { .. } => "Answer",
+            Self::UseSchema { .. } => "UseSchema",
+            Self::WindowFocused { .. } => "WindowFocused",
+            Self::Suspend => "Suspend",
+            Self::Accept { .. } => "Accept",
             Self::Connect { .. } => "Connect",
             Self::Disconnect { .. } => "Disconnect",
             Self::Refresh { .. } => "Refresh",

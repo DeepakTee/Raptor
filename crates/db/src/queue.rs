@@ -30,7 +30,7 @@ impl LoadQueue {
     }
 
     /// Takes the next schema.
-    pub fn next(&mut self) -> Option<String> {
+    pub fn take_next(&mut self) -> Option<String> {
         self.0.pop_front()
     }
 }
@@ -43,12 +43,12 @@ mod tests {
     fn a_needed_schema_jumps_the_queue() {
         let names = ["a", "b", "c", "d"].map(String::from);
         let mut queue = LoadQueue::new(names, Some("c"));
-        assert_eq!(queue.next().as_deref(), Some("c"));
+        assert_eq!(queue.take_next().as_deref(), Some("c"));
         queue.move_to_front("d");
         queue.move_to_front("c");
         queue.add("a".into());
         queue.add("c".into());
-        let rest: Vec<_> = std::iter::from_fn(|| queue.next()).collect();
+        let rest: Vec<_> = std::iter::from_fn(|| queue.take_next()).collect();
         assert_eq!(rest, ["d", "a", "b", "c"]);
     }
 }
