@@ -1,0 +1,211 @@
+# Underlined errors. These cases have no cursor. Most must stay silent.
+pending: until M1-7
+
+case: unknown table
+rule: errors.unknown
+sql: SELECT * FROM custmers
+errors: table custmers
+
+case: unknown table in another schema
+rule: errors.unknown
+sql: SELECT * FROM billing.invoces
+errors: table invoces
+
+case: unknown column
+rule: errors.unknown
+sql: SELECT nme FROM customers
+errors: column nme
+
+case: unknown qualified column
+rule: errors.unknown
+sql: SELECT c.nme FROM customers c JOIN orders o ON o.customer_id = c.id
+errors: column nme
+
+case: unknown column in where
+rule: errors.unknown
+sql: SELECT id FROM customers WHERE emial = 'a'
+errors: column emial
+
+case: two errors
+rule: errors.unknown
+sql: SELECT c.nme FROM customers c JOIN ordrs o ON 1
+errors: column nme, table ordrs
+
+case: unknown column of a cte
+rule: errors.unknown, scope.cte
+sql: WITH t AS (SELECT id AS cid FROM customers) SELECT t.id FROM t
+errors: column id
+
+case: unknown column of a derived table
+rule: errors.unknown, scope.derived
+sql: SELECT x.status FROM (SELECT total FROM orders) x
+errors: column status
+
+case: unknown column in insert
+rule: errors.unknown
+sql: INSERT INTO customers (id, nme) VALUES (1, 'a')
+errors: column nme
+
+case: unknown column in update
+rule: errors.unknown
+sql: UPDATE customers SET nme = 'a' WHERE id = 1
+errors: column nme
+
+case: error in the second statement
+rule: errors.unknown, scope.split
+sql: SELECT id FROM customers; SELECT nme FROM customers
+errors: column nme
+
+case: wrong case is an error on a server that minds
+rule: errors.unknown, scope.name-case
+sql: SELECT 1 FROM Customers
+errors: table Customers
+
+case: wrong case is fine on a server that does not
+rule: errors.unsure, scope.name-case
+sql: SELECT 1 FROM Customers
+table names: ignore case
+errors: none
+
+case: known column of a loaded table beside one still loading
+rule: errors.unknown, errors.loading
+sql: SELECT c.nme FROM customers c JOIN billing.invoices i ON 1
+catalog: billing loading
+errors: column nme
+
+case: unknown table while loading
+rule: errors.loading
+sql: SELECT * FROM custmers
+catalog: names only
+errors: none
+
+case: unknown column while loading
+rule: errors.loading
+sql: SELECT nme FROM customers
+catalog: names only
+errors: none
+
+case: column that may belong to a table still loading
+rule: errors.loading
+sql: SELECT nme FROM customers JOIN billing.invoices ON 1
+catalog: billing loading
+errors: none
+
+case: star of a table still loading
+rule: errors.loading, scope.output
+sql: SELECT x.nme FROM (SELECT * FROM billing.invoices) x
+catalog: billing loading
+errors: none
+
+case: no catalog
+rule: errors.loading
+sql: SELECT a FROM b
+catalog: empty
+errors: none
+
+case: no current schema
+rule: errors.unsure
+sql: SELECT nme FROM custmers
+schema: none
+errors: none
+
+case: schema that is not visible
+rule: errors.unsure
+sql: SELECT x.a FROM secret.things x
+errors: none
+
+case: system schema
+rule: errors.unsure
+sql: SELECT table_name FROM information_schema.tables
+errors: none
+
+case: correct query
+rule: errors.unsure
+sql: SELECT c.name, SUM(o.total) AS amt FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.status = 'paid' GROUP BY c.name HAVING amt > 5 ORDER BY amt DESC LIMIT 10
+errors: none
+
+case: column names in other capitals
+rule: errors.unsure
+sql: SELECT ID, Name FROM customers
+errors: none
+
+case: correlated names
+rule: errors.unsure, scope.correlated
+sql: SELECT name FROM customers c WHERE EXISTS (SELECT 1 FROM orders WHERE customer_id = c.id AND email IS NOT NULL)
+errors: none
+
+case: recursive cte
+rule: errors.unsure, scope.cte
+sql: WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 5) SELECT i FROM n
+errors: none
+
+case: no from yet
+rule: errors.unsure, scope.unfinished
+sql: SELECT nme
+errors: none
+
+case: broken statement
+rule: errors.unsure, scope.unfinished
+sql: SELEC nme FORM custmers
+errors: none
+
+case: words inside functions
+rule: errors.unsure
+sql: SELECT EXTRACT(YEAR FROM created_at), DATE_ADD(created_at, INTERVAL 1 DAY), CAST(total AS SIGNED), CONVERT(status USING utf8mb4) FROM orders
+errors: none
+
+case: strings and variables
+rule: errors.unsure
+sql: SELECT "nme", 'nme', @nme, @@sql_mode FROM customers
+errors: none
+
+case: stored function
+rule: errors.unsure
+sql: SELECT my_function(id) FROM customers
+errors: none
+
+case: named window
+rule: errors.unsure
+sql: SELECT ROW_NUMBER() OVER w FROM orders WINDOW w AS (PARTITION BY status ORDER BY total)
+errors: none
+
+case: index hint
+rule: errors.unsure
+sql: SELECT id FROM customers USE INDEX (by_name) WHERE id = 1
+errors: none
+
+case: json table
+rule: errors.unsure
+sql: SELECT j.a FROM JSON_TABLE('[1]', '$[*]' COLUMNS (a INT PATH '$')) j
+errors: none
+
+case: row alias in insert
+rule: errors.unsure
+sql: INSERT INTO customers (id, name) VALUES (1, 'a') AS fresh ON DUPLICATE KEY UPDATE name = fresh.name
+errors: none
+
+case: dual
+rule: errors.unsure
+sql: SELECT 1 FROM dual
+errors: none
+
+case: table that is being created
+rule: errors.unsure
+sql: CREATE TABLE brand_new (id INT, nme TEXT)
+errors: none
+
+case: temporary table
+rule: errors.unsure
+sql: CREATE TEMPORARY TABLE tmp AS SELECT id FROM orders; SELECT id FROM tmp
+errors: none
+
+case: drop if exists
+rule: errors.unsure
+sql: DROP TABLE IF EXISTS old_one
+errors: none
+
+case: name in ansi quotes
+rule: errors.unsure, scope.sql-mode
+sql: SELECT "name" FROM customers
+modes: ANSI_QUOTES
+errors: none

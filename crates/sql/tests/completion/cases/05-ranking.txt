@@ -1,0 +1,195 @@
+# The order of suggestions.
+pending: until M1-7
+
+case: exact then prefix then word start then fuzzy
+rule: rank.match
+sql: SELECT cd| FROM grades
+catalog: extended
+before: cd, cd_rate, cost_day, cardinal
+
+case: exact table before a longer one
+rule: rank.match
+sql: SELECT * FROM orders|
+first: orders
+
+case: word start
+rule: rank.match
+sql: SELECT cid| FROM orders
+first: customer_id
+
+case: word start with an underscore
+rule: rank.match
+sql: SELECT c_id| FROM orders
+first: customer_id
+
+case: word start of a table
+rule: rank.match
+sql: SELECT * FROM oi|
+first: order_items
+
+case: later word
+rule: rank.match
+sql: SELECT o.at| FROM orders o
+first: created_at
+
+case: fuzzy
+rule: rank.match
+sql: SELECT * FROM cstm|
+first: customers
+
+case: letters that do not match
+rule: rank.match
+sql: SELECT c.xyz| FROM customers c
+popup: none
+
+case: match before closeness
+rule: rank.match, rank.closeness
+sql: SELECT * FROM invoices|
+first: invoices
+
+case: match before foreign keys
+rule: rank.match, rank.foreign-key
+sql: SELECT * FROM orders o JOIN products|
+first: products
+
+case: typed in capitals
+rule: rank.ignores-case
+sql: SELECT * FROM CUST|
+first: customers
+result: customers => SELECT * FROM customers
+
+case: column typed in capitals
+rule: rank.ignores-case
+sql: SELECT c.EM| FROM customers c
+exactly: email
+
+case: names typed in capitals on a server that minds
+rule: rank.ignores-case, scope.name-case
+sql: SELECT * FROM ORD|
+catalog: cased
+include: Orders, orders
+
+case: tables do not fit in where
+rule: rank.fits
+sql: SELECT * FROM customers WHERE produ|
+exclude: products
+
+case: columns do not fit in from
+rule: rank.fits
+sql: SELECT * FROM ema|
+exclude: email
+
+case: columns do not fit in limit
+rule: rank.fits
+sql: SELECT * FROM customers LIMIT |
+exclude: id, name, email
+
+case: ctes before the current schema
+rule: rank.closeness
+sql: WITH customers_new AS (SELECT 1 AS a) SELECT * FROM cu|
+before: customers_new, customers
+
+case: current schema before others
+rule: rank.closeness
+sql: SELECT * FROM |
+before: products, invoices
+
+case: other schema when it is current
+rule: rank.closeness
+sql: SELECT * FROM |
+schema: billing
+first: invoices
+before: invoices, customers
+
+case: columns outside the query are left out
+rule: rank.closeness
+sql: SELECT | FROM customers
+exclude: total, qty, sku, amount
+
+case: linked tables first after a comma
+rule: rank.foreign-key
+sql: SELECT * FROM orders o, |
+first: customers, order_items
+before: order_items, group, products
+
+case: closeness before foreign keys after a comma
+rule: rank.foreign-key, rank.closeness
+sql: SELECT * FROM orders o, |
+before: products, invoices
+
+case: recent table
+rule: rank.recent
+sql: SELECT * FROM |
+recent: products
+first: products, customers, group
+
+case: most recent first
+rule: rank.recent
+sql: SELECT * FROM |
+recent: orders, group
+first: orders, group, customers
+
+case: recent column
+rule: rank.recent
+sql: SELECT | FROM customers
+recent: email
+first: email, id, name
+
+case: match before recent
+rule: rank.recent, rank.match
+sql: SELECT * FROM orders|
+recent: order_items
+first: orders
+
+case: foreign key before recent
+rule: rank.recent, rank.foreign-key
+sql: SELECT * FROM orders o JOIN |
+recent: products
+first: customers, order_items, invoices
+
+case: closeness before recent
+rule: rank.recent, rank.closeness
+sql: SELECT * FROM |
+recent: invoices
+before: products, invoices
+
+case: recent name that does not match
+rule: rank.recent
+sql: SELECT * FROM cu|
+recent: products
+first: customers
+exclude: products
+
+case: tables in alphabetical order
+rule: rank.order
+sql: SELECT * FROM ord|
+first: order_items, orders
+
+case: columns in table order
+rule: rank.order
+sql: SELECT | FROM orders
+first: id, customer_id, status, total, created_at
+
+case: sources in query order
+rule: rank.order
+sql: SELECT | FROM products p JOIN customers c ON 1
+first: id, sku, name, id, name, email
+
+case: columns without from in alphabetical order
+rule: rank.order, scope.no-from
+sql: SELECT |
+before: created_at, customer_id, email, sku, total
+
+case: at most 200 tables
+rule: rank.limit
+sql: SELECT * FROM |
+catalog: large
+schema: app_0
+count: 200
+
+case: at most 200 columns
+rule: rank.limit
+sql: SELECT |
+catalog: large
+schema: app_0
+count: 200

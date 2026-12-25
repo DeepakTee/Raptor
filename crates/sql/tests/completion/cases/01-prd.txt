@@ -1,0 +1,106 @@
+# The required cases, copied from "Required test cases" in docs/PRD.md.
+pending: until M1-7
+
+case: prd select list
+rule: suggest.expression, scope.whole-statement, rank.order
+sql: SELECT | FROM customers
+first: id, name, email
+
+case: prd alias columns
+rule: suggest.qualified
+sql: SELECT c.| FROM customers c
+exactly: id, name, email
+
+case: prd alias column prefix
+rule: suggest.qualified
+sql: SELECT c.na| FROM customers c JOIN orders o ON 1
+exactly: name
+
+case: prd table prefix
+rule: suggest.table
+sql: SELECT * FROM cu|
+first: customers
+
+case: prd reserved table name
+rule: scope.quoting
+sql: SELECT * FROM gr|
+first: group
+inserts: group => `group`
+
+case: prd tables of a schema
+rule: suggest.schema
+sql: SELECT * FROM billing.|
+exactly: invoices
+
+case: prd join tables
+rule: suggest.join
+sql: SELECT * FROM orders o JOIN |
+first: customers, order_items, invoices
+include: products
+
+case: prd join condition
+rule: suggest.on
+sql: SELECT * FROM orders o JOIN customers c ON |
+first: o.customer_id = c.id
+
+case: prd enum values
+rule: suggest.enum
+sql: SELECT * FROM orders WHERE status = |
+first: 'new', 'paid', 'sent'
+
+case: prd insert columns
+rule: suggest.insert
+sql: INSERT INTO customers (id, |)
+first: name, email
+exclude: id
+
+case: prd update column
+rule: suggest.set
+sql: UPDATE orders SET st|
+first: status
+
+case: prd delete column
+rule: suggest.expression
+sql: DELETE FROM orders WHERE cr|
+first: created_at
+
+case: prd cte columns
+rule: scope.cte
+sql: WITH t AS (SELECT id AS cid FROM customers) SELECT t.| FROM t
+exactly: cid
+
+case: prd derived table columns
+rule: scope.derived
+sql: SELECT x.| FROM (SELECT total, status FROM orders) x
+exactly: total, status
+
+case: prd correlated subquery
+rule: scope.correlated
+sql: SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.|)
+exactly: id, name, email
+
+case: prd select alias in order by
+rule: scope.select-alias
+sql: SELECT total AS amt FROM orders ORDER BY am|
+first: amt
+
+case: prd select alias in where
+rule: scope.select-alias
+sql: SELECT total AS amt FROM orders WHERE am|
+exclude: amt
+
+case: prd union
+rule: scope.union
+sql: SELECT id FROM customers UNION SELECT | FROM orders
+first: id, customer_id, status, total, created_at
+exclude: name, email
+
+case: prd string
+rule: when.never
+sql: SELECT 'c.| ' FROM customers c
+popup: none
+
+case: prd broken first statement
+rule: scope.split
+sql: SELEC * FORM x; SELECT c.| FROM customers c
+exactly: id, name, email

@@ -1,0 +1,173 @@
+# When the popup appears. `trigger: typed` means the user typed the last
+# character; without it, the user pressed the shortcut.
+pending: until M1-7
+
+case: typed letter
+rule: when.typed
+sql: SELECT * FROM c|
+trigger: typed
+first: customers
+
+case: typed dot
+rule: when.typed
+sql: SELECT c.| FROM customers c
+trigger: typed
+exactly: id, name, email
+
+case: typed backtick
+rule: when.typed
+sql: SELECT * FROM `|
+trigger: typed
+include: customers, group
+
+case: typed letters after a backtick
+rule: when.typed, scope.quoting
+sql: SELECT * FROM `cu|
+trigger: typed
+first: customers
+result: customers => SELECT * FROM `customers`
+
+case: typed letters between backticks
+rule: when.typed, scope.quoting
+sql: SELECT * FROM `cu|` WHERE id = 1
+trigger: typed
+first: customers
+result: customers => SELECT * FROM `customers` WHERE id = 1
+
+case: typed space after from
+rule: when.space
+sql: SELECT * FROM |
+trigger: typed
+include: customers
+
+case: typed space after join
+rule: when.space
+sql: SELECT * FROM orders o JOIN |
+trigger: typed
+first: customers
+
+case: typed space after update
+rule: when.space
+sql: UPDATE |
+trigger: typed
+include: customers
+
+case: typed space after insert into
+rule: when.space
+sql: INSERT INTO |
+trigger: typed
+include: customers
+
+case: typed space after a table
+rule: when.space
+sql: SELECT * FROM customers |
+trigger: typed
+popup: none
+
+case: typed space after select
+rule: when.space
+sql: SELECT |
+trigger: typed
+popup: none
+
+case: typed space after a comma
+rule: when.space
+sql: SELECT id, | FROM customers
+trigger: typed
+popup: none
+
+case: typed space after on leaves room for inline text
+rule: when.space, inline.condition
+sql: SELECT * FROM orders o JOIN customers c ON |
+trigger: typed
+popup: none
+inline: o.customer_id = c.id
+
+case: typed parenthesis
+rule: when.typed
+sql: INSERT INTO customers (|
+trigger: typed
+popup: none
+
+case: typed number
+rule: when.typed
+sql: SELECT * FROM customers LIMIT 1|
+trigger: typed
+popup: none
+
+case: shortcut after a table
+rule: when.shortcut, rank.fits
+sql: SELECT * FROM customers |
+include: WHERE, JOIN, LEFT JOIN, GROUP BY, ORDER BY, LIMIT
+exclude: name, products, [function]
+
+case: shortcut after a comma
+rule: when.shortcut
+sql: SELECT id, | FROM customers
+include: name, email
+
+case: shortcut in an empty file
+rule: when.shortcut, suggest.start
+sql: |
+include: SELECT
+
+case: single quoted string
+rule: when.never
+sql: SELECT * FROM customers c WHERE c.name = 'c.|'
+popup: none
+
+case: double quoted string
+rule: when.never, scope.sql-mode
+sql: SELECT * FROM customers c WHERE c.name = "c.|"
+popup: none
+
+case: string with a doubled quote
+rule: when.never
+sql: SELECT * FROM customers c WHERE c.name = 'it''s c.|'
+popup: none
+
+case: string with an escaped quote
+rule: when.never
+sql: SELECT * FROM customers c WHERE c.name = 'it\'s c.|'
+popup: none
+
+case: unfinished string
+rule: when.never, scope.unfinished
+sql: SELECT * FROM customers c WHERE c.name = 'c.|
+popup: none
+
+case: enum value inside quotes
+rule: when.never
+sql: SELECT * FROM orders WHERE status = 'n|'
+popup: none
+
+case: line comment
+rule: when.never
+sql: SELECT * FROM customers c -- c.|
+popup: none
+
+case: hash comment
+rule: when.never
+sql: SELECT * FROM customers c # c.|
+popup: none
+
+case: block comment
+rule: when.never
+sql: SELECT /* c.| */ * FROM customers c
+popup: none
+
+case: unfinished block comment
+rule: when.never, scope.unfinished
+sql: SELECT * FROM customers c /* c.|
+popup: none
+
+case: line after a comment
+rule: when.never
+sql: SELECT -- the columns
+sql:  c.| FROM customers c
+exactly: id, name, email
+
+case: right after a string
+rule: when.never
+sql: SELECT 'x', c.| FROM customers c
+exactly: id, name, email

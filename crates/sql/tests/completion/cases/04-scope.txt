@@ -1,0 +1,670 @@
+# Which names the cursor can see.
+pending: until M1-7
+
+# Unfinished SQL
+
+case: from comes later
+rule: scope.whole-statement
+sql: SELECT
+sql:   o.|
+sql: FROM customers c
+sql: JOIN orders o ON o.customer_id = c.id
+exactly: id, customer_id, status, total, created_at
+
+case: trailing comma in the select list
+rule: scope.unfinished
+sql: SELECT name, FROM customers c WHERE c.|
+exactly: id, name, email
+
+case: missing expression
+rule: scope.unfinished
+sql: SELECT c.| FROM customers c WHERE
+exactly: id, name, email
+
+case: missing join table
+rule: scope.unfinished
+sql: SELECT c.| FROM customers c JOIN
+exactly: id, name, email
+
+case: missing join condition
+rule: scope.unfinished
+sql: SELECT o.| FROM customers c JOIN orders o ON WHERE c.id = 1
+exactly: id, customer_id, status, total, created_at
+
+case: open parenthesis in a condition
+rule: scope.unfinished
+sql: SELECT * FROM customers c WHERE (c.id = 1 AND c.|
+exactly: id, name, email
+
+case: open function call before from
+rule: scope.unfinished
+sql: SELECT UPPER(c.| FROM customers c
+exactly: id, name, email
+
+case: open case expression before from
+rule: scope.unfinished
+sql: SELECT CASE WHEN c.| FROM customers c
+exactly: id, name, email
+
+case: open subquery
+rule: scope.unfinished, scope.correlated
+sql: SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.|
+exactly: id, customer_id, status, total, created_at
+
+case: open cte
+rule: scope.unfinished, scope.cte
+sql: WITH t AS (SELECT c.| FROM customers c
+exactly: id, name, email
+
+case: extra commas
+rule: scope.unfinished
+sql: SELECT , , c.| FROM customers c
+exactly: id, name, email
+
+# Aliases and joins
+
+case: alias with as
+rule: scope.alias
+sql: SELECT c.| FROM customers AS c
+exactly: id, name, email
+
+case: several joins
+rule: scope.alias
+sql: SELECT i.| FROM orders o JOIN customers c ON 1 LEFT JOIN order_items i ON 1
+exactly: id, order_id, product_id, qty
+
+case: comma join
+rule: scope.alias
+sql: SELECT o.| FROM customers c, orders o
+exactly: id, customer_id, status, total, created_at
+
+case: join in parentheses
+rule: scope.alias
+sql: SELECT o.| FROM customers c JOIN (orders o JOIN order_items i ON i.order_id = o.id) ON 1
+exactly: id, customer_id, status, total, created_at
+
+case: self join
+rule: scope.alias
+sql: SELECT m.| FROM employees e JOIN employees m ON e.manager_id = m.id
+catalog: extended
+exactly: id, manager_id, name, size, mood
+
+case: alias hides the table name
+rule: scope.alias
+sql: SELECT customers.| FROM customers c
+exclude: id, name, email
+
+case: columns of all joined tables
+rule: scope.alias
+sql: SELECT | FROM customers c JOIN orders o ON o.customer_id = c.id
+include: name, email, customer_id, status, total
+exclude: qty, sku
+
+case: join condition sees only earlier tables
+rule: scope.alias
+sql: SELECT * FROM orders o JOIN customers c ON | JOIN order_items i ON i.order_id = o.id
+include: email, total
+exclude: qty
+
+case: update join
+rule: scope.alias
+sql: UPDATE orders o JOIN customers c ON o.customer_id = c.id SET o.total = 0 WHERE c.|
+exactly: id, name, email
+
+case: delete from several tables
+rule: scope.alias
+sql: DELETE o FROM orders o JOIN customers c ON o.customer_id = c.id WHERE c.|
+exactly: id, name, email
+
+case: table of another schema
+rule: scope.alias
+sql: SELECT i.| FROM billing.invoices i
+exactly: id, order_id, amount
+
+# CTEs
+
+case: cte with a column list
+rule: scope.cte, scope.output
+sql: WITH t (a, b) AS (SELECT id, name FROM customers) SELECT t.| FROM t
+exactly: a, b
+
+case: cte that uses another
+rule: scope.cte, scope.output
+sql: WITH a AS (SELECT id AS x FROM customers), b AS (SELECT x AS y FROM a) SELECT b.| FROM b
+exactly: y
+
+case: cte seen from a later cte
+rule: scope.cte
+sql: WITH a AS (SELECT id AS x FROM customers), b AS (SELECT a.| FROM a) SELECT * FROM b
+exactly: x
+
+case: cte does not see a later one
+rule: scope.cte
+sql: WITH first_one AS (SELECT * FROM |), second_one AS (SELECT 1 AS x) SELECT * FROM first_one
+include: customers
+exclude: first_one, second_one
+
+case: recursive cte sees itself
+rule: scope.cte
+sql: WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT n.| FROM n) SELECT * FROM n
+exactly: i
+
+case: recursive cte is offered inside itself
+rule: scope.cte
+sql: WITH RECURSIVE numbers AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM num|) SELECT * FROM numbers
+first: numbers
+
+case: cte hides a table
+rule: scope.cte
+sql: WITH customers AS (SELECT id AS cid FROM orders) SELECT customers.| FROM customers
+exactly: cid
+
+case: schema name reaches the hidden table
+rule: scope.cte
+sql: WITH customers AS (SELECT id AS cid FROM orders) SELECT c.| FROM shop.customers c
+exactly: id, name, email
+
+case: cte in a subquery
+rule: scope.cte
+sql: WITH t AS (SELECT id AS cid FROM customers) SELECT * FROM orders WHERE id IN (SELECT t.| FROM t)
+exactly: cid
+
+case: cte before update
+rule: scope.cte
+sql: WITH t AS (SELECT id AS cid FROM customers) UPDATE orders SET total = 0 WHERE id IN (SELECT t.| FROM t)
+exactly: cid
+
+case: cte is not a target of update
+rule: scope.cte, suggest.table
+sql: WITH recent AS (SELECT 1 AS a) UPDATE |
+include: orders
+exclude: recent
+
+case: cte ends with its statement
+rule: scope.cte, scope.split
+sql: WITH recent AS (SELECT 1 AS a) SELECT * FROM recent; SELECT * FROM |
+include: orders
+exclude: recent
+
+# Derived tables and output columns
+
+case: derived table with star
+rule: scope.derived, scope.output
+sql: SELECT x.| FROM (SELECT * FROM customers) x
+exactly: id, name, email
+
+case: derived table with qualified star
+rule: scope.derived, scope.output
+sql: SELECT x.| FROM (SELECT c.*, o.total FROM customers c JOIN orders o ON 1) x
+exactly: id, name, email, total
+
+case: derived table with a column list
+rule: scope.derived, scope.output
+sql: SELECT x.| FROM (SELECT id, name FROM customers) x (a, b)
+exactly: a, b
+
+case: nested derived tables
+rule: scope.derived, scope.output
+sql: SELECT y.| FROM (SELECT x.a AS b FROM (SELECT id AS a FROM customers) x) y
+exactly: b
+
+case: derived table alias without as
+rule: scope.derived, scope.output
+sql: SELECT x.| FROM (SELECT total amt FROM orders) AS x
+exactly: amt
+
+case: derived table with an unnamed expression
+rule: scope.derived, scope.output, scope.quoting
+sql: SELECT x.| FROM (SELECT COUNT(*), status FROM orders GROUP BY status) x
+include: status
+inserts: COUNT(*) => `COUNT(*)`
+
+case: derived table without qualifier
+rule: scope.derived
+sql: SELECT | FROM (SELECT total, status FROM orders) x
+first: total, status
+exclude: customer_id
+
+case: derived table in a join
+rule: scope.derived
+sql: SELECT * FROM customers c JOIN (SELECT customer_id, total FROM orders) x ON x.|
+include: customer_id, total
+count: 2
+
+case: derived table does not see its neighbours
+rule: scope.derived
+sql: SELECT * FROM customers c JOIN (SELECT c.| FROM orders) x ON 1
+popup: none
+
+case: inner tables stay inside
+rule: scope.derived
+sql: SELECT o.| FROM (SELECT total FROM orders o) x
+popup: none
+
+case: star of a cte
+rule: scope.cte, scope.output
+sql: WITH t AS (SELECT * FROM orders) SELECT t.| FROM t
+exactly: id, customer_id, status, total, created_at
+
+case: union names come from the first select
+rule: scope.union, scope.output
+sql: SELECT x.| FROM (SELECT id AS a FROM customers UNION SELECT total AS b FROM orders) x
+exactly: a
+
+# UNION
+
+case: first select of a union
+rule: scope.union
+sql: SELECT | FROM customers UNION SELECT id FROM orders
+first: id, name, email
+exclude: total
+
+case: union all
+rule: scope.union
+sql: SELECT c.id FROM customers c UNION ALL SELECT c.| FROM orders o
+popup: none
+
+case: intersect
+rule: scope.union
+sql: SELECT id FROM customers INTERSECT SELECT | FROM orders
+first: id, customer_id, status, total, created_at
+exclude: email
+
+case: union in parentheses
+rule: scope.union
+sql: (SELECT id FROM customers) UNION (SELECT | FROM orders)
+first: id, customer_id, status, total, created_at
+exclude: email
+
+case: order by after a union
+rule: scope.union, scope.select-alias
+sql: SELECT total AS amt FROM orders UNION SELECT amount FROM billing.invoices ORDER BY |
+first: amt
+exclude: status, order_id
+
+# Subqueries and LATERAL
+
+case: inner columns come before outer ones
+rule: scope.correlated, rank.closeness
+sql: SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE |)
+first: id, customer_id, status, total, created_at
+include: name, email
+
+case: subquery in the select list
+rule: scope.correlated
+sql: SELECT (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.|) FROM customers c
+exactly: id, name, email
+
+case: two levels of subqueries
+rule: scope.correlated
+sql: SELECT * FROM customers c WHERE id IN (SELECT customer_id FROM orders o WHERE EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND c.|))
+exactly: id, name, email
+
+case: outer query does not see inner tables
+rule: scope.correlated
+sql: SELECT o.| FROM customers c WHERE EXISTS (SELECT 1 FROM orders o)
+popup: none
+
+case: inner alias hides the outer one
+rule: scope.correlated
+sql: SELECT * FROM customers t WHERE EXISTS (SELECT 1 FROM products t WHERE t.|)
+exactly: id, sku, name
+
+case: lateral sees earlier tables
+rule: scope.lateral
+sql: SELECT * FROM customers c, LATERAL (SELECT total FROM orders o WHERE o.customer_id = c.|) x
+exactly: id, name, email
+
+case: lateral join
+rule: scope.lateral
+sql: SELECT * FROM customers c LEFT JOIN LATERAL (SELECT total FROM orders o WHERE o.customer_id = c.|) x ON TRUE
+exactly: id, name, email
+
+case: lateral does not see later tables
+rule: scope.lateral
+sql: SELECT * FROM LATERAL (SELECT c.| FROM orders) x, customers c
+popup: none
+
+case: lateral output
+rule: scope.lateral, scope.output
+sql: SELECT x.| FROM customers c, LATERAL (SELECT o.total FROM orders o WHERE o.customer_id = c.id) x
+exactly: total
+
+# Select aliases
+
+case: alias in group by
+rule: scope.select-alias
+sql: SELECT UPPER(name) AS big FROM customers GROUP BY bi|
+first: big
+kind: big => alias
+
+case: alias in having
+rule: scope.select-alias
+sql: SELECT SUM(total) AS amt FROM orders HAVING am|
+first: amt
+
+case: alias without as
+rule: scope.select-alias
+sql: SELECT total amt FROM orders ORDER BY am|
+first: amt
+
+case: alias that needs quotes
+rule: scope.select-alias, scope.quoting
+sql: SELECT total AS `my total` FROM orders ORDER BY my|
+first: my total
+inserts: my total => `my total`
+
+case: alias in the select list
+rule: scope.select-alias
+sql: SELECT total AS amt, am| FROM orders
+exclude: amt
+
+case: alias in a join condition
+rule: scope.select-alias
+sql: SELECT o.total AS amt FROM orders o JOIN customers c ON am|
+exclude: amt
+
+case: alias of a subquery stays inside
+rule: scope.select-alias
+sql: SELECT name FROM customers WHERE id IN (SELECT customer_id AS amt FROM orders) ORDER BY am|
+exclude: amt
+
+case: new alias has no suggestions
+rule: scope.select-alias, rank.fits
+sql: SELECT total AS a| FROM orders
+popup: none
+
+# Statements
+
+case: semicolon in a string
+rule: scope.split
+sql: SELECT ';', c.| FROM customers c
+exactly: id, name, email
+
+case: semicolon in a comment
+rule: scope.split
+sql: SELECT /* ; */ c.| FROM customers c
+exactly: id, name, email
+
+case: aliases of an earlier statement
+rule: scope.split
+sql: SELECT * FROM orders o; SELECT o.|
+popup: none
+
+case: aliases of a later statement
+rule: scope.split
+sql: SELECT c.| FROM customers c; SELECT * FROM orders c
+exactly: id, name, email
+
+case: broken parentheses in the statement before
+rule: scope.split
+sql: SELECT ((( FROM; SELECT c.| FROM customers c
+exactly: id, name, email
+
+case: broken statement after
+rule: scope.split
+sql: SELECT c.| FROM customers c; SELEC ((( FORM
+exactly: id, name, email
+
+case: delimiter
+rule: scope.split
+sql: DELIMITER //
+sql: SELECT 1; SELECT 2//
+sql: SELECT c.| FROM customers c//
+exactly: id, name, email
+
+# Without FROM
+
+case: no from
+rule: scope.no-from
+sql: SELECT em|
+first: email
+inserts: email => email
+detail: email => customers
+
+case: no from with a name in several tables
+rule: scope.no-from
+sql: SELECT name|
+first: name, name, name
+detail: name => customers
+detail: name => group
+detail: name => products
+inserts: name => name
+
+case: no from leaves out other schemas
+rule: scope.no-from
+sql: SELECT |
+include: email, sku, total
+exclude: amount
+
+case: no from and no current schema
+rule: scope.no-from
+sql: SELECT |
+schema: none
+include: [function]
+exclude: email, amount
+
+# Quoting and qualifying
+
+case: reserved column name
+rule: scope.quoting
+sql: SELECT ke| FROM odd
+catalog: extended
+first: key
+inserts: key => `key`
+
+case: name with a space
+rule: scope.quoting
+sql: SELECT two| FROM odd
+catalog: extended
+first: two words
+inserts: two words => `two words`
+
+case: name that starts with a digit
+rule: scope.quoting
+sql: SELECT | FROM odd
+catalog: extended
+inserts: 2fa => `2fa`
+
+case: name with a backtick
+rule: scope.quoting
+sql: SELECT tic| FROM odd
+catalog: extended
+inserts: tick`s => `tick``s`
+
+case: name with letters outside ascii
+rule: scope.quoting
+sql: SELECT grö| FROM odd
+catalog: extended
+first: größe
+inserts: größe => größe
+
+case: table name with a space
+rule: scope.quoting
+sql: SELECT * FROM dai|
+catalog: extended
+first: daily report
+inserts: daily report => `daily report`
+
+case: ordinary keyword as a name
+rule: scope.quoting
+sql: SELECT sta| FROM orders
+inserts: status => status
+
+case: reserved in newer servers only
+rule: scope.version, scope.quoting
+sql: SELECT qual| FROM odd
+catalog: extended
+server: 8.0.36
+inserts: qualify => qualify
+
+case: reserved since 8.4
+rule: scope.version, scope.quoting
+sql: SELECT qual| FROM odd
+catalog: extended
+server: 8.4.0
+inserts: qualify => `qualify`
+
+case: not yet reserved in 8.4
+rule: scope.version, scope.quoting
+sql: SELECT libr| FROM odd
+catalog: extended
+server: 8.4.0
+inserts: library => library
+
+case: reserved since 9
+rule: scope.version, scope.quoting
+sql: SELECT libr| FROM odd
+catalog: extended
+server: 9.7.0
+inserts: library => `library`
+
+case: column in two tables
+rule: scope.qualify
+sql: SELECT | FROM customers c JOIN orders o ON o.customer_id = c.id
+inserts: id => c.id
+inserts: id => o.id
+inserts: email => email
+
+case: column in two tables without aliases
+rule: scope.qualify
+sql: SELECT | FROM customers JOIN orders ON 1
+inserts: id => customers.id
+inserts: id => orders.id
+
+case: column in an inner and an outer table
+rule: scope.qualify, scope.correlated
+sql: SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE |)
+inserts: id => o.id
+inserts: id => c.id
+inserts: total => total
+
+case: column in a table and a derived table
+rule: scope.qualify, scope.derived
+sql: SELECT | FROM customers c JOIN (SELECT name FROM products) x ON 1
+inserts: name => c.name
+inserts: name => x.name
+
+# Server settings
+
+case: table names that differ in case
+rule: scope.name-case
+sql: SELECT o.| FROM Orders o
+catalog: cased
+exactly: id, old_total
+
+case: the other table that differs in case
+rule: scope.name-case
+sql: SELECT o.| FROM orders o
+catalog: cased
+exactly: id, total
+
+case: wrong case on a server that minds
+rule: scope.name-case
+sql: SELECT c.| FROM Customers c
+popup: none
+
+case: wrong case on a server that does not
+rule: scope.name-case
+sql: SELECT c.| FROM Customers c
+table names: ignore case
+exactly: id, name, email
+
+case: alias in the wrong case on a server that minds
+rule: scope.name-case
+sql: SELECT C.| FROM customers c
+popup: none
+
+case: alias in the wrong case on a server that does not
+rule: scope.name-case
+sql: SELECT C.| FROM customers c
+table names: ignore case
+exactly: id, name, email
+
+case: ansi quotes make a name
+rule: scope.sql-mode
+sql: SELECT c.| FROM "customers" c
+modes: ANSI_QUOTES
+exactly: id, name, email
+
+case: completion inside ansi quotes
+rule: scope.sql-mode
+sql: SELECT * FROM "cu|"
+modes: ANSI_QUOTES
+include: customers
+
+case: backslash is ordinary
+rule: scope.sql-mode
+sql: SELECT '\', c.| FROM customers c
+modes: NO_BACKSLASH_ESCAPES
+exactly: id, name, email
+
+case: backslash escapes
+rule: scope.sql-mode, when.never
+sql: SELECT '\', c.| FROM customers c
+popup: none
+
+# While the schema loads
+
+case: tables before structure
+rule: scope.loading
+sql: SELECT * FROM cu|
+catalog: names only
+first: customers
+
+case: columns before structure
+rule: scope.loading
+sql: SELECT c.| FROM customers c
+catalog: names only
+popup: none
+
+case: join before structure
+rule: scope.loading
+sql: SELECT * FROM orders o JOIN |
+catalog: names only
+include: customers, products, invoices
+
+case: condition before structure
+rule: scope.loading, inline.condition
+sql: SELECT * FROM orders o JOIN customers c ON |
+catalog: names only
+exclude: [join condition]
+inline: none
+
+case: star before structure
+rule: scope.loading, suggest.star
+sql: SELECT *| FROM customers
+catalog: names only
+exclude: [all columns]
+
+case: star over a table still loading
+rule: scope.loading, suggest.star
+sql: SELECT *| FROM customers c JOIN billing.invoices i ON 1
+catalog: billing loading
+exclude: [all columns]
+
+case: one schema still loading
+rule: scope.loading
+sql: SELECT | FROM customers c JOIN billing.invoices i ON 1
+catalog: billing loading
+include: name, email
+
+case: named output of a table still loading
+rule: scope.loading, scope.output
+sql: SELECT x.| FROM (SELECT c.*, 1 AS one FROM customers c) x
+catalog: names only
+include: one
+
+case: nothing loaded
+rule: scope.loading
+sql: SELECT * FROM |
+catalog: empty
+schema: none
+exclude: [table], [schema]
+
+case: keywords without a catalog
+rule: scope.loading
+sql: SELECT * FROM customers wh|
+catalog: empty
+schema: none
+first: WHERE

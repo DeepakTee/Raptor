@@ -37,6 +37,9 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 26. **Locking reads, `GET_LOCK` and `INTO OUTFILE` count as writes.** `SELECT ... INTO @variable` and `:=` count as `Session`, which also lets MCP refuse them later (MCP-8, M1-3).
 27. **An unfinished string is not repaired.** It runs to the next quote, as it does for the server, and the statement counts as `Unknown`. Guessing where it should end could turn part of a string into a statement and run it. "A broken statement must not affect the next one" therefore holds for wrong syntax, but not for a missing quote (PRD "Working out scope", M1-3).
 28. **Doubt becomes `Unknown`.** This covers comments for newer servers (`/*!99999`), nested executable comments, `$$` quotes and unbalanced parentheses, because servers differ on them or the known version may be out of date (M1-3).
+29. **Columns and enum values keep their defined order; sources keep the order the query names them.** Everything else that ties is alphabetical. The PRD ranks ties alphabetically, but its own first case expects `id, name, email`, which only the table's order gives. Foreign keys (ranking step 4) order tables, not columns (M1-4).
+30. **A suggestion's label is the bare name**, without quotes, table or schema. `insert` has what the query needs, and `detail` tells two equal labels apart. Enum values and join conditions are labelled exactly as inserted (M1-4).
+31. **Only a keyword that a table name follows opens the popup on a space**: `FROM`, `JOIN`, `UPDATE`, `INTO`. After `ON` nothing opens, which leaves room for the gray join condition; an open popup would always hide it (M1-4).
 
 ## Open for the owner
 

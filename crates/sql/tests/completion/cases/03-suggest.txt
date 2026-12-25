@@ -1,0 +1,651 @@
+# What is offered at each place: one group for each row of the PRD's table.
+pending: until M1-7
+
+# Expressions
+
+case: where columns
+rule: suggest.expression
+sql: SELECT * FROM customers WHERE |
+first: id, name, email
+include: UPPER, COALESCE, NOT, EXISTS
+
+case: having
+rule: suggest.expression
+sql: SELECT status FROM orders GROUP BY status HAVING |
+include: status, COUNT, SUM
+
+case: group by columns
+rule: suggest.expression
+sql: SELECT COUNT(*) FROM orders GROUP BY |
+first: id, customer_id, status, total, created_at
+
+case: order by columns
+rule: suggest.expression
+sql: SELECT * FROM orders ORDER BY |
+first: id, customer_id, status, total, created_at
+
+case: order by columns then aliases
+rule: suggest.expression, scope.select-alias
+sql: SELECT total AS amt FROM orders ORDER BY |
+before: created_at, amt, [function]
+
+case: second select item
+rule: suggest.expression
+sql: SELECT id, na| FROM customers
+first: name
+
+case: select distinct
+rule: suggest.expression
+sql: SELECT DISTINCT | FROM customers
+first: id, name, email
+
+case: function argument
+rule: suggest.expression
+sql: SELECT UPPER(|) FROM customers
+first: id, name, email
+
+case: function name
+rule: suggest.expression
+sql: SELECT coal| FROM customers
+first: COALESCE
+kind: COALESCE => function
+
+case: case expression
+rule: suggest.expression
+sql: SELECT CASE WHEN | THEN 1 END FROM customers
+first: id, name, email
+
+case: right side of a comparison
+rule: suggest.expression
+sql: SELECT * FROM customers WHERE name = |
+first: id, name, email
+
+case: after and
+rule: suggest.expression
+sql: SELECT * FROM orders WHERE total > 5 AND |
+first: id, customer_id, status, total, created_at
+
+case: keywords after a condition
+rule: suggest.expression, rank.fits
+sql: SELECT * FROM customers WHERE name = 'a' |
+include: AND, OR, GROUP BY, ORDER BY, LIMIT
+exclude: id, name, [function]
+
+case: keywords after order by
+rule: suggest.expression, rank.fits
+sql: SELECT * FROM customers ORDER BY name |
+include: ASC, DESC, LIMIT
+exclude: WHERE, GROUP BY, email
+
+case: keywords after group by
+rule: suggest.expression, rank.fits
+sql: SELECT name FROM customers GROUP BY name |
+include: HAVING, ORDER BY
+exclude: WHERE, email
+
+case: delete where
+rule: suggest.expression
+sql: DELETE FROM orders WHERE |
+first: id, customer_id, status, total, created_at
+
+case: update where
+rule: suggest.expression
+sql: UPDATE customers SET name = 'a' WHERE |
+first: id, name, email
+
+# After alias. or table.
+
+case: table name as qualifier
+rule: suggest.qualified
+sql: SELECT customers.| FROM customers
+exactly: id, name, email
+
+case: qualifier in where
+rule: suggest.qualified
+sql: SELECT * FROM customers c JOIN orders o ON 1 WHERE c.|
+exactly: id, name, email
+
+case: qualifier in order by
+rule: suggest.qualified
+sql: SELECT * FROM customers c ORDER BY c.|
+exactly: id, name, email
+
+case: qualifier inside a function
+rule: suggest.qualified
+sql: SELECT UPPER(c.|) FROM customers c
+exactly: id, name, email
+
+case: qualifier with schema and table
+rule: suggest.qualified
+sql: SELECT billing.invoices.| FROM billing.invoices
+exactly: id, order_id, amount
+
+case: quoted qualifier
+rule: suggest.qualified, scope.quoting
+sql: SELECT `my c`.| FROM customers `my c`
+exactly: id, name, email
+
+case: unknown qualifier
+rule: suggest.qualified
+sql: SELECT zz.| FROM customers c
+popup: none
+
+case: qualifier in an insert select
+rule: suggest.qualified
+sql: INSERT INTO customers (name) SELECT o.| FROM orders o
+exactly: id, customer_id, status, total, created_at
+
+case: qualified column in the middle of a word
+rule: suggest.qualified
+sql: SELECT c.em|ai FROM customers c
+exactly: email
+result: email => SELECT c.email FROM customers c
+
+# After schema.
+
+case: views and tables of a schema
+rule: suggest.schema
+sql: SELECT * FROM shop.|
+catalog: extended
+include: customers, paid_orders, employees
+exclude: invoices, orders_audit, id
+
+case: schema and table prefix
+rule: suggest.schema
+sql: SELECT * FROM billing.inv|
+exactly: invoices
+result: invoices => SELECT * FROM billing.invoices
+
+case: schema after join
+rule: suggest.schema
+sql: SELECT * FROM orders o JOIN billing.|
+exactly: invoices
+
+case: schema after insert into
+rule: suggest.schema
+sql: INSERT INTO billing.|
+exactly: invoices
+
+case: procedures of a schema
+rule: suggest.schema
+sql: CALL shop.re|
+catalog: extended
+first: refresh_totals
+kind: refresh_totals => routine
+
+case: functions of a schema
+rule: suggest.schema
+sql: SELECT shop.order_t|
+catalog: extended
+first: order_total
+kind: order_total => routine
+
+case: reserved table name after a schema
+rule: suggest.schema, scope.quoting
+sql: SELECT * FROM shop.gr|
+first: group
+result: group => SELECT * FROM shop.`group`
+
+case: quoted schema
+rule: suggest.schema, scope.quoting
+sql: SELECT * FROM `old-archive`.|
+catalog: extended
+exactly: orders
+
+# After FROM, UPDATE, INTO
+
+case: from
+rule: suggest.table, rank.order
+sql: SELECT * FROM |
+first: customers, group, order_items, orders, products
+include: invoices, billing, shop
+exclude: id, name, [function]
+
+case: from offers views
+rule: suggest.table
+sql: SELECT * FROM paid|
+catalog: extended
+first: paid_orders
+kind: paid_orders => view
+
+case: from offers schemas
+rule: suggest.table
+sql: SELECT * FROM bil|
+first: billing
+kind: billing => schema
+
+case: from offers ctes
+rule: suggest.table, scope.cte
+sql: WITH recent AS (SELECT id FROM orders) SELECT * FROM rec|
+first: recent
+kind: recent => query table
+
+case: from after a comma
+rule: suggest.table
+sql: SELECT * FROM orders o, cu|
+first: customers
+
+case: delete from
+rule: suggest.table
+sql: DELETE FROM cu|
+first: customers
+
+case: update
+rule: suggest.table
+sql: UPDATE |
+include: customers, orders, billing
+exclude: id, [function]
+
+case: insert into
+rule: suggest.table
+sql: INSERT INTO ord|
+first: order_items, orders
+
+case: replace into
+rule: suggest.table
+sql: REPLACE INTO cu|
+first: customers
+
+case: from in a subquery
+rule: suggest.table
+sql: SELECT * FROM customers WHERE id IN (SELECT customer_id FROM ord|)
+first: order_items, orders
+
+case: table in another schema
+rule: suggest.table
+sql: SELECT * FROM inv|
+first: invoices
+inserts: invoices => billing.invoices
+
+case: table without a current schema
+rule: suggest.table
+sql: SELECT * FROM cu|
+schema: none
+first: customers
+inserts: customers => shop.customers
+
+case: table while another schema is current
+rule: suggest.table
+sql: SELECT * FROM cu|
+schema: billing
+first: customers
+inserts: customers => shop.customers
+
+case: schema that needs quotes
+rule: suggest.table, scope.quoting
+sql: SELECT * FROM orders|
+catalog: extended
+inserts: orders => orders
+inserts: orders => `old-archive`.orders
+
+# After JOIN
+
+case: join back to the referring table
+rule: suggest.join
+sql: SELECT * FROM customers c JOIN |
+first: orders
+
+case: left join
+rule: suggest.join
+sql: SELECT * FROM order_items i LEFT JOIN |
+first: orders, products
+
+case: join with several sources
+rule: suggest.join
+sql: SELECT * FROM products p JOIN order_items i ON i.product_id = p.id JOIN |
+include: orders, customers
+before: orders, customers
+
+case: join prefix
+rule: suggest.join
+sql: SELECT * FROM orders o JOIN pr|
+first: products
+
+case: join across schemas
+rule: suggest.join
+sql: SELECT * FROM billing.invoices i JOIN |
+first: orders
+inserts: orders => orders
+
+case: join inserts the other schema
+rule: suggest.join
+sql: SELECT * FROM orders o JOIN |
+inserts: invoices => billing.invoices
+detail: invoices => billing
+
+case: join before more text
+rule: suggest.join, scope.whole-statement
+sql: SELECT * FROM orders o JOIN | WHERE o.id = 1
+first: customers, order_items, invoices
+
+case: join offers no columns
+rule: suggest.join, rank.fits
+sql: SELECT * FROM orders o JOIN |
+exclude: total, status, [function]
+
+case: join offers ctes
+rule: suggest.join, scope.cte
+sql: WITH recent AS (SELECT id FROM orders) SELECT * FROM customers c JOIN |
+include: orders, recent
+
+# After ON
+
+case: condition with the key on the new table
+rule: suggest.on
+sql: SELECT * FROM customers c JOIN orders o ON |
+first: o.customer_id = c.id
+
+case: condition without aliases
+rule: suggest.on
+sql: SELECT * FROM orders JOIN customers ON |
+first: orders.customer_id = customers.id
+
+case: condition across schemas
+rule: suggest.on
+sql: SELECT * FROM orders o JOIN billing.invoices i ON |
+first: i.order_id = o.id
+
+case: condition for the third table
+rule: suggest.on
+sql: SELECT * FROM orders o JOIN customers c ON o.customer_id = c.id JOIN order_items i ON |
+first: i.order_id = o.id
+exclude: o.customer_id = c.id
+
+case: condition on two columns
+rule: suggest.on
+sql: SELECT * FROM stock_moves m JOIN stock s ON |
+catalog: extended
+first: m.product_id = s.product_id AND m.warehouse_id = s.warehouse_id
+
+case: two possible conditions
+rule: suggest.on, inline.condition
+sql: SELECT * FROM shipments s JOIN addresses a ON |
+catalog: extended
+first: s.from_address_id = a.id, s.to_address_id = a.id
+inline: none
+
+case: condition for a self join
+rule: suggest.on, inline.condition
+sql: SELECT * FROM employees e JOIN employees m ON |
+catalog: extended
+include: e.manager_id = m.id, m.manager_id = e.id
+inline: none
+
+case: condition with a quoted alias
+rule: suggest.on, scope.quoting
+sql: SELECT * FROM orders `my o` JOIN customers c ON |
+first: `my o`.customer_id = c.id
+
+case: condition then columns
+rule: suggest.on
+sql: SELECT * FROM orders o JOIN customers c ON |
+before: [join condition], total
+include: email, status
+
+case: no key between the tables
+rule: suggest.on
+sql: SELECT * FROM customers c JOIN products p ON |
+exclude: [join condition]
+include: email, sku
+
+case: qualifier after on
+rule: suggest.on, suggest.qualified
+sql: SELECT * FROM orders o JOIN customers c ON o.|
+include: id, customer_id, status, total, created_at
+count: 5
+
+case: right side of a condition
+rule: suggest.on, suggest.qualified
+sql: SELECT * FROM orders o JOIN customers c ON o.customer_id = c.|
+exactly: id, name, email
+
+case: condition kind
+rule: suggest.on, suggest.entry
+sql: SELECT * FROM orders o JOIN customers c ON |
+kind: o.customer_id = c.id => join condition
+
+# INSERT columns
+
+case: insert into all columns
+rule: suggest.insert
+sql: INSERT INTO customers (|)
+first: id, name, email
+count: 4
+inserts: [all columns] => id, name, email
+
+case: insert skips columns after the cursor
+rule: suggest.insert, scope.whole-statement
+sql: INSERT INTO customers (|, email) VALUES (1, 'a', 'b')
+first: id, name
+exclude: email
+
+case: insert all remaining columns
+rule: suggest.insert
+sql: INSERT INTO customers (id, |)
+result: [all columns] => INSERT INTO customers (id, name, email)
+
+case: insert column prefix
+rule: suggest.insert
+sql: INSERT INTO orders (id, cu|)
+first: customer_id
+
+case: insert without a closing parenthesis
+rule: suggest.insert, scope.unfinished
+sql: INSERT INTO customers (id, |
+first: name, email
+exclude: id
+
+case: insert into another schema
+rule: suggest.insert
+sql: INSERT INTO billing.invoices (|)
+first: id, order_id, amount
+
+case: replace columns
+rule: suggest.insert
+sql: REPLACE INTO customers (id, |)
+first: name, email
+exclude: id
+
+case: insert all columns with quotes
+rule: suggest.insert, scope.quoting
+sql: INSERT INTO odd (|)
+catalog: extended
+inserts: [all columns] => id, `key`, `two words`, `2fa`, `tick``s`, größe, `qualify`, library
+
+case: insert select
+rule: suggest.insert, suggest.expression
+sql: INSERT INTO customers (id) SELECT | FROM orders
+first: id, customer_id, status, total, created_at
+exclude: email
+
+case: insert offers nothing but columns
+rule: suggest.insert, rank.fits
+sql: INSERT INTO customers (|)
+exclude: [function], [keyword], [table]
+
+# UPDATE ... SET
+
+case: update set
+rule: suggest.set, rank.fits
+sql: UPDATE customers SET |
+exactly: id, name, email
+
+case: update second column
+rule: suggest.set
+sql: UPDATE customers SET name = 'a', em|
+first: email
+
+case: update value
+rule: suggest.set, suggest.expression
+sql: UPDATE customers SET name = |
+include: name, email, UPPER
+
+case: update several tables
+rule: suggest.set, scope.qualify
+sql: UPDATE orders o JOIN customers c ON o.customer_id = c.id SET |
+include: total, email
+inserts: total => total
+inserts: id => o.id
+inserts: id => c.id
+
+case: update with an alias
+rule: suggest.set, suggest.qualified
+sql: UPDATE customers c SET c.|
+exactly: id, name, email
+
+# USING
+
+case: using
+rule: suggest.using
+sql: SELECT * FROM orders JOIN customers USING (|)
+exactly: id
+
+case: using several common columns
+rule: suggest.using
+sql: SELECT * FROM order_items JOIN billing.invoices USING (|)
+exactly: id, order_id
+
+case: using without a closing parenthesis
+rule: suggest.using, scope.unfinished
+sql: SELECT * FROM order_items i JOIN billing.invoices v USING (ord|
+exactly: order_id
+inserts: order_id => order_id
+
+# Expanding *
+
+case: expand star
+rule: suggest.star
+sql: SELECT *| FROM customers
+result: [all columns] => SELECT id, name, email FROM customers
+
+case: expand qualified star
+rule: suggest.star
+sql: SELECT c.*| FROM customers c JOIN orders o ON o.customer_id = c.id
+result: [all columns] => SELECT c.id, c.name, c.email FROM customers c JOIN orders o ON o.customer_id = c.id
+
+case: expand star over a join
+rule: suggest.star, scope.qualify
+sql: SELECT *| FROM customers c JOIN billing.invoices i ON 1
+result: [all columns] => SELECT c.id, name, email, i.id, order_id, amount FROM customers c JOIN billing.invoices i ON 1
+
+case: expand star of a cte
+rule: suggest.star, scope.cte
+sql: WITH t AS (SELECT id AS a, name AS b FROM customers) SELECT *| FROM t
+result: [all columns] => WITH t AS (SELECT id AS a, name AS b FROM customers) SELECT a, b FROM t
+
+case: expand star with odd names
+rule: suggest.star, scope.quoting
+sql: SELECT *| FROM odd
+catalog: extended
+result: [all columns] => SELECT id, `key`, `two words`, `2fa`, `tick``s`, größe, `qualify`, library FROM odd
+
+case: count star is not expanded
+rule: suggest.star
+sql: SELECT COUNT(*|) FROM customers
+exclude: [all columns]
+
+case: multiplication is not expanded
+rule: suggest.star
+sql: SELECT total *| FROM orders
+exclude: [all columns]
+
+# Enum values
+
+case: enum with an alias
+rule: suggest.enum
+sql: SELECT * FROM orders o WHERE o.status = |
+first: 'new', 'paid', 'sent'
+kind: 'new' => value
+
+case: enum in list
+rule: suggest.enum
+sql: SELECT * FROM orders WHERE status IN (|)
+first: 'new', 'paid', 'sent'
+
+case: enum later in a list
+rule: suggest.enum
+sql: SELECT * FROM orders WHERE status IN ('new', |)
+include: 'paid', 'sent'
+
+case: enum keeps its own order
+rule: suggest.enum, rank.order
+sql: SELECT * FROM employees WHERE size = |
+catalog: extended
+first: 'small', 'medium', 'large'
+
+case: enum value with a quote
+rule: suggest.enum
+sql: SELECT * FROM employees WHERE mood = |
+catalog: extended
+first: 'ok', 'it''s bad'
+inserts: 'it''s bad' => 'it''s bad'
+
+case: enum in update
+rule: suggest.enum
+sql: UPDATE orders SET status = |
+first: 'new', 'paid', 'sent'
+
+case: enum in a join
+rule: suggest.enum
+sql: SELECT * FROM customers c JOIN orders o ON o.customer_id = c.id AND o.status = |
+first: 'new', 'paid', 'sent'
+
+case: no values for other columns
+rule: suggest.enum
+sql: SELECT * FROM orders WHERE total = |
+exclude: [value]
+
+case: no values after the comparison
+rule: suggest.enum
+sql: SELECT * FROM orders WHERE status = 'new' AND |
+exclude: [value]
+
+# Statement start
+
+case: statement start
+rule: suggest.start
+sql: |
+include: SELECT, INSERT, UPDATE, DELETE, WITH, [snippet]
+exclude: customers, id, [function]
+
+case: statement start prefix
+rule: suggest.start
+sql: sel|
+first: SELECT
+
+case: start of the second statement
+rule: suggest.start, scope.split
+sql: SELECT 1; |
+include: SELECT, UPDATE, [snippet]
+exclude: customers, WHERE
+
+case: start of a subquery
+rule: suggest.start
+sql: WITH t AS (sel|
+first: SELECT
+
+# What an entry shows
+
+case: column types
+rule: suggest.entry
+sql: SELECT c.| FROM customers c
+detail: email => varchar(255)
+kind: email => column
+
+case: key columns are marked
+rule: suggest.entry
+sql: SELECT o.| FROM orders o
+kind: id => key column
+kind: customer_id => key column
+kind: total => column
+
+case: column comment
+rule: suggest.entry
+sql: SELECT e.man| FROM employees e
+catalog: extended
+comment: manager_id => Who they report to
+
+case: tables are marked
+rule: suggest.entry
+sql: SELECT * FROM cu|
+kind: customers => table

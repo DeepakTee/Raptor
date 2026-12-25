@@ -1,0 +1,74 @@
+//! Runs the completion cases in `cases/`. `README.md` explains their format.
+
+mod catalogs;
+mod check;
+mod coverage;
+mod format;
+mod proof;
+
+use std::{env, fs, io::Write, path::PathBuf};
+
+use format::Case;
+use raptor_sql::mysql::MySql;
+
+fn folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/completion")
+}
+
+/// Every case in every file, in file order.
+fn all_cases() -> Vec<Case> {
+    let mut files: Vec<_> = fs::read_dir(folder().join("cases"))
+        .expect("the cases folder exists")
+        .map(|entry| entry.expect("the cases folder can be read").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "txt"))
+        .collect();
+    files.sort();
+    let mut cases = Vec::new();
+    let mut errors = Vec::new();
+    for path in files {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let text = fs::read_to_string(&path).expect("a case file is UTF-8 text");
+        match format::parse(&name, &text) {
+            Ok(found) => cases.extend(found),
+            Err(found) => errors.extend(found),
+        }
+    }
+    assert!(errors.is_empty(), "mistakes in the case files:\n{}", errors.join("\n"));
+    cases
+}
+
+/// Prints even when the test passes, which `println!` does not.
+fn say(text: &str) {
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
+
+#[test]
+fn completion_cases() {
+    // CASE=text runs only the cases with that text in their name, pending or not.
+    let wanted = env::var("CASE").ok();
+    let (mut passed, mut pending, mut pending_passed) = (0, 0, 0);
+    let mut failures = Vec::new();
+    for case in all_cases() {
+        if wanted.as_ref().is_some_and(|w| !case.name.contains(w.as_str())) {
+            continue;
+        }
+        let catalog = catalogs::for_case(&case);
+        let result = check::run(&case, &MySql::new(catalog.settings()), &catalog);
+        match result {
+            Ok(()) if case.pending && wanted.is_none() => {
+                pending += 1;
+                pending_passed += 1;
+            }
+            Ok(()) => passed += 1,
+            Err(_) if case.pending && wanted.is_none() => pending += 1,
+            Err(problem) => failures.push(problem),
+        }
+    }
+    say(&format!(
+        "completion cases: {passed} passed, {} failed, {pending} pending \
+         ({pending_passed} of those pass already)",
+        failures.len()
+    ));
+    assert!(failures.is_empty(), "\n\n{}\n", failures.join("\n\n"));
+    assert!(passed + pending > 0, "no case has that name");
+}

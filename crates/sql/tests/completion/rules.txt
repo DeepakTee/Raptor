@@ -1,0 +1,56 @@
+# Every autocomplete rule in the PRD and TRD: id | what it says | who tests it, if not these cases.
+
+when.typed | The popup appears by itself after an identifier character, `.` or a backtick.
+when.space | It appears by itself after a space following a keyword that expects a name, such as `FROM` or `JOIN`, and after no other space.
+when.shortcut | The shortcut opens it anywhere.
+when.never | Never inside comments or string literals.
+when.keys | Tab or Enter accepts, Esc dismisses. Enter inserts a newline when the popup opened by itself and the typed word already matches exactly. Never auto-accept. | the editor, M3-3
+
+suggest.expression | Select list, `WHERE`, `HAVING`, `ORDER BY`, `GROUP BY`: columns in scope, aliases, functions, keywords.
+suggest.qualified | After `alias.` or `table.`: only that source's columns.
+suggest.schema | After `schema.`: tables, views and routines in that schema.
+suggest.table | After `FROM`, `UPDATE`, `INTO`: tables, views, CTEs where valid, schemas.
+suggest.join | After `JOIN`: tables linked by a foreign key to those in scope, then other tables.
+suggest.on | After `ON`: full foreign-key conditions, then columns in scope.
+suggest.insert | `INSERT INTO t (`: columns of `t` not yet listed, plus an all-columns entry.
+suggest.set | After `SET` in `UPDATE`: columns of the target tables.
+suggest.using | `USING (`: columns common to both sides.
+suggest.star | Select list `*`: action to expand into a column list.
+suggest.enum | After an `ENUM` column and `=` or `IN (`: the allowed values.
+suggest.start | Statement start: statement keywords and snippets.
+suggest.entry | Each entry shows an icon, the name, and its type or owning table. Key columns are marked. Column comments appear in a side panel.
+
+scope.unfinished | Suggestions are right while the SQL is still incomplete.
+scope.whole-statement | Read the whole statement, including text after the cursor.
+scope.alias | Resolve aliases and joins.
+scope.cte | Resolve CTEs, including recursive ones.
+scope.derived | Resolve derived tables.
+scope.union | Resolve `UNION`.
+scope.correlated | Resolve correlated subqueries.
+scope.lateral | Resolve `LATERAL`.
+scope.output | CTEs and derived tables expose their output columns, including those from `SELECT *`.
+scope.select-alias | Select aliases are offered in `GROUP BY`, `HAVING` and `ORDER BY`, not in `WHERE`.
+scope.split | Split statements around strings, comments and `DELIMITER`. A broken statement must not affect the next one.
+scope.no-from | With no `FROM` yet, offer columns from the current schema, each labelled with its table. Accepting one inserts only the column name.
+scope.quoting | Add backticks for reserved words and unusual names.
+scope.version | Reserved words follow the connected server's version (CMP-7).
+scope.name-case | Respect the server's `lower_case_table_names`.
+scope.sql-mode | Respect the server's `sql_mode`.
+scope.qualify | Qualify a column with its alias when its name exists in more than one source in scope.
+scope.loading | Use what has loaded so far; a missing structure means unknown, not absent (CAT-4).
+
+rank.fits | 1. Fits the grammar at the cursor.
+rank.match | 2. Match quality: exact, prefix, word start (`cid` finds `customer_id`), then fuzzy.
+rank.closeness | 3. Closeness: this query's scope, current schema, then other schemas.
+rank.foreign-key | 4. Foreign-key relationship to sources in scope.
+rank.recent | 5. How recently the user accepted it.
+rank.order | 6. Alphabetical, so the order is always the same. Columns and enum values keep their defined order (`DECISIONS.md` entry 29).
+rank.ignores-case | Matching ignores case.
+rank.limit | Show at most 200 entries.
+
+inline.condition | Inline text for a foreign-key `ON` condition, only when there is one clear continuation.
+inline.name | Inline text for the rest of a name with a single match.
+
+errors.unknown | Underline unknown tables and columns.
+errors.loading | Only when that schema's structure has fully loaded.
+errors.unsure | When unsure, show nothing: a false error is worse than a missed one.

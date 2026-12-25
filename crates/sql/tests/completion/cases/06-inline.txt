@@ -1,0 +1,89 @@
+# Gray text after the cursor. The editor hides it while the popup is open.
+pending: until M1-7
+
+case: inline condition
+rule: inline.condition
+sql: SELECT * FROM orders o JOIN customers c ON |
+inline: o.customer_id = c.id
+
+case: inline condition before more text
+rule: inline.condition
+sql: SELECT * FROM orders o JOIN customers c ON |
+sql: WHERE o.id = 1
+inline: o.customer_id = c.id
+
+case: inline condition on two columns
+rule: inline.condition
+sql: SELECT * FROM stock_moves m JOIN stock s ON |
+catalog: extended
+inline: m.product_id = s.product_id AND m.warehouse_id = s.warehouse_id
+
+case: inline condition for the third table
+rule: inline.condition
+sql: SELECT * FROM orders o JOIN customers c ON o.customer_id = c.id JOIN order_items i ON |
+inline: i.order_id = o.id
+
+case: no key means no inline text
+rule: inline.condition
+sql: SELECT * FROM customers c JOIN products p ON |
+inline: none
+
+case: inline table name
+rule: inline.name
+sql: SELECT * FROM cu|
+inline: stomers
+
+case: inline column name
+rule: inline.name
+sql: SELECT * FROM orders WHERE crea|
+inline: ted_at
+
+case: inline qualified column
+rule: inline.name
+sql: SELECT c.em| FROM customers c
+inline: ail
+
+case: two matches give no inline text
+rule: inline.name
+sql: SELECT * FROM order|
+inline: none
+
+case: finished name gives no inline text
+rule: inline.name
+sql: SELECT * FROM customers|
+inline: none
+
+case: nothing typed gives no inline text
+rule: inline.name
+sql: SELECT * FROM |
+inline: none
+
+case: name that needs quotes gives no inline text
+rule: inline.name, scope.quoting
+sql: SELECT * FROM gr|
+inline: none
+
+case: name in another schema gives no inline text
+rule: inline.name
+sql: SELECT * FROM invo|
+inline: none
+
+case: other capitals give no inline text
+rule: inline.name
+sql: SELECT * FROM CU|
+inline: none
+
+case: word start match gives no inline text
+rule: inline.name
+sql: SELECT * FROM orders WHERE cid|
+inline: none
+
+case: middle of a word gives no inline text
+rule: inline.name
+sql: SELECT * FROM cu|st
+inline: none
+
+case: string gives no inline text
+rule: inline.name, when.never
+sql: SELECT * FROM customers WHERE name = 'cu|'
+inline: none
