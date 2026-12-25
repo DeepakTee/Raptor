@@ -1,0 +1,913 @@
+//! The results below the editor: what each tab has run, and what came back. It
+//! shows and holds, and the workspace sends the statements.
+
+mod grid;
+mod marks;
+mod viewer;
+mod words;
+
+use std::{collections::HashMap, time::Instant};
+
+use gpui_kit::{
+    base::{
+        ResizableState, h_resizable,
+        input::{Copy, SelectAll},
+        resizable_panel,
+    },
+    component::menu::ContextMenuExt as _,
+    prelude::{FluentBuilder as _, *},
+    *,
+};
+use raptor_app::{
+    Command, CopyFormat, End, EventKind, JobId, ProfileId, ResultHandle, RunPart, RunSummary,
+    Selection, SortBy, Span, StopReason, TabId, Warning,
+};
+
+use crate::{
+    actions::{
+        CancelQuery, ChooseLimit, CloseResult, CopyCsv, CopyInsert, ExportCsv, FocusEditor,
+        LoadAllRows, NextResult, PreviousResult, Run, ShowValue, SortColumn,
+    },
+    backend::Backend,
+    controls::{TextButton, empty_state},
+    theme::ActiveLook as _,
+};
+
+pub use grid::{Grid, GridEvent};
+pub use marks::Place;
+pub use viewer::{Value, ValueEvent};
+pub use words::{grouped, start_of};
+
+use words::{changed, counted, held, lasted};
+
+/// Messages that are drawn. A file may have thousands of statements.
+const MESSAGES: usize = 200;
+const BAR: Pixels = px(36.);
+
+/// Binds the keys of the grid and the value. Call it after `gpui_kit::init`.
+pub fn init(cx: &mut App) {
+    grid::init(cx);
+    viewer::init(cx);
+}
+
+/// What was sent to the service.
+#[derive(Clone)]
+pub struct Sent {
+    /// For which tab.
+    pub tab: TabId,
+    /// On which connection.
+    pub profile: ProfileId,
+    /// In which schema.
+    pub schema: Option<String>,
+    /// The document as it was.
+    pub text: SharedString,
+    /// What of it.
+    pub part: RunPart,
+    /// The most rows of a result.
+    pub limit: Option<u64>,
+    /// Statements that the user has let through.
+    pub approved: Vec<String>,
+    /// Which text of the editor it was.
+    pub version: u64,
+}
+
+/// A run that has not ended.
+struct Running {
+    job: JobId,
+    since: Instant,
+    stopping: bool,
+    /// Why the server has not stopped it.
+    stubborn: Option<SharedString>,
+}
+
+/// One result set.
+struct Page {
+    grid: Entity<Grid>,
+    /// The statement that returned it.
+    span: Span,
+    end: Option<End>,
+    summary: Option<RunSummary>,
+}
+
+/// How one statement ended.
+struct Message {
+    statement: SharedString,
+    text: SharedString,
+    warnings: Vec<Warning>,
+    failed: bool,
+}
+
+/// What a run has brought.
+struct Outcome {
+    job: JobId,
+    sent: Sent,
+    pages: Vec<Page>,
+    messages: Vec<Message>,
+    /// The result in front. `None` is the messages.
+    front: Option<usize>,
+    /// The user has chosen what is in front.
+    chosen: bool,
+    /// Something is there that only the messages tell.
+    news: bool,
+    statements: usize,
+    /// The statement that was sent last.
+    started: Span,
+}
+
+#[derive(Default)]
+struct Slot {
+    running: Option<Running>,
+    outcome: Option<Outcome>,
+}
+
+/// What others have to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResultsEvent {
+    /// Tell the user.
+    Tell(SharedString),
+}
+
+/// The area for results.
+pub struct ResultsPane {
+    focus: FocusHandle,
+    slots: HashMap<TabId, Slot>,
+    /// The tab in front.
+    tab: Option<TabId>,
+    limit: Option<u64>,
+    value: Option<Entity<Value>>,
+    halves: Entity<ResizableState>,
+    /// How wide the value is.
+    value_width: Pixels,
+    ticking: Option<Task<()>>,
+}
+
+impl EventEmitter<ResultsEvent> for ResultsPane {}
+
+impl Focusable for ResultsPane {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.grid().map_or_else(|| self.focus.clone(), |grid| grid.focus_handle(cx))
+    }
+}
+
+impl ResultsPane {
+    /// An empty area.
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            focus: cx.focus_handle().tab_stop(true),
+            slots: HashMap::new(),
+            tab: None,
+            limit: raptor_app::Limits::default().rows,
+            value: None,
+            halves: cx.new(|_| ResizableState::default()),
+            value_width: px(340.),
+            ticking: None,
+        }
+    }
+
+    // What others may read
+
+    fn slot(&self) -> Option<&Slot> {
+        self.slots.get(&self.tab?)
+    }
+
+    fn outcome(&self) -> Option<&Outcome> {
+        self.slot()?.outcome.as_ref()
+    }
+
+    fn page(&self) -> Option<&Page> {
+        let outcome = self.outcome()?;
+        outcome.pages.get(outcome.front?)
+    }
+
+    /// The grid in front, unless the messages are.
+    pub fn grid(&self) -> Option<&Entity<Grid>> {
+        self.page().map(|page| &page.grid)
+    }
+
+    /// How many results the tab in front has.
+    pub fn count(&self) -> usize {
+        self.outcome().map_or(0, |outcome| outcome.pages.len())
+    }
+
+    /// The whole value that is shown beside the grid.
+    pub fn value(&self) -> Option<&Entity<Value>> {
+        self.value.as_ref()
+    }
+
+    /// The most rows of a result.
+    pub fn limit(&self) -> Option<u64> {
+        self.limit
+    }
+
+    /// Changes the limit for the next runs.
+    pub fn set_limit(&mut self, limit: Option<u64>, cx: &mut Context<Self>) {
+        self.limit = limit;
+        cx.notify();
+    }
+
+    /// The job that runs for a tab.
+    pub fn job(&self, tab: TabId) -> Option<JobId> {
+        Some(self.slots.get(&tab)?.running.as_ref()?.job)
+    }
+
+    /// Whether a job has sent a statement for a tab.
+    pub fn has_begun(&self, tab: TabId, job: JobId) -> bool {
+        let outcome = self.slots.get(&tab).and_then(|slot| slot.outcome.as_ref());
+        outcome.is_some_and(|outcome| outcome.job == job)
+    }
+
+    /// The messages, as they are copied.
+    pub fn messages(&self) -> String {
+        let mut text = String::new();
+        for message in self.outcome().into_iter().flat_map(|outcome| &outcome.messages) {
+            text.push_str(&format!("{}\n{}\n", message.statement, message.text));
+            for warning in &message.warnings {
+                text.push_str(&format!("Warning {}: {}\n", warning.code, warning.message));
+            }
+        }
+        text
+    }
+
+    /// What was run for the result in front, and which part of it, if there are
+    /// more rows than it holds.
+    pub fn limited(&self) -> Option<(Sent, Span)> {
+        let page = self.page()?;
+        let limited = page.end == Some(End::Done(StopReason::RowLimit));
+        limited.then(|| Some((self.outcome()?.sent.clone(), page.span))).flatten()
+    }
+
+    /// One line about what is in front.
+    pub fn sentence(&self, cx: &App) -> SharedString {
+        let Some(slot) = self.slot() else { return SharedString::default() };
+        let page = self.page();
+        if let Some(running) = &slot.running {
+            let now = cx.background_executor().now();
+            let seconds = now.saturating_duration_since(running.since).as_secs();
+            let verb = if running.stopping { "Cancelling" } else { "Running" };
+            let rows = page.map(|page| counted(page.grid.read(cx).rows(cx) as u64, "row"));
+            return match rows {
+                Some(rows) => format!("{verb}… {rows}, {seconds} s").into(),
+                None => format!("{verb}… {seconds} s").into(),
+            };
+        }
+        if let Some(Page { grid, end, summary, .. }) = page {
+            let held = held(grid.read(cx).rows(cx) as u64, *end);
+            return match summary {
+                Some(summary) => format!("{held}, {}", lasted(summary.elapsed)).into(),
+                None => held.into(),
+            };
+        }
+        let last = slot.outcome.as_ref().and_then(|outcome| outcome.messages.last());
+        match last {
+            Some(last) if last.failed => "The statement has failed".into(),
+            Some(last) => last.text.clone(),
+            None => SharedString::default(),
+        }
+    }
+
+    // What the workspace tells
+
+    /// Another tab is in front.
+    pub fn show(&mut self, tab: Option<TabId>, cx: &mut Context<Self>) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.value = None;
+            self.tick(cx);
+            cx.notify();
+        }
+    }
+
+    /// A tab is closed.
+    pub fn forget(&mut self, tab: TabId, cx: &mut Context<Self>) {
+        if let Some(outcome) = self.slots.remove(&tab).and_then(|slot| slot.outcome) {
+            free(outcome, cx);
+        }
+        cx.notify();
+    }
+
+    /// Something was sent.
+    pub fn begin(&mut self, tab: TabId, job: JobId, cx: &mut Context<Self>) {
+        let since = cx.background_executor().now();
+        self.slots.entry(tab).or_default().running =
+            Some(Running { job, since, stopping: false, stubborn: None });
+        self.tick(cx);
+        cx.notify();
+    }
+
+    /// The user wants it to stop.
+    pub fn stopping(&mut self, tab: TabId, cx: &mut Context<Self>) {
+        let running = self.slots.get_mut(&tab).and_then(|slot| slot.running.as_mut());
+        if let Some(running) = running {
+            running.stopping = true;
+            cx.notify();
+        }
+    }
+
+    /// The server has not stopped it, and why. The user may try again.
+    pub fn not_stopped(&mut self, tab: TabId, why: SharedString, cx: &mut Context<Self>) {
+        let running = self.slots.get_mut(&tab).and_then(|slot| slot.running.as_mut());
+        if let Some(running) = running {
+            (running.stopping, running.stubborn) = (false, Some(why));
+            cx.notify();
+        }
+    }
+
+    /// Why the server has not stopped what runs, if it was asked to.
+    pub fn stubborn(&self, tab: TabId) -> Option<SharedString> {
+        self.slots.get(&tab)?.running.as_ref()?.stubborn.clone()
+    }
+
+    /// What a run did last.
+    pub fn heard(
+        &mut self,
+        job: JobId,
+        sent: &Sent,
+        event: EventKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let EventKind::Finished { .. } | EventKind::Failed(_) = event
+            && let Some(slot) = self.slots.get_mut(&sent.tab)
+        {
+            slot.running.take_if(|running| running.job == job);
+        }
+        match event {
+            EventKind::StatementStarted { span } => {
+                if let Some(outcome) = self.outcome_of(job, sent, cx) {
+                    outcome.statements += 1;
+                    outcome.started = span;
+                }
+            }
+            EventKind::ResultStarted { result, .. } => {
+                let stored = Backend::service(cx).result(result);
+                let known = self.slots.contains_key(&sent.tab);
+                let Some(stored) = stored.filter(|_| known) else {
+                    // The tab was closed while the event was on its way.
+                    Backend::send(cx, Command::CloseResult { result }, |_, _| {});
+                    return;
+                };
+                let grid = cx.new(|cx| Grid::new(result, stored, window, cx));
+                cx.subscribe_in(&grid, window, |this, grid, event, window, cx| {
+                    this.heard_grid(grid, *event, window, cx);
+                })
+                .detach();
+                if let Some(outcome) = self.outcome_of(job, sent, cx) {
+                    let page = Page { grid, span: outcome.started, end: None, summary: None };
+                    outcome.pages.push(page);
+                    if !outcome.chosen && outcome.front.is_none() {
+                        outcome.front = Some(outcome.pages.len() - 1);
+                    }
+                }
+            }
+            EventKind::RowsStored { result, .. } => {
+                if let Some(page) = self.page_of(sent.tab, result, cx) {
+                    page.grid.clone().update(cx, |grid, cx| grid.grow(window, cx));
+                }
+            }
+            EventKind::ResultEnded { result, end } => {
+                if let Some(page) = self.page_of(sent.tab, result, cx) {
+                    page.end = Some(end);
+                    page.grid.clone().update(cx, |grid, cx| {
+                        grid.grow(window, cx);
+                        cx.notify();
+                    });
+                }
+            }
+            EventKind::StatementFinished { span, summary } => {
+                self.statement_finished(job, sent, span, summary, cx);
+            }
+            // Else nothing has replaced the last results.
+            EventKind::Failed(error) if self.has_begun(sent.tab, job) => {
+                let text = match &error {
+                    raptor_app::ServiceError::Database(error) => match &error.code {
+                        Some(code) => format!("Error {code}: {}", error.message),
+                        None => error.message.clone(),
+                    },
+                    error => error.to_string(),
+                };
+                if let Some(outcome) = self.outcome_of(job, sent, cx) {
+                    let statement = sent.text.get(outcome.started.range()).unwrap_or_default();
+                    outcome.messages.push(Message {
+                        statement: start_of(statement).into(),
+                        text: text.into(),
+                        warnings: Vec::new(),
+                        failed: true,
+                    });
+                    outcome.news = true;
+                    // Rows of a cancelled query are still worth a look.
+                    let cancelled = matches!(error, raptor_app::ServiceError::Cancelled);
+                    if !(outcome.chosen || cancelled && !outcome.pages.is_empty()) {
+                        outcome.front = None;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.tick(cx);
+        cx.notify();
+    }
+
+    fn statement_finished(
+        &mut self,
+        job: JobId,
+        sent: &Sent,
+        span: Span,
+        summary: RunSummary,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(outcome) = self.outcome_of(job, sent, cx) else { return };
+        let mut rows = Vec::new();
+        for page in outcome.pages.iter_mut().rev() {
+            if page.summary.is_some() {
+                break;
+            }
+            page.summary = Some(summary.clone());
+            rows.push(held(page.grid.read(cx).result().len(), page.end));
+        }
+        rows.reverse();
+        let text = match rows.is_empty() {
+            true => changed(&summary),
+            false => format!("{}, {}", rows.join(" and "), lasted(summary.elapsed)),
+        };
+        // `outcome` cannot be used while `cx` is, so this looks it up again.
+        let Some(outcome) = self.outcome_of(job, sent, cx) else { return };
+        outcome.news |= rows.is_empty() || !summary.warnings.is_empty();
+        let statement = sent.text.get(span.range()).unwrap_or_default();
+        outcome.messages.push(Message {
+            statement: start_of(statement).into(),
+            text: text.into(),
+            warnings: summary.warnings,
+            failed: false,
+        });
+    }
+
+    /// Where the news of a run goes. The first one replaces the last run.
+    fn outcome_of(
+        &mut self,
+        job: JobId,
+        sent: &Sent,
+        cx: &mut Context<Self>,
+    ) -> Option<&mut Outcome> {
+        let slot = self.slots.get_mut(&sent.tab)?;
+        if slot.outcome.as_ref().is_none_or(|outcome| outcome.job != job) {
+            let new = Outcome {
+                job,
+                sent: sent.clone(),
+                pages: Vec::new(),
+                messages: Vec::new(),
+                front: None,
+                chosen: false,
+                news: false,
+                statements: 0,
+                started: Span::new(0, 0),
+            };
+            if let Some(old) = slot.outcome.replace(new) {
+                free(old, cx);
+            }
+            if self.tab == Some(sent.tab) {
+                self.value = None;
+            }
+        }
+        self.slots.get_mut(&sent.tab)?.outcome.as_mut()
+    }
+
+    fn page_of(&mut self, tab: TabId, result: ResultHandle, cx: &App) -> Option<&mut Page> {
+        let outcome = self.slots.get_mut(&tab)?.outcome.as_mut()?;
+        outcome.pages.iter_mut().find(|page| page.grid.read(cx).handle() == result)
+    }
+
+    /// Counts the seconds while something runs.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        if self.slot().is_none_or(|slot| slot.running.is_none()) {
+            self.ticking = None;
+        } else if self.ticking.is_none() {
+            self.ticking = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        return;
+                    }
+                }
+            }));
+        }
+    }
+
+    // What the user does
+
+    fn heard_grid(
+        &mut self,
+        grid: &Entity<Grid>,
+        event: GridEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.grid() != Some(grid) {
+            return;
+        }
+        match event {
+            GridEvent::Moved => {
+                if let Some(value) = &self.value
+                    && let Some(place) = grid.read(cx).place(cx)
+                {
+                    let result = grid.read(cx).result().clone();
+                    value.update(cx, |value, cx| value.show(result, place, cx));
+                }
+            }
+            GridEvent::Open => {
+                if self.value.is_none() {
+                    self.toggle_value(window, cx);
+                }
+            }
+            GridEvent::Sort(by) => self.sort(by, cx),
+            GridEvent::Leave => {
+                if self.value.is_some() {
+                    self.toggle_value(window, cx);
+                } else {
+                    window.dispatch_action(Box::new(FocusEditor), cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn toggle_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        if let Some(value) = self.value.take() {
+            // A new state would forget what the user has chosen.
+            let sizes = self.halves.read(cx).sizes();
+            if let Some(width) = sizes.get(1).copied().filter(|width| *width > px(0.)) {
+                self.value_width = width;
+            }
+            if value.focus_handle(cx).contains_focused(window, cx) {
+                self.focus_handle(cx).focus(window, cx);
+            }
+            return;
+        }
+        let Some(grid) = self.grid().map(|grid| grid.read(cx)) else { return };
+        let Some(place) = grid.place(cx) else {
+            return cx.emit(ResultsEvent::Tell("Select a cell first.".into()));
+        };
+        let result = grid.result().clone();
+        let value = cx.new(|cx| Value::new(result, place, cx));
+        cx.subscribe_in(&value, window, |this, _, event, window, cx| match event {
+            ValueEvent::Close => {
+                this.focus_handle(cx).focus(window, cx);
+                this.toggle_value(window, cx);
+            }
+            ValueEvent::Copy => {
+                let place = this.grid().and_then(|grid| grid.read(cx).place(cx));
+                if let Some(Place { row, column }) = place {
+                    let row = row as u64..row as u64 + 1;
+                    let one = Selection { rows: vec![row], columns: vec![column] };
+                    this.copy_cells(Some(one), CopyFormat::Tabs, cx);
+                }
+            }
+        })
+        .detach();
+        self.value = Some(value);
+        self.halves = cx.new(|_| ResizableState::default());
+    }
+
+    fn sort(&mut self, by: Option<SortBy>, cx: &mut Context<Self>) {
+        let Some(grid) = self.grid().cloned() else { return };
+        let result = grid.read(cx).handle();
+        let this = cx.weak_entity();
+        Backend::send(cx, Command::SortResult { result, by }, move |event, cx| match event {
+            EventKind::Finished { .. } => grid.update(cx, |grid, cx| grid.set_sort(by, cx)),
+            // A later one makes it fail, or the result is closed.
+            EventKind::Failed(raptor_app::ServiceError::Cancelled) => {}
+            EventKind::Failed(error) => tell(&this, error.to_string(), cx),
+            _ => {}
+        });
+    }
+
+    fn copy(&mut self, format: CopyFormat, cx: &mut Context<Self>) {
+        let Some(grid) = self.grid() else {
+            let text = self.messages();
+            if !text.is_empty() {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+            return;
+        };
+        let selection = grid.read(cx).selection(cx);
+        // Without cells the user can only mean everything, but not for Cmd+C.
+        if selection.is_none() && format == CopyFormat::Tabs {
+            return cx.emit(ResultsEvent::Tell("Select cells first.".into()));
+        }
+        self.copy_cells(selection, format, cx);
+    }
+
+    fn copy_cells(&self, selection: Option<Selection>, format: CopyFormat, cx: &mut Context<Self>) {
+        let Some(result) = self.grid().map(|grid| grid.read(cx).handle()) else { return };
+        let this = cx.weak_entity();
+        let command = Command::CopyResult { result, selection, format };
+        Backend::send(cx, command, move |event, cx| match event {
+            EventKind::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            EventKind::Failed(error) => tell(&this, error.to_string(), cx),
+            _ => {}
+        });
+    }
+
+    fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(result) = self.grid().map(|grid| grid.read(cx).handle()) else { return };
+        let folder = std::env::home_dir().unwrap_or_default().join("Downloads");
+        let answer = cx.prompt_for_new_path(&folder, Some("result.csv"));
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(path) = answer.await.ok().and_then(Result::ok).flatten() else { return };
+            let _ = this.update(cx, |this, cx| this.export_to(result, path, cx));
+        })
+        .detach();
+    }
+
+    fn export_to(
+        &mut self,
+        result: ResultHandle,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let this = cx.weak_entity();
+        Backend::send(cx, Command::ExportResult { result, path }, move |event, cx| match event {
+            EventKind::Exported { rows, complete } => {
+                let rows = counted(rows, "row");
+                let more = if complete {
+                    ""
+                } else {
+                    " The result is incomplete, so the statement returns more rows than these."
+                };
+                tell(&this, format!("{rows} written to {name}.{more}"), cx);
+            }
+            EventKind::Failed(error) => tell(&this, error.to_string(), cx),
+            _ => {}
+        });
+    }
+
+    fn choose(&mut self, front: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self.focus_handle(cx).contains_focused(window, cx);
+        let slot = self.tab.and_then(|tab| self.slots.get_mut(&tab));
+        let Some(outcome) = slot.and_then(|slot| slot.outcome.as_mut()) else { return };
+        (outcome.front, outcome.chosen) = (front, true);
+        self.value = None;
+        if focused {
+            self.focus_handle(cx).focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Moves to the next result, or to the messages, which come last.
+    fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(outcome) = self.outcome() else { return };
+        let count = outcome.pages.len() + usize::from(outcome.has_messages());
+        if count > 0 {
+            let now = outcome.front.unwrap_or(outcome.pages.len());
+            let next = (now + if forward { 1 } else { count - 1 }) % count;
+            self.choose(Some(next).filter(|ix| *ix < self.count()), window, cx);
+        }
+    }
+
+    fn close_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(result) = self.grid().map(|grid| grid.read(cx).handle()) else { return };
+        let front = self.outcome().and_then(|outcome| outcome.front).unwrap_or_default();
+        let slot = self.tab.and_then(|tab| self.slots.get_mut(&tab));
+        let Some(outcome) = slot.and_then(|slot| slot.outcome.as_mut()) else { return };
+        outcome.pages.remove(front);
+        let next = outcome.pages.len().checked_sub(1).map(|last| front.min(last));
+        Backend::send(cx, Command::CloseResult { result }, |_, _| {});
+        self.choose(next, window, cx);
+        self.focus_handle(cx).focus(window, cx);
+    }
+
+    /// What the actions about results do.
+    pub fn actions(this: &Entity<Self>, root: Stateful<Div>, window: &Window) -> Stateful<Div> {
+        root.on_action(window.listener_for(this, |this, _: &ShowValue, window, cx| {
+            this.toggle_value(window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &SortColumn, _, cx| {
+            if let Some(grid) = this.grid().cloned() {
+                grid.update(cx, |grid, cx| grid.sort_here(cx));
+            }
+        }))
+        .on_action(window.listener_for(this, |this, _: &CopyCsv, _, cx| {
+            this.copy(CopyFormat::Csv, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &CopyInsert, _, cx| {
+            this.copy(CopyFormat::Insert, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &ExportCsv, window, cx| {
+            this.export(window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &NextResult, window, cx| {
+            this.step(true, window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &PreviousResult, window, cx| {
+            this.step(false, window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &CloseResult, window, cx| {
+            this.close_page(window, cx);
+        }))
+    }
+
+    // Drawing
+
+    fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let colors = *cx.colors();
+        let running = self.slot().and_then(|slot| slot.running.as_ref());
+        let run = match running {
+            None => TextButton::new("run", "Run").on_click(|window, cx| {
+                // The user goes on writing there.
+                window.dispatch_action(Box::new(FocusEditor), cx);
+                window.dispatch_action(Box::new(Run), cx);
+            }),
+            Some(running) => {
+                let label = if running.stopping { "Cancelling…" } else { "Cancel" };
+                TextButton::new("run", label)
+                    .enabled(!running.stopping)
+                    .on_click(|window, cx| window.dispatch_action(Box::new(CancelQuery), cx))
+            }
+        };
+        let limit = match self.limit {
+            Some(limit) => format!("Limit {}", grouped(limit)),
+            None => "No Limit".into(),
+        };
+        let limit = TextButton::new("limit", limit)
+            .on_click(|window, cx| window.dispatch_action(Box::new(ChooseLimit), cx));
+        let outcome = self.outcome();
+        let pages = outcome.map_or(0, |outcome| outcome.pages.len());
+        let messages = outcome.is_some_and(Outcome::has_messages);
+        let front = outcome.and_then(|outcome| outcome.front);
+        let mut tabs = Vec::new();
+        if pages + usize::from(messages) > 1 {
+            tabs.extend((0..pages).map(|ix| (format!("Result {}", ix + 1), Some(ix))));
+            tabs.extend(messages.then(|| ("Messages".to_owned(), None)));
+        }
+        let tabs = tabs.into_iter().enumerate().map(|(at, (name, ix))| {
+            div()
+                .id(("result", at))
+                .test_support()
+                .role(Role::Tab)
+                .aria_label(name.clone())
+                .aria_selected(ix == front)
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .h_full()
+                .px_2()
+                .border_b_2()
+                .border_color(if ix == front { colors.accent } else { transparent_black() })
+                .text_color(if ix == front { colors.text } else { colors.muted })
+                .hover(move |style| style.text_color(colors.text))
+                .child(name)
+                .on_click(cx.listener(move |this, _, window, cx| this.choose(ix, window, cx)))
+        });
+        let tabs: Vec<_> = tabs.collect();
+        let page = self.page();
+        let limited = page.is_some_and(|page| page.end == Some(End::Done(StopReason::RowLimit)));
+        let whole = page.is_some_and(|page| page.end == Some(End::Done(StopReason::Complete)));
+        let sorted = page.is_some_and(|page| page.grid.read(cx).sort(cx).is_some());
+        let warnings: usize =
+            page.and_then(|page| page.summary.as_ref()).map_or(0, |summary| summary.warnings.len());
+        let this = cx.weak_entity();
+        div()
+            .id("results-bar")
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .h(BAR)
+            .px_2()
+            .border_b_1()
+            .border_color(colors.line)
+            .child(run)
+            .child(limit)
+            .child(
+                div()
+                    .id("result-tabs")
+                    .role(Role::TabList)
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_x_scroll()
+                    .children(tabs),
+            )
+            .when(sorted && !whole, |bar| {
+                let text = "Only the loaded rows are sorted";
+                bar.child(div().text_color(colors.muted).truncate().child(text))
+            })
+            .when(warnings > 0, |bar| {
+                let label = counted(warnings as u64, "Warning");
+                bar.child(TextButton::new("warnings", label).on_click(move |window, cx| {
+                    let _ = this.update(cx, |this, cx| this.choose(None, window, cx));
+                }))
+            })
+            .when(limited, |bar| {
+                bar.child(TextButton::new("load-all", "Load All Rows…").on_click(|window, cx| {
+                    window.dispatch_action(Box::new(LoadAllRows), cx);
+                }))
+            })
+    }
+
+    fn message_list(&self, outcome: &Outcome, cx: &App) -> impl IntoElement + use<> {
+        let look = cx.look();
+        let colors = look.theme.colors;
+        let hidden = outcome.messages.len().saturating_sub(MESSAGES);
+        let list = outcome.messages.iter().skip(hidden).map(|message| {
+            let warnings = message.warnings.iter().map(|warning| {
+                let text = format!("Warning {}: {}", warning.code, warning.message);
+                div().text_color(colors.warning).child(text)
+            });
+            div()
+                .flex()
+                .flex_col()
+                .px_3()
+                .py_2()
+                .border_b_1()
+                .border_color(colors.line)
+                .when(!message.statement.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .truncate()
+                            .text_color(colors.muted)
+                            .font_family(look.code_font.clone())
+                            .child(message.statement.clone()),
+                    )
+                })
+                .child(
+                    div()
+                        .when(message.failed, |this| this.text_color(colors.error))
+                        .child(message.text.clone()),
+                )
+                .children(warnings)
+        });
+        div()
+            .id("messages")
+            .test_support()
+            .role(Role::Log)
+            .size_full()
+            .overflow_y_scroll()
+            .when(hidden > 0, |this| {
+                let text = format!("{} before these", counted(hidden as u64, "statement"));
+                this.child(div().px_3().py_2().text_color(colors.muted).child(text))
+            })
+            .children(list)
+            .context_menu(|menu, _, _| menu.menu("Copy", Box::new(Copy)))
+    }
+}
+
+impl Outcome {
+    /// Whether the messages say more than the results do.
+    fn has_messages(&self) -> bool {
+        self.news || self.statements > 1 || self.pages.is_empty()
+    }
+}
+
+fn free(outcome: Outcome, cx: &mut App) {
+    for page in outcome.pages {
+        let result = page.grid.read(cx).handle();
+        Backend::send(cx, Command::CloseResult { result }, |_, _| {});
+    }
+}
+
+fn tell(this: &WeakEntity<ResultsPane>, text: String, cx: &mut App) {
+    let _ = this.update(cx, |_, cx| cx.emit(ResultsEvent::Tell(text.into())));
+}
+
+impl Render for ResultsPane {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.colors();
+        let content = match (self.grid().cloned(), self.outcome()) {
+            (Some(grid), _) if self.value.is_none() => grid.into_any_element(),
+            (Some(grid), _) => h_resizable("value-halves")
+                .with_state(&self.halves)
+                .child(resizable_panel().child(grid))
+                .child(
+                    resizable_panel()
+                        .size(self.value_width)
+                        .size_range(px(160.)..px(2000.))
+                        .children(self.value.clone()),
+                )
+                .into_any_element(),
+            (None, Some(outcome)) if !outcome.messages.is_empty() => {
+                self.message_list(outcome, cx).into_any_element()
+            }
+            _ if self.slot().is_some_and(|slot| slot.running.is_some()) => {
+                empty_state("Running…", vec![], cx).into_any_element()
+            }
+            _ => empty_state("Results appear here. Run a statement with ⌘↩.", vec![], cx)
+                .into_any_element(),
+        };
+        div()
+            .id("results-pane")
+            .key_context("ResultsPane")
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .border_color(if self.focus.is_focused(window) { colors.accent } else { colors.line })
+            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(CopyFormat::Tabs, cx)))
+            .on_action(cx.listener(|_, _: &SelectAll, _, _| {}))
+            .child(self.bar(cx))
+            .child(div().flex_1().min_h_0().child(content))
+    }
+}

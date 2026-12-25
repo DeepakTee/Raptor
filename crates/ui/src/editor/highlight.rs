@@ -3,7 +3,7 @@
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui_kit::{
-    App, Context, HighlightStyle, SharedString, Window,
+    App, Context, HighlightStyle, Hsla, SharedString, Window,
     base::input::{FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter},
     component::input::{EditorState, Rope},
 };
@@ -27,6 +27,9 @@ pub enum Color {
 
 /// Colored parts of the text, in order. The rest has the usual color.
 pub(super) type Parts = Rc<RefCell<Vec<(Range<usize>, Color)>>>;
+
+/// The part that was just run, to be marked for a moment.
+pub(super) type Mark = Rc<RefCell<Option<Range<usize>>>>;
 
 /// Colors for tokens.
 pub(super) fn colors(tokens: &[Token], text: &str) -> Vec<(Range<usize>, Color)> {
@@ -85,19 +88,39 @@ fn shift(parts: &mut Vec<(Range<usize>, Color)>, edit: &InputEdit) {
     });
 }
 
+/// Puts a background behind a part of the runs.
+fn marked(
+    runs: Vec<(Range<usize>, HighlightStyle)>,
+    mark: &Range<usize>,
+    color: Hsla,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut all = Vec::with_capacity(runs.len() + 2);
+    for (run, style) in runs {
+        let start = mark.start.clamp(run.start, run.end);
+        let end = mark.end.clamp(start, run.end);
+        let behind = HighlightStyle { background_color: Some(color), ..style };
+        let parts = [(run.start..start, style), (start..end, behind), (end..run.end, style)];
+        all.extend(parts.into_iter().filter(|(part, _)| !part.is_empty()));
+    }
+    all
+}
+
 /// Hands our colors to the kit's editor.
 pub(super) struct Colored {
     parts: Parts,
+    mark: Mark,
     syntax: Syntax,
+    marked: Hsla,
 }
 
 impl Colored {
-    pub fn new(parts: Parts) -> Self {
-        Self { parts, syntax: Syntax::default() }
+    pub fn new(parts: Parts, mark: Mark) -> Self {
+        Self { parts, mark, syntax: Syntax::default(), marked: Hsla::default() }
     }
 
     fn look(&mut self, cx: &App) {
         self.syntax = cx.look().theme.syntax;
+        self.marked = cx.look().theme.colors.selection;
     }
 }
 
@@ -117,6 +140,7 @@ impl InputHighlighter for Colored {
         self.look(cx);
         if let Some(edit) = edit {
             shift(&mut self.parts.borrow_mut(), &edit);
+            self.mark.borrow_mut().take();
         }
     }
 
@@ -154,7 +178,10 @@ impl InputHighlighter for Colored {
         if at < range.end {
             runs.push((at..range.end, HighlightStyle::default()));
         }
-        runs
+        match &*self.mark.borrow() {
+            Some(mark) => marked(runs, mark, self.marked),
+            None => runs,
+        }
     }
 
     fn fold_ranges(&self, _: &Rope) -> Vec<FoldRange> {
@@ -166,7 +193,16 @@ impl InputHighlighter for Colored {
 mod tests {
     use gpui_kit::base::input::{InputEdit, Point};
 
-    use super::{Color, shift};
+    use super::{Color, HighlightStyle, Hsla, marked, shift};
+
+    #[test]
+    fn a_mark_splits_the_runs_that_it_touches() {
+        let runs = vec![(0..5, HighlightStyle::default()), (5..9, HighlightStyle::default())];
+        let found = marked(runs, &(3..7), Hsla::default());
+        let found: Vec<_> =
+            found.into_iter().map(|(run, s)| (run, s.background_color.is_some())).collect();
+        assert_eq!(found, [(0..3, false), (3..5, true), (5..7, true), (7..9, false)]);
+    }
 
     #[test]
     fn colors_move_with_the_text() {

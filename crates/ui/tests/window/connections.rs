@@ -20,7 +20,7 @@ fn folder() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
-fn start(server: &SampleServer) -> App {
+pub(crate) fn start(server: &SampleServer) -> App {
     let root = folder();
     std::fs::write(root.path().join("ssh_config"), "Host bastion\n  HostName 192.0.2.1\n").unwrap();
     let setup = server.setup(root.path()).unwrap();
@@ -28,7 +28,7 @@ fn start(server: &SampleServer) -> App {
 }
 
 /// An app that has a connection already, in use by the tab in front.
-fn connected(server: &SampleServer) -> App {
+pub(crate) fn connected(server: &SampleServer) -> App {
     let mut app = start(server);
     let id = save(&mut app, "local-dev");
     app.view.update(app.cx, |view, cx| view.choose(id, cx));
@@ -37,7 +37,7 @@ fn connected(server: &SampleServer) -> App {
     app
 }
 
-fn save(app: &mut App, name: &str) -> ProfileId {
+pub(crate) fn save(app: &mut App, name: &str) -> ProfileId {
     save_with(app, name, vec![(SecretKind::DatabasePassword, Secret::from(""))])
 }
 
@@ -53,7 +53,7 @@ fn save_with(app: &mut App, name: &str, secrets: Vec<(SecretKind, Secret)>) -> P
 }
 
 impl App {
-    fn wait_for(&mut self, link: &Link) {
+    pub(crate) fn wait_for(&mut self, link: &Link) {
         self.wait("the connection", |view, _| view.status().link == *link);
     }
 

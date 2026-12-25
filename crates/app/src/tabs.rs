@@ -41,6 +41,8 @@ pub struct Tab {
     pub first_line: usize,
     /// It has a transaction that closing would roll back.
     pub transaction: bool,
+    /// A statement runs. Closing the tab would stop it.
+    pub running: bool,
     /// Counts the changes.
     version: u64,
     format: TextFormat,
@@ -107,6 +109,8 @@ pub enum Ask {
     Unsaved,
     /// The tab to be closed has a transaction.
     Transaction,
+    /// The tab to be closed runs a statement.
+    Running,
     /// Another program has changed the file, and so has the user.
     Changed,
     /// The file is not the one that was opened, so saving would lose something.
@@ -161,6 +165,9 @@ impl Ask {
             Self::Transaction => {
                 format!("{name} has an open transaction. Closing the tab undoes its changes.")
             }
+            Self::Running => {
+                format!("{name} is still running a statement. Closing the tab stops it.")
+            }
             Self::Changed => format!(
                 "Another program has changed {name}, and you have changes that are not saved."
             ),
@@ -182,7 +189,7 @@ impl Ask {
     pub fn choices(self) -> &'static [Choice] {
         match self {
             Self::Unsaved => &[Choice::Save, Choice::Discard, Choice::Cancel],
-            Self::Transaction => &[Choice::Cancel, Choice::CloseAnyway],
+            Self::Transaction | Self::Running => &[Choice::Cancel, Choice::CloseAnyway],
             Self::Changed => &[Choice::KeepMine, Choice::LoadFromDisk],
             Self::WouldReplace => {
                 &[Choice::SaveAs, Choice::Replace, Choice::LoadFromDisk, Choice::Cancel]
@@ -307,6 +314,7 @@ impl Tabs {
             cursor: state.cursor.min(file.text.len()),
             first_line: state.first_line,
             transaction: false,
+            running: false,
             version: 0,
             format: file.format,
             stamp: file.stamp,
@@ -547,8 +555,8 @@ impl Tabs {
     /// Closes a tab, or asks first.
     pub fn close(&mut self, id: TabId, texts: Texts<'_>) -> Vec<Step> {
         let Some(tab) = self.get(id) else { return self.close_next(texts) };
-        if tab.transaction {
-            self.ask(id, Ask::Transaction);
+        if tab.transaction || tab.running {
+            self.ask(id, if tab.transaction { Ask::Transaction } else { Ask::Running });
             Vec::new()
         } else {
             self.close_text(id, texts)
@@ -809,6 +817,13 @@ impl Tabs {
     pub fn set_transaction(&mut self, id: TabId, open: bool) {
         if let Some(tab) = self.get_mut(id) {
             tab.transaction = open;
+        }
+    }
+
+    /// Whether a tab runs something that closing it would stop.
+    pub fn set_running(&mut self, id: TabId, running: bool) {
+        if let Some(tab) = self.get_mut(id) {
+            tab.running = running;
         }
     }
 

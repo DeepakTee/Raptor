@@ -109,6 +109,26 @@ entries! {
     RunFile, "Run Whole File", Query, ["cmd-shift-enter"];
     /// Stops the query.
     CancelQuery, "Cancel Query", Query, ["cmd-."];
+    /// Chooses how many rows a query may return.
+    ChooseLimit, "Row Limit…", Query, [];
+    /// Runs the query of the result again, without a limit.
+    LoadAllRows, "Load All Rows…", Query, [];
+    /// Moves to the result on the right.
+    NextResult, "Next Result", Query, ["cmd-alt-]"];
+    /// Moves to the result on the left.
+    PreviousResult, "Previous Result", Query, ["cmd-alt-["];
+    /// Shows the whole value of the cell, or closes it.
+    ShowValue, "Show Value", Query, [];
+    /// Sorts the loaded rows by the column of the cell.
+    SortColumn, "Sort by Column", Query, [];
+    /// Copies the selected cells as CSV.
+    CopyCsv, "Copy as CSV", Query, [];
+    /// Copies the selected cells as statements.
+    CopyInsert, "Copy as INSERT", Query, [];
+    /// Writes the result to a file.
+    ExportCsv, "Export as CSV…", Query, [];
+    /// Frees the memory of the result.
+    CloseResult, "Close Result", Query, [];
 
     /// Lists every table.
     GoToTable, "Go to Table…", Connection, ["cmd-p"];

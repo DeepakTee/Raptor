@@ -5,7 +5,7 @@ mod highlight;
 mod popup;
 mod provider;
 
-use std::{ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
     base::input::{self, InputEditsEvent, InputEvent},
@@ -28,6 +28,9 @@ use crate::{
 
 pub use highlight::Color;
 pub use popup::init;
+
+/// How long the statement that runs is marked.
+const MARKED: Duration = Duration::from_millis(400);
 
 /// What others may want to know.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +71,9 @@ pub struct SqlEditor {
     outdated: bool,
     statements: Vec<StatementSpan>,
     diagnostics: Vec<Diagnostic>,
+    /// Where the server found an error in the last run, and which.
+    failure: Option<(Span, String)>,
+    marking: Option<Task<()>>,
     selection: Range<usize>,
     _watching: Vec<Subscription>,
 }
@@ -100,7 +106,7 @@ impl SqlEditor {
     pub fn new(text: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let shared = Rc::new(Shared::default());
         let provider = Rc::new(provider::Provider::new(cx.weak_entity(), shared.clone()));
-        let colored = shared.colored.clone();
+        let (colored, mark) = (shared.colored.clone(), shared.mark.clone());
         let state = cx.new(|cx| {
             let mut state = EditorState::new(window, cx)
                 .language("sql")
@@ -110,7 +116,7 @@ impl SqlEditor {
                 .default_value(text);
             state.lsp_mut().completion_provider = Some(provider);
             let factory = move |_: &str| -> Option<Box<dyn input::InputHighlighter>> {
-                Some(Box::new(Colored::new(colored.clone())))
+                Some(Box::new(Colored::new(colored.clone(), mark.clone())))
             };
             state.set_highlighter_factory(Rc::new(factory), cx);
             state
@@ -126,6 +132,7 @@ impl SqlEditor {
                 for (edit, _) in event.edits() {
                     let (start, old, new) = (edit.start_byte, edit.old_end_byte, edit.new_end_byte);
                     this.diagnostics.retain_mut(|d| shift(&mut d.span, start, old, new));
+                    this.failure.take_if(|(span, _)| !shift(span, start, old, new));
                 }
                 this.underline(cx);
             }),
@@ -156,6 +163,8 @@ impl SqlEditor {
             outdated: false,
             statements: Vec::new(),
             diagnostics: Vec::new(),
+            failure: None,
+            marking: None,
             selection: 0..0,
             _watching: watching,
         };
@@ -266,6 +275,37 @@ impl SqlEditor {
         &self.diagnostics
     }
 
+    /// Marks for a moment what runs now, and forgets the last error.
+    pub fn mark(&mut self, span: Span, cx: &mut Context<Self>) {
+        *self.shared.mark.borrow_mut() = Some(span.range());
+        self.marking = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MARKED).await;
+            let _ = this.update(cx, |this, cx| {
+                this.shared.mark.borrow_mut().take();
+                this.state.update(cx, |_, cx| cx.notify());
+            });
+        }));
+        self.failure = None;
+        self.underline(cx);
+    }
+
+    /// What is marked as running now.
+    pub fn marked(&self) -> Option<Range<usize>> {
+        self.shared.mark.borrow().clone()
+    }
+
+    /// Underlines the word where the server found an error, until the user
+    /// changes it.
+    pub fn fail(&mut self, at: usize, message: String, cx: &mut Context<Self>) {
+        self.failure = word_at(&self.text(cx), at).map(|span| (span, message));
+        self.underline(cx);
+    }
+
+    /// The word with the server's error, and what the server says.
+    pub fn failure(&self) -> Option<&(Span, String)> {
+        self.failure.as_ref()
+    }
+
     /// The suggestions that are shown now.
     pub fn suggestions(&self) -> Vec<String> {
         self.popup.iter().flat_map(|p| p.items.iter().map(|item| item.label.clone())).collect()
@@ -356,10 +396,12 @@ impl SqlEditor {
             let found = self.diagnostics.iter().filter(|d| {
                 (caret < d.span.start || caret > d.span.end) && d.span.end <= text.len()
             });
-            let found = found.map(|d| {
-                let place =
-                    text.offset_to_position(d.span.start)..text.offset_to_position(d.span.end);
-                input::Diagnostic::new(place, d.message.clone())
+            let found = found.map(|d| (d.span, &d.message));
+            let failure = self.failure.iter().map(|(span, message)| (*span, message));
+            let failure = failure.filter(|(span, _)| span.end <= text.len());
+            let found = found.chain(failure).map(|(span, message)| {
+                let place = text.offset_to_position(span.start)..text.offset_to_position(span.end);
+                input::Diagnostic::new(place, message.clone())
                     .with_severity(input::DiagnosticSeverity::Error)
             });
             let found: Vec<_> = found.collect();
@@ -617,6 +659,22 @@ fn shift(span: &mut Span, start: usize, old_end: usize, new_end: usize) -> bool 
     false
 }
 
+/// The word at a place, or the sign there. An error at the end of a statement
+/// belongs to its last word.
+fn word_at(text: &str, at: usize) -> Option<Span> {
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let at = (0..=at.min(text.len())).rev().find(|at| text.is_char_boundary(*at))?;
+    let rest = &text[at..];
+    if let Some(first) = rest.chars().next().filter(|c| !c.is_whitespace()) {
+        let end = rest.find(|c| !is_word(c)).unwrap_or(rest.len());
+        return Some(Span::new(at, at + end.max(first.len_utf8())));
+    }
+    let before = text[..at].trim_end();
+    let last = before.chars().next_back()?;
+    let start = before.trim_end_matches(is_word).len().min(before.len() - last.len_utf8());
+    Some(Span::new(start, before.len()))
+}
+
 impl Render for SqlEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = cx.look().clone();
@@ -647,7 +705,18 @@ impl Render for SqlEditor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Span, shift};
+    use super::{Span, shift, word_at};
+
+    #[test]
+    fn an_error_has_a_word() {
+        let word = |text: &str, at| word_at(text, at).map(|span| text[span.range()].to_owned());
+        assert_eq!(word("SELECT nme FROM t", 7).unwrap(), "nme");
+        assert_eq!(word("SELECT * FORM", 7).unwrap(), "*");
+        assert_eq!(word("SELECT * FROM  ", 15).unwrap(), "FROM");
+        assert_eq!(word("SELECT (", 99).unwrap(), "(");
+        assert_eq!(word("é", 1).unwrap(), "é");
+        assert_eq!(word("  ", 1), None);
+    }
 
     #[test]
     fn underlines_move_with_the_text() {

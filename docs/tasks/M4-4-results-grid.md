@@ -35,4 +35,21 @@ Editing cells and charts.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built: `crates/ui/src/results/` (the grid, its selection, the side viewer, tabs, messages and the bar) and `crates/ui/src/workspace/run.rs` (run, cancel, limits and the prompts). `results/grid.rs` is the only file that imports the kit's table.
+
+Tests: 25 window tests in `crates/ui/tests/window/results.rs` with a server in memory, for streaming, cancelling, sorting, selecting and copying by key and by mouse, the viewer, the error underline, and each prompt: writes to every row, a cancel without effect, memory, loading all rows, and ending a session with a transaction or a running statement by closing a tab, changing its connection, disconnecting and quitting. 5 unit tests for the selection, the wording and the viewer.
+
+Measured on the owner's MacBook Pro (M3 Pro), release build, 100,000 rows of 12 columns in a window of 1440 × 900 (`cargo run --release -p raptor-ui --example measure_results`). Time of the main thread for one frame; 60 frames per second allow 16.7 ms:
+
+| Action | Median | 95% | Worst |
+| --- | --- | --- | --- |
+| Move down a row | 1.54 ms | 1.78 ms | 2.73 ms |
+| Page down | 1.78 ms | 1.99 ms | 3.47 ms |
+| Page down, everything selected | 1.78 ms | 1.88 ms | 2.40 ms |
+| Scroll with the wheel | 2.75 ms | 2.93 ms | 6.36 ms |
+
+This leaves out the graphics chip and the display, because it draws without a screen. M5-2 measures a visible window.
+
+Not tested: the save dialog for the CSV file, right-click menus, VoiceOver, and a real server through the window. The kit places rows with 32-bit numbers, so past about 600,000 rows scrolling is off by a pixel or more; no value is affected.
+
+For other tasks: `Status` has `transaction`. `TabStrip` emits `Closed`. `Ask::Running` is new in `app`. `SampleState::stubborn` makes the server in memory ignore cancels. Decisions 97 to 103.

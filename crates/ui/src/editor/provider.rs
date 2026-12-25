@@ -16,7 +16,10 @@ use lsp_types::{
 };
 use raptor_app::CompletionTrigger;
 
-use super::{SqlEditor, highlight::Parts};
+use super::{
+    SqlEditor,
+    highlight::{Mark, Parts},
+};
 
 /// The gray text for one place.
 #[derive(Default)]
@@ -35,6 +38,8 @@ pub(super) struct Shared {
     pub open: Cell<bool>,
     /// The colors of the text.
     pub colored: Parts,
+    /// What runs now.
+    pub mark: Mark,
     inline: RefCell<Inline>,
 }
 

@@ -17,6 +17,10 @@ use crate::{backend::Backend, status::Link};
 
 pub use form::{ConnectionForm, Field, FormEvent, init};
 
+/// What to say when the Keychain cannot be used.
+pub(crate) const NOT_SAVED: &str =
+    "The Keychain cannot be used. Passwords are kept until Raptor quits.";
+
 /// What the window has to know.
 pub enum ConnectionsEvent {
     /// The list or a connection is different now.
@@ -127,9 +131,7 @@ impl Connections {
             let Some(job) = own.get() else { return };
             let news = match &event {
                 EventKind::Asked(question) => Some(ConnectionsEvent::Asked(job, question.clone())),
-                EventKind::SecretsNotSaved => Some(ConnectionsEvent::Tell(
-                    "The Keychain cannot be used. Passwords are kept until Raptor quits.".into(),
-                )),
+                EventKind::SecretsNotSaved => Some(ConnectionsEvent::Tell(NOT_SAVED.into())),
                 EventKind::Finished { .. } | EventKind::Failed(_) => {
                     Some(ConnectionsEvent::Ended(job))
                 }

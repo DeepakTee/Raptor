@@ -116,6 +116,7 @@ impl Workspace {
             schema: schema.clone(),
             refreshed: state.refreshed,
             stale: state.stale,
+            transaction: self.status.transaction,
             result: self.status.result.clone(),
         };
         self.tree.update(cx, |tree, cx| tree.show(id, schema, cx));
@@ -125,14 +126,14 @@ impl Workspace {
         cx.notify();
     }
 
-    fn front_profile(&self, cx: &App) -> Option<ProfileId> {
+    pub(super) fn front_profile(&self, cx: &App) -> Option<ProfileId> {
         let id = self.tabs.read(cx).active()?.profile.clone()?;
         self.connections.read(cx).get(&id).is_some().then_some(id)
     }
 
     // Questions while connecting
 
-    fn ask_while_connecting(
+    pub(super) fn ask_while_connecting(
         &mut self,
         job: JobId,
         question: Question,
@@ -257,7 +258,10 @@ impl Workspace {
     fn ask_to_delete(&mut self, id: ProfileId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(profile) = self.connections.read(cx).get(&id) else { return };
         let title = format!("Delete the connection {}?", profile.name);
-        let lines = ["Its saved passwords are deleted too. Your queries stay."];
+        let mut lines = vec!["Its saved passwords are deleted too. Your queries stay."];
+        if !self.busy_tabs(Some(&id), cx).is_empty() {
+            lines.push("What still runs is stopped, and open transactions are rolled back.");
+        }
         let buttons = ["Cancel", "Delete"];
         let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
             Dialog::new(title, buttons, 0, window, cx).details(lines)
@@ -309,8 +313,10 @@ impl Workspace {
                     _ => profile.host.clone(),
                 };
                 let this = this.clone();
-                Item::new(profile.name.clone(), detail, move |_, cx| {
-                    let _ = this.update(cx, |this, cx| this.choose(id.clone(), cx));
+                Item::new(profile.name.clone(), detail, move |window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.choose_or_ask(id.clone(), window, cx);
+                    });
                 })
             })
             .collect();
@@ -400,11 +406,8 @@ impl Workspace {
                 Some(id) => Connections::connect(&this.connections, &id, cx),
                 None => this.choose_connection(&ChooseConnection, window, cx),
             }))
-            .on_action(cx.listener(|this, _: &Disconnect, _, cx| {
-                if let Some(id) = this.front_profile(cx) {
-                    Connections::stop(&this.connections, &id, cx);
-                    Connections::disconnect(&id, cx);
-                }
+            .on_action(cx.listener(|this, _: &Disconnect, window, cx| {
+                this.disconnect(window, cx);
             }))
             .on_action(cx.listener(|this, _: &RefreshSchema, _, cx| {
                 let Some(id) = this.front_profile(cx) else {

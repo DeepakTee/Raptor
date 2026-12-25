@@ -27,6 +27,8 @@ pub enum TabsEvent {
     Changed,
     /// Another tab is in front, or it has another connection.
     Front,
+    /// A tab was closed for good.
+    Closed(TabId),
     /// Tell the user.
     Tell(SharedString),
 }
@@ -115,6 +117,14 @@ impl TabStrip {
         }
     }
 
+    /// The editor of a tab, if it was in front once.
+    pub fn editor_of(&self, id: TabId) -> Option<&Entity<SqlEditor>> {
+        match self.pages.get(&id)? {
+            Page::Editor(editor) => Some(editor),
+            Page::Text(_) => None,
+        }
+    }
+
     /// The names on the tabs.
     pub fn titles(&self) -> Vec<String> {
         self.tabs.all().iter().map(|tab| self.tabs.title(tab.id)).collect()
@@ -180,7 +190,37 @@ impl TabStrip {
         schema: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self.tabs.active().map(|tab| tab.id) else { return };
+        if let Some(id) = self.tabs.active().map(|tab| tab.id) {
+            self.connect_tab(id, profile, schema, cx);
+        }
+    }
+
+    /// The session of a tab has another schema now, such as after `USE`.
+    pub fn follow_schema(&mut self, id: TabId, schema: String, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(id) else { return };
+        if tab.schema.as_ref() != Some(&schema) {
+            let profile = tab.profile.clone();
+            self.connect_tab(id, profile, Some(schema), cx);
+        }
+    }
+
+    /// What the session of a tab does now. Closing the tab asks about it.
+    pub fn set_busy(&mut self, id: TabId, running: Option<bool>, transaction: Option<bool>) {
+        if let Some(running) = running {
+            self.tabs.set_running(id, running);
+        }
+        if let Some(transaction) = transaction {
+            self.tabs.set_transaction(id, transaction);
+        }
+    }
+
+    fn connect_tab(
+        &mut self,
+        id: TabId,
+        profile: Option<ProfileId>,
+        schema: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.tabs.connect(id, profile.clone(), schema.clone());
         if let Some(Page::Editor(editor)) = self.pages.get(&id) {
             editor.update(cx, |editor, cx| editor.set_source(profile, schema, cx));
@@ -235,6 +275,7 @@ impl TabStrip {
                 },
                 Step::Drop(id) => {
                     self.pages.remove(&id);
+                    cx.emit(TabsEvent::Closed(id));
                 }
                 Step::AskWhere { tab, folder, name } => {
                     self.ask_where(tab, folder, &name, window, cx)

@@ -75,7 +75,17 @@ impl Backend {
         command: Command,
         heard: impl FnMut(EventKind, &mut App) + 'static,
     ) -> JobId {
-        let request = Request { actor: Actor::User, command, limits: Limits::default() };
+        Self::send_with(cx, command, Limits::default(), heard)
+    }
+
+    /// The same, with other limits.
+    pub fn send_with(
+        cx: &mut App,
+        command: Command,
+        limits: Limits,
+        heard: impl FnMut(EventKind, &mut App) + 'static,
+    ) -> JobId {
+        let request = Request { actor: Actor::User, command, limits };
         Self::of(cx).update(cx, |this, _| {
             let job = this.service.submit(request);
             this.waiting.insert(job, Box::new(heard));

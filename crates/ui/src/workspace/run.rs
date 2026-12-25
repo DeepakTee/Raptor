@@ -1,0 +1,449 @@
+//! What the window does about running statements: it sends them, and asks the
+//! user what only they can decide.
+
+use std::{cell::Cell, rc::Rc};
+
+use raptor_app::{DbError, Limits, Refusal, RunPart, ServiceError, Span, TabId, TabSession};
+
+use super::*;
+use crate::{
+    connections::ConnectionsEvent,
+    results::{ResultsEvent, Sent, grouped, start_of},
+    status::Link,
+};
+
+/// The limits to choose from.
+const ROW_LIMITS: [u64; 5] = [100, 500, 1000, 10_000, 100_000];
+
+type Then = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
+
+impl Workspace {
+    pub(super) fn watch_runs(
+        results: &Entity<ResultsPane>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        vec![
+            cx.observe(results, |this, _, cx| this.show_run(cx)),
+            cx.subscribe(results, |this, _, event: &ResultsEvent, cx| {
+                let ResultsEvent::Tell(text) = event;
+                this.tell(text.clone(), cx);
+            }),
+            cx.subscribe_in(
+                &Backend::of(cx),
+                window,
+                |this, _, event: &raptor_app::Event, _, cx| {
+                    if let EventKind::SessionChanged { tab, profile, state } = &event.kind {
+                        this.session_changed(*tab, profile, state, cx);
+                    }
+                },
+            ),
+        ]
+    }
+
+    /// The results.
+    pub fn results(&self) -> &Entity<ResultsPane> {
+        &self.results
+    }
+
+    /// Shows in the status bar what the tab in front does.
+    pub(super) fn show_run(&mut self, cx: &mut Context<Self>) {
+        let front = self.tabs.read(cx).active();
+        self.status.transaction = front.is_some_and(|tab| tab.transaction);
+        self.status.result = self.results.read(cx).sentence(cx);
+        cx.notify();
+    }
+
+    /// Another tab may be in front.
+    pub(super) fn show_results(&mut self, cx: &mut Context<Self>) {
+        let front = self.tabs.read(cx).active().map(|tab| tab.id);
+        self.results.update(cx, |results, cx| results.show(front, cx));
+        self.show_run(cx);
+    }
+
+    pub(super) fn tab_closed(&mut self, tab: TabId, cx: &mut Context<Self>) {
+        self.results.update(cx, |results, cx| results.forget(tab, cx));
+        self.sessions.remove(&tab);
+        Backend::send(cx, Command::CloseSession { tab }, |_, _| {});
+    }
+
+    fn session_changed(
+        &mut self,
+        tab: TabId,
+        profile: &ProfileId,
+        state: &TabSession,
+        cx: &mut Context<Self>,
+    ) {
+        let tabs = self.tabs.read(cx);
+        let Some(known) = tabs.all().get(tab) else { return };
+        let same = known.profile.as_ref() == Some(profile);
+        let old = self.sessions.insert(tab, state.clone()).unwrap_or_default();
+        self.tabs.update(cx, |tabs, cx| {
+            tabs.set_busy(tab, None, Some(state.in_transaction));
+            // The user may have chosen another schema for the next run, so only
+            // a change in the session counts.
+            if let Some(schema) = state.current_schema.clone().filter(|_| same && old.open)
+                && old.current_schema.as_ref() != Some(&schema)
+            {
+                tabs.follow_schema(tab, schema, cx);
+            }
+        });
+        // Running also connects a profile that was disconnected.
+        let link = self.connections.read(cx).state(profile).link;
+        if state.open && !old.open && matches!(link, Link::Off | Link::Broken(_)) {
+            Connections::connect(&self.connections, profile, cx);
+        }
+        self.show_run(cx);
+    }
+
+    // Running
+
+    fn run(&mut self, whole: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.read(cx).active() else { return };
+        let (id, schema) = (tab.id, tab.schema.clone());
+        let Some(editor) = self.editor(cx) else { return };
+        let Some(profile) = self.front_profile(cx) else {
+            return self.choose_connection(&ChooseConnection, window, cx);
+        };
+        let editor = editor.read(cx);
+        let selection = editor.selection(cx);
+        let part = match () {
+            () if whole => RunPart::All,
+            () if selection.is_empty() => RunPart::At(editor.cursor(cx)),
+            () => RunPart::Selection(Span::new(selection.start, selection.end)),
+        };
+        let sent = Sent {
+            tab: id,
+            profile,
+            schema,
+            text: editor.text(cx).into(),
+            part,
+            limit: self.results.read(cx).limit(),
+            approved: Vec::new(),
+            version: editor.version(),
+        };
+        self.send_run(sent, window, cx);
+    }
+
+    fn send_run(&mut self, sent: Sent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.results.read(cx).job(sent.tab).is_some() {
+            return self.tell("This tab is still running something. Cancel that first.", cx);
+        }
+        self.notice = None;
+        let tab = sent.tab;
+        let command = Command::Run {
+            tab,
+            profile: sent.profile.clone(),
+            current_schema: sent.schema.clone(),
+            text: sent.text.to_string(),
+            part: sent.part,
+            approved: sent.approved.clone(),
+        };
+        let limits = Limits { rows: sent.limit, ..Limits::default() };
+        // Events come later than the number of the job.
+        let number = Rc::new(Cell::new(None));
+        let (this, known, handle) = (cx.weak_entity(), number.clone(), window.window_handle());
+        let job = Backend::send_with(cx, command, limits, move |event, cx| {
+            let Some(job) = known.get() else { return };
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| this.heard_run(job, &sent, event, window, cx));
+            });
+        });
+        number.set(Some(job));
+        self.tabs.update(cx, |tabs, _| tabs.set_busy(tab, Some(true), None));
+        self.results.update(cx, |results, cx| results.begin(tab, job, cx));
+    }
+
+    fn heard_run(
+        &mut self,
+        job: JobId,
+        sent: &Sent,
+        event: EventKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editor = self.tabs.read(cx).editor_of(sent.tab).cloned();
+        // Places in a text that has changed since would be wrong.
+        let editor = editor.filter(|editor| editor.read(cx).version() == sent.version);
+        match &event {
+            EventKind::StatementStarted { span } => {
+                if let Some(editor) = &editor {
+                    editor.update(cx, |editor, cx| editor.mark(*span, cx));
+                }
+            }
+            EventKind::Asked(question) => {
+                self.ask_while_connecting(job, question.clone(), window, cx);
+            }
+            EventKind::SecretsNotSaved => {
+                self.connections.update(cx, |_, cx| {
+                    cx.emit(ConnectionsEvent::Tell(crate::connections::NOT_SAVED.into()));
+                });
+            }
+            EventKind::NotStopped(error) => {
+                let why = SharedString::from(error.message.clone());
+                self.results.update(cx, |results, cx| {
+                    results.not_stopped(sent.tab, why.clone(), cx);
+                });
+                self.ask_to_give_up(job, sent.tab, why, window, cx);
+            }
+            EventKind::Reconnected { .. } => {
+                self.tell("The connection was lost while nothing ran. This is a new one.", cx);
+            }
+            EventKind::Finished { .. } | EventKind::Failed(_) => {
+                self.tabs.update(cx, |tabs, _| tabs.set_busy(sent.tab, Some(false), None));
+                self.withdraw(job, window, cx);
+            }
+            _ => {}
+        }
+        let started = self.results.read(cx).has_begun(sent.tab, job);
+        if let EventKind::Failed(error) = &event {
+            match error {
+                ServiceError::Refused(Refusal::NeedsConfirmation { spans }) => {
+                    self.ask_to_run(sent.clone(), spans, window, cx);
+                }
+                ServiceError::Database(DbError { position: Some(at), message, .. }) => {
+                    if let Some(editor) = &editor {
+                        editor.update(cx, |editor, cx| editor.fail(*at, message.clone(), cx));
+                    }
+                }
+                _ => {}
+            }
+            let asked = matches!(
+                error,
+                ServiceError::Refused(Refusal::NeedsConfirmation { .. }) | ServiceError::Cancelled
+            );
+            // The last results stay, because nothing has replaced them.
+            if !started && !asked {
+                self.tell(error.to_string(), cx);
+            }
+        }
+        self.results.update(cx, |results, cx| results.heard(job, sent, event, window, cx));
+    }
+
+    fn cancel_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.read(cx).active().map(|tab| tab.id) else { return };
+        let Some(job) = self.results.read(cx).job(tab) else { return };
+        if let Some(why) = self.results.read(cx).stubborn(tab) {
+            // Asking the server again would change nothing.
+            return self.ask_to_give_up(job, tab, why, window, cx);
+        }
+        Backend::send(cx, Command::Cancel { job }, |_, _| {});
+        self.results.update(cx, |results, cx| results.stopping(tab, cx));
+    }
+
+    // Questions
+
+    /// Asks before statements that change every row of a table.
+    fn ask_to_run(
+        &mut self,
+        mut sent: Sent,
+        spans: &[Span],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let texts = spans.iter().filter_map(|span| sent.text.get(span.range()));
+        let texts: Vec<String> = texts.map(Into::into).collect();
+        let mut lines: Vec<String> = texts.iter().take(5).map(|text| start_of(text)).collect();
+        if texts.len() > lines.len() {
+            lines.push(format!("and {} more", texts.len() - lines.len()));
+        }
+        lines.push("There is no WHERE and no LIMIT.".into());
+        let title = match texts.len() {
+            1 => "This statement changes every row of the table",
+            _ => "These statements change every row of their tables",
+        };
+        sent.approved = texts;
+        let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
+            Dialog::new(title, ["Cancel", "Run Anyway"], 0, window, cx).details(lines)
+        };
+        let this = cx.weak_entity();
+        let answered = move |reply: Reply, window: &mut Window, cx: &mut App| {
+            if reply.button == 1 {
+                let _ = this.update(cx, |this, cx| {
+                    // Nothing runs for a tab that was closed in the meantime.
+                    if this.tabs.read(cx).all().get(sent.tab).is_some() {
+                        this.send_run(sent.clone(), window, cx);
+                    }
+                });
+            }
+        };
+        self.ask(dialog, Rc::new(answered), window, cx);
+    }
+
+    /// A cancel has had no effect.
+    fn ask_to_give_up(
+        &mut self,
+        job: JobId,
+        tab: TabId,
+        why: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lines = [
+            why,
+            "Closing the connection ends the wait. The server may still work on the statement, \
+             and rolls back an open transaction."
+                .into(),
+        ];
+        let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
+            let buttons = ["Keep Waiting", "Close the Connection"];
+            Dialog::new("The server has not stopped the statement", buttons, 0, window, cx)
+                .details(lines)
+        };
+        let answered = move |reply: Reply, _: &mut Window, cx: &mut App| {
+            if reply.button == 1 {
+                Backend::send(cx, Command::CloseSession { tab }, |_, _| {});
+            }
+        };
+        self.ask_for(Some(job), Box::new(dialog), Rc::new(answered), window, cx);
+    }
+
+    fn load_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((mut sent, span)) = self.results.read(cx).limited() else {
+            return self.tell("The result has no more rows to load.", cx);
+        };
+        // Exactly the statement that ran, even if the text has changed since.
+        (sent.part, sent.limit) = (RunPart::Selection(span), None);
+        let lines = [
+            start_of(sent.text.get(span.range()).unwrap_or_default()),
+            "The rows may have changed since. A result that takes more than 256 MB is cut."
+                .to_owned(),
+        ];
+        let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
+            let title = "This runs the statement again, without a row limit";
+            Dialog::new(title, ["Load All Rows", "Cancel"], 1, window, cx).details(lines)
+        };
+        let this = cx.weak_entity();
+        let answered = move |reply: Reply, window: &mut Window, cx: &mut App| {
+            if reply.button == 0 {
+                let _ = this.update(cx, |this, cx| this.send_run(sent.clone(), window, cx));
+            }
+        };
+        self.ask(dialog, Rc::new(answered), window, cx);
+    }
+
+    /// Tabs that would lose something if their session ended.
+    pub(super) fn busy_tabs(&self, profile: Option<&ProfileId>, cx: &App) -> Vec<TabId> {
+        let tabs = self.tabs.read(cx).all().all().iter();
+        let of_profile = tabs.filter(|tab| profile.is_none() || tab.profile.as_ref() == profile);
+        of_profile.filter(|tab| tab.transaction || tab.running).map(|tab| tab.id).collect()
+    }
+
+    /// Does something that ends sessions. Asks first if they hold something.
+    fn end_sessions(
+        &mut self,
+        tabs: &[TabId],
+        button: &'static str,
+        then: Then,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if tabs.is_empty() {
+            return then(self, window, cx);
+        }
+        let all = self.tabs.read(cx).all();
+        let lines = tabs.iter().filter_map(|id| {
+            let what = if all.get(*id)?.transaction {
+                "has an open transaction. Its changes are rolled back."
+            } else {
+                "is still running a statement. It is stopped."
+            };
+            Some(format!("{} {what}", all.title(*id)))
+        });
+        let lines: Vec<_> = lines.collect();
+        let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
+            Dialog::new("Some work is not finished", ["Cancel", button], 0, window, cx)
+                .details(lines)
+        };
+        let this = cx.weak_entity();
+        let answered = move |reply: Reply, window: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |this, cx| {
+                this.leaving = false;
+                if reply.button == 1 {
+                    then(this, window, cx);
+                }
+            });
+        };
+        self.ask(dialog, Rc::new(answered), window, cx);
+    }
+
+    /// Uses a connection for the tab in front, and asks first if that ends a
+    /// transaction.
+    pub(super) fn choose_or_ask(
+        &mut self,
+        id: ProfileId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.read(cx).active() else { return };
+        let (tab, busy) = (tab.id, tab.transaction || tab.running);
+        let ends = busy && self.front_profile(cx).as_ref() != Some(&id);
+        let then = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            if ends {
+                Backend::send(cx, Command::CloseSession { tab }, |_, _| {});
+            }
+            // Another tab may be in front after the question.
+            if this.tabs.read(cx).active().is_some_and(|front| front.id == tab) {
+                this.choose(id.clone(), cx);
+            }
+        };
+        let tabs = if ends { vec![tab] } else { Vec::new() };
+        self.end_sessions(&tabs, "Change Connection", Rc::new(then), window, cx);
+    }
+
+    pub(super) fn disconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.front_profile(cx) else { return };
+        let tabs = self.busy_tabs(Some(&id), cx);
+        let then = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            Connections::stop(&this.connections, &id, cx);
+            Connections::disconnect(&id, cx);
+        };
+        self.end_sessions(&tabs, "Disconnect", Rc::new(then), window, cx);
+    }
+
+    pub(super) fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.leaving, true) {
+            // The question is open already, or it is over in a moment.
+            return;
+        }
+        let then = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.leaving = true;
+            this.leave(window, cx);
+        };
+        self.end_sessions(&self.busy_tabs(None, cx), "Quit", Rc::new(then), window, cx);
+    }
+
+    // Actions
+
+    fn choose_limit(&mut self, _: &ChooseLimit, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.results.read(cx).limit();
+        let limits = ROW_LIMITS.into_iter().map(Some).chain([None]);
+        let items = limits.map(|limit| {
+            let name = limit.map_or("No limit".into(), |rows| format!("{} rows", grouped(rows)));
+            let results = self.results.clone();
+            Item::new(name, if limit == now { "in use" } else { "" }, move |_, cx| {
+                results.update(cx, |results, cx| results.set_limit(limit, cx));
+            })
+        });
+        let hint = "How many rows may a query return?";
+        self.pick(hint, "There is no such limit.", items.collect(), window, cx);
+    }
+
+    /// What the actions about running do.
+    pub(super) fn run_actions(
+        &self,
+        root: Stateful<Div>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let root = root
+            .on_action(cx.listener(|this, _: &Run, window, cx| this.run(false, window, cx)))
+            .on_action(cx.listener(|this, _: &RunFile, window, cx| this.run(true, window, cx)))
+            .on_action(cx.listener(|this, _: &CancelQuery, window, cx| this.cancel_run(window, cx)))
+            .on_action(cx.listener(Self::choose_limit))
+            .on_action(cx.listener(|this, _: &LoadAllRows, window, cx| {
+                this.load_all(window, cx);
+            }));
+        ResultsPane::actions(&self.results, root, window)
+    }
+}

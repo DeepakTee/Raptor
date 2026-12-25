@@ -107,6 +107,13 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 94. **A session that rested for 5 seconds is pinged before use**, so that a loss is found before the statement is sent (M4-3).
 95. **A tab changes its profile only without an open transaction.** The front end must ask and close the session first (M4-3).
 96. **When all results reach 1 GB, the run waits for an answer.** Each yes allows 512 MB more. If the user takes longer than the server's `net_write_timeout`, usually 60 seconds, the server ends the connection (RES-2, M4-3).
+97. **All messages of a run stand on one page**, beside the result tabs: affected counts, warnings and the error. A tab for each statement without rows would bury the results of a long file (M4-4).
+98. **A run that sends nothing keeps the last results.** A refusal, a failed login or "no statement here" is told in the notice line. Only the first statement that is sent replaces them (M4-4).
+99. **"Load All Rows" runs the exact text that gave the result**, even if the editor holds something else by now (M4-4).
+100. **Closing a tab, changing its connection, disconnecting and quitting also ask while a statement runs**, not only about an open transaction, because a long `ALTER TABLE` is work too (M4-4).
+101. **The row limit is chosen per window and starts at 500 each time.** An unlimited setting that survives a restart would surprise (M4-4).
+102. **The grid keeps its own selection**, because the kit's table can select a cell or rows, but no block of cells. Cells are selected as one block (M4-4).
+103. **Running statements connects a disconnected profile again**, since the tab's session needs it anyway (M4-4).
 
 ## Open for the owner
 

@@ -39,6 +39,8 @@ pub struct Status {
     pub refreshed: Option<SystemTime>,
     /// Reading it again has failed.
     pub stale: bool,
+    /// The current tab has a transaction that is not committed.
+    pub transaction: bool,
     /// About the result, on the right.
     pub result: SharedString,
 }
@@ -130,6 +132,10 @@ pub fn status_bar(status: &Status, cx: &App) -> impl IntoElement + use<> {
                 )
                 .when(status.profile.as_ref().is_some_and(|p| p.read_only), |this| {
                     this.child(div().flex_shrink_0().child("Read-only"))
+                })
+                .when(status.transaction, |this| {
+                    let text = "Transaction open";
+                    this.child(div().flex_shrink_0().text_color(colors.warning).child(text))
                 }),
         )
         .child(div().flex().flex_shrink_0().gap_4().child(status.result.clone()).children(

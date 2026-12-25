@@ -7,9 +7,10 @@ use gpui_kit::{
     AppContext as _, Focusable as _, HeadlessAppContext, Keystroke, base::Root, px, size,
 };
 use raptor_app::{
-    Command, LocalService, Profile, ProfileId, ReadSettings, Restored, Secret, SecretKind,
+    Command, DbError, LocalService, Profile, ProfileId, ReadSettings, Restored, RunSummary, Secret,
+    SecretKind, Stage, ValueKind, Warning,
     catalog::{ObjectKind, ObjectName},
-    samples::SampleServer,
+    samples::{SampleAnswer, SampleRows, SampleServer},
 };
 use raptor_ui::{
     actions,
@@ -28,6 +29,10 @@ LIMIT 50;
 
 SELECT * FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ";
 
+const RUN: &str = "SELECT * FROM orders ORDER BY created_at DESC;
+UPDATE orders SET note = 'Two lines' WHERE id = 3;
+SELECT * FROM ordrs";
+
 fn main() {
     let folder = PathBuf::from(std::env::args_os().nth(1).expect("the folder for the pictures"));
     std::fs::create_dir_all(&folder).expect("a folder that can be written");
@@ -35,7 +40,9 @@ fn main() {
         let root = tempfile::tempdir().expect("a folder");
         std::fs::write(root.path().join("ssh_config"), "Host bastion bastion-eu\n")
             .expect("a file");
-        let setup = SampleServer::default().setup(root.path()).expect("folders");
+        let server = SampleServer::default();
+        answers(&server);
+        let setup = server.setup(root.path()).expect("folders");
         let service = Arc::new(LocalService::new(setup));
         let text = gpui_kit::platform::current_platform(true).text_system();
         let mut cx = HeadlessAppContext::with_platform(
@@ -137,7 +144,70 @@ fn main() {
         });
         press("o .", &mut cx);
         take("editor", &mut cx);
+
+        let _ = cx.update_window(window.into(), |_, window, cx| {
+            editor.update(cx, |editor, cx| editor.replace_all(RUN.into(), window, cx));
+        });
+        press("cmd-up", &mut cx);
+        let _ = cx.update_window(window.into(), |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse("cmd-enter").expect("a key"), cx);
+        });
+        for _ in 0..10 {
+            cx.run_until_parked();
+            cx.advance_clock(Duration::from_millis(8));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // What runs is marked only for a moment.
+        let picture = cx.capture_screenshot(window.into()).expect("a picture");
+        picture.save(folder.join(format!("running-{theme}.png"))).expect("a file");
+        take("results", &mut cx);
+        press("cmd-3 down down down right right right shift-up space", &mut cx);
+        take("value", &mut cx);
+        press("escape cmd-2 cmd-shift-enter", &mut cx);
+        take("messages", &mut cx);
     }
+}
+
+/// What the statements in [`RUN`] answer.
+fn answers(server: &SampleServer) {
+    let columns = [
+        ("id", ValueKind::Integer),
+        ("customer", ValueKind::Text),
+        ("total", ValueKind::Decimal),
+        ("details", ValueKind::Json),
+        ("note", ValueKind::Text),
+        ("created_at", ValueKind::Temporal),
+    ];
+    let row = |ix: usize| {
+        let note = [None, Some(String::new()), Some("Two\nlines".into())][ix % 3].clone();
+        vec![
+            Some((9_007_199_254_740_993 + ix as u64).to_string()),
+            Some(format!("Example {ix}")),
+            Some(format!("{}.{:02}", ix * 7919 % 1000, ix % 100)),
+            Some(format!("{{\"items\":[{{\"sku\":\"A-{ix}\",\"count\":2}}],\"gift\":false}}")),
+            note,
+            Some(format!("2026-12-{:02} 10:{:02}:00", ix % 28 + 1, ix % 60)),
+        ]
+    };
+    let rows = SampleRows::new(&columns, (0..700).map(row).collect());
+    let summary = RunSummary { elapsed: Duration::from_millis(12), ..RunSummary::default() };
+    let query = SampleAnswer { results: vec![rows], summary, ..SampleAnswer::default() };
+    let warning = Warning { code: "1265".into(), message: "Data truncated for column".into() };
+    let summary = RunSummary {
+        affected_rows: 3,
+        warnings: vec![warning],
+        elapsed: Duration::from_millis(4),
+        ..RunSummary::default()
+    };
+    let update = SampleAnswer { summary, ..SampleAnswer::default() };
+    let mut error = DbError::new(Stage::Statement, "Table 'shop.ordrs' doesn't exist");
+    (error.code, error.position) = (Some("1146".into()), Some(14));
+    let wrong = SampleAnswer { error: Some(error), ..SampleAnswer::default() };
+    server.with(|state| {
+        for (text, answer) in RUN.split(";\n").zip([query, update, wrong]) {
+            state.answers.insert(text.into(), answer);
+        }
+    });
 }
 
 /// Lets the service answer.

@@ -10,7 +10,7 @@ pub mod controls;
 pub mod dialog;
 pub mod editor;
 pub mod picker;
-mod results;
+pub mod results;
 pub mod schema_tree;
 pub mod status;
 pub mod tabs;
@@ -40,6 +40,7 @@ pub fn init(service: Arc<LocalService>, cx: &mut App) {
     dialog::init(cx);
     connections::init(cx);
     schema_tree::init(cx);
+    results::init(cx);
     // The window's own handler comes first and writes everything.
     cx.on_action(|_: &actions::Quit, cx| cx.quit());
     cx.on_action(|_: &actions::Hide, cx| cx.hide());

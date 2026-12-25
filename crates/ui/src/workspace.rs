@@ -1,8 +1,12 @@
 //! The main window: where everything is, and what the actions do.
 
 mod connect;
+mod run;
 
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    time::Duration,
+};
 
 use gpui_kit::{
     base::{ResizableState, h_resizable, resizable_panel, v_resizable},
@@ -11,7 +15,7 @@ use gpui_kit::{
 };
 use raptor_app::{
     Command, EventKind, FileCommand, FileEvent, JobId, ProfileId, Restored, SessionState, Settings,
-    WindowPlace,
+    TabId, TabSession, WindowPlace,
 };
 
 use crate::{
@@ -78,6 +82,10 @@ pub struct Workspace {
     sheet: Option<Sheet>,
     before_sheet: Option<FocusHandle>,
     results: Entity<ResultsPane>,
+    /// The database sessions of the tabs.
+    sessions: HashMap<TabId, TabSession>,
+    /// The app is about to end, or asks whether it may.
+    leaving: bool,
     columns: Entity<ResizableState>,
     halves: Entity<ResizableState>,
     session: SessionState,
@@ -132,7 +140,11 @@ impl Workspace {
             cx.subscribe_in(&tabs, window, |this, _, event, window, cx| {
                 match event {
                     TabsEvent::Changed => this.remember(window, cx),
-                    TabsEvent::Front => this.use_connection(cx),
+                    TabsEvent::Front => {
+                        this.show_results(cx);
+                        this.use_connection(cx);
+                    }
+                    TabsEvent::Closed(tab) => this.tab_closed(*tab, cx),
                     TabsEvent::Tell(text) => this.tell(text.clone(), cx),
                 }
                 this.ask_about_tab(window, cx);
@@ -140,6 +152,8 @@ impl Workspace {
             }),
         ];
         watching.extend(Self::watch_connections(&connections, &tree, window, cx));
+        let results = cx.new(ResultsPane::new);
+        watching.extend(Self::watch_runs(&results, window, cx));
         window.on_window_should_close(cx, |window, cx| {
             // The app is its window.
             window.dispatch_action(Box::new(Quit), cx);
@@ -158,7 +172,9 @@ impl Workspace {
             questions: VecDeque::new(),
             sheet: None,
             before_sheet: None,
-            results: cx.new(ResultsPane::new),
+            results,
+            sessions: HashMap::new(),
+            leaving: false,
             columns,
             halves,
             session,
@@ -314,7 +330,7 @@ impl Workspace {
         Backend::finish(cx, commands)
     }
 
-    fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Self>) {
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let written = self.write_everything(cx);
         cx.spawn_in(window, async move |_, cx| {
             // A disk that does not answer must not keep the app open forever.
@@ -632,6 +648,7 @@ impl Render for Workspace {
             .line_height(relative(1.4))
             .on_action(cx.listener(Self::show_palette))
             .on_action(cx.listener(Self::quit))
+            .map(|root| self.run_actions(root, window, cx))
             .on_action(cx.listener(Self::show_closed))
             .map(|root| self.tab_actions(root, cx))
             .map(|root| self.connection_actions(root, cx))

@@ -41,6 +41,8 @@ pub struct SampleState {
     /// What statements answer, by their exact text. Others change nothing and
     /// return nothing.
     pub answers: HashMap<String, SampleAnswer>,
+    /// It does not stop statements that are cancelled.
+    pub stubborn: bool,
     /// Every statement that has arrived.
     pub ran: Vec<String>,
 }
@@ -193,7 +195,7 @@ impl Engine for SampleServer {
             info,
             in_transaction: false,
             schema: spec.default_schema.clone(),
-            cancel: Arc::new(Cancel { running: Mutex::default(), stop }),
+            cancel: Arc::new(Cancel { server: self.clone(), running: Mutex::default(), stop }),
             stopped,
         }))
     }
@@ -209,6 +211,7 @@ struct SampleSession {
 }
 
 struct Cancel {
+    server: SampleServer,
     running: Mutex<Option<RunId>>,
     stop: async_channel::Sender<()>,
 }
@@ -216,6 +219,10 @@ struct Cancel {
 #[async_trait]
 impl Canceller for Cancel {
     async fn cancel(&self, run: RunId) -> Result<(), DbError> {
+        if self.server.with(|state| state.stubborn) {
+            let error = DbError::new(Stage::Statement, "The statement still runs.");
+            return Err(error.with_kind(ErrorKind::StillRunning));
+        }
         if *lock(&self.running) == Some(run) {
             let _ = self.stop.try_send(());
         }
