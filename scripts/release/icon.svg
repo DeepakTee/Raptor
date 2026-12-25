@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Three claw marks across rows of a table. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#1f2430"/>
+  <g fill="#39425a">
+    <rect x="212" y="300" width="600" height="44" rx="22"/>
+    <rect x="212" y="424" width="600" height="44" rx="22"/>
+    <rect x="212" y="548" width="600" height="44" rx="22"/>
+    <rect x="212" y="672" width="600" height="44" rx="22"/>
+  </g>
+  <g fill="#7fb0ff">
+    <path d="M420 232 C400 420 350 620 262 790 C300 640 330 430 420 232 Z" stroke="#1f2430" stroke-width="28" paint-order="stroke"/>
+    <path d="M590 212 C570 420 510 650 412 826 C456 660 490 430 590 212 Z" stroke="#1f2430" stroke-width="28" paint-order="stroke"/>
+    <path d="M760 232 C740 420 690 620 582 790 C626 640 660 430 760 232 Z" stroke="#1f2430" stroke-width="28" paint-order="stroke"/>
+  </g>
+</svg>

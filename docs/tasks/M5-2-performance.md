@@ -34,4 +34,10 @@ Changing a target to make it pass.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built: `scripts/measure/run.sh` for every row of the table, `crates/ui/examples/measure_window.rs` for a real window, and the front end without a window in `crates/app/tests/headless/`. Numbers: `docs/reports/M5-performance.md`.
+
+All targets pass except one that is open: scrolling at 60 frames per second in a visible window. The app's own work fits (10.8 ms at worst of 16.7 ms), but frames waited for the graphics system while a video was playing. It needs a run on a quiet Mac. Typing and idle memory pass narrowly.
+
+Not done: the optional comparison with DataGrip.
+
+For other tasks: `raptor-ui` has a feature `profiler`, only for measuring.

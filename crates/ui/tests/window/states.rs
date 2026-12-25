@@ -94,8 +94,10 @@ fn every_action_is_in_the_palette_somewhere() {
     }
     for entry in actions::ENTRIES {
         let name = entry.name.trim_end_matches('…');
-        // The palette does not offer itself.
-        assert!(name == "Command Palette" || found.contains(name), "{name}");
+        // The palette does not offer itself, and only a release has a page.
+        let absent = name == "Command Palette"
+            || entry.place == actions::Place::Help && actions::RELEASES.is_none();
+        assert!(absent || found.contains(name), "{name}");
     }
 }
 

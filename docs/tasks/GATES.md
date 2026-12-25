@@ -73,12 +73,19 @@ Always: format, `clippy`, tests, `cargo deny` and `scripts/check-arch.sh` pass; 
 - Cancel: `SELECT SLEEP(60)` ends within 1 second, tested through the window on 8.0, 8.4 and 9.7, and the session keeps its variables.
 - Race and memory cap: 1,000 cancels on each version, and the session answers after the cap.
 - Transactions, exact values and the limit of 500: tested through the window with real servers (`crates/ui/tests/lab/`).
-- Scrolling: 2.93 ms of the main thread for a frame at the 95th percentile with 100,000 rows of 12 columns, against 16.7 ms. Measured without a screen. M0 measured the same table in a visible window at about 144 frames per second.
+- Scrolling: 2.93 ms of the main thread for a frame at the 95th percentile with 100,000 rows of 12 columns, against 16.7 ms. Measured without a screen. M0 measured the same table in a visible window at about 144 frames per second. **Later the same day** M5-2 measured this grid in a visible window and saw late frames while a video was playing, so this target is open again there.
 - Added query time: 0.64 ms at the 95th percentile for `SELECT 1`, against 20 ms.
 
 ## M5: finish
-- [ ] Every PRD state is designed in both themes; a new theme file works without a rebuild
+- [x] Every PRD state is designed in both themes; a new theme file works without a rebuild
 - [ ] All performance targets pass on the owner's M3 Pro (`DECISIONS.md` entry 8)
-- [ ] A test-only front end runs a query through `app` with no window
+- [x] A test-only front end runs a query through `app` with no window
 - [ ] A signed, notarized app installs on a clean Mac
-- [ ] The README covers setup, building and known limits
+- [x] The README covers setup, building and known limits
+
+**Result: open, 25 Dec 2026.** Everything that can be done without the owner is done. Details: `docs/reports/M5-states.md`, `docs/reports/M5-performance.md` and the report of M5-3.
+
+- States and themes: all ten states in both themes, drawn for the owner to review. A new theme file works without a build, which a test covers.
+- Performance: nine of ten rows pass. Scrolling in a visible window has late frames while other programs use the graphics chip, and needs a run on a quiet Mac: `scripts/measure/run.sh window`.
+- Front end without a window: passes with a server in memory and with MySQL 8.0, 8.4 and 9.7.
+- Signed app: needs the owner's Apple Developer membership and a clean Mac.

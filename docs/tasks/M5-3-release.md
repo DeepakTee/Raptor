@@ -35,4 +35,14 @@ Publishing. The owner decides on license, trademark check and making the reposit
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built: `scripts/release/build.sh` makes `Raptor.app` and a disk image, with an icon, the hardened runtime and the licenses of 3rd-party software. It signs and notarizes when it is given an identity. `.github/workflows/release.yml` does this for a tag. Also `README.md`, `EXTENDING.md` and the Help item.
+
+Checked: the app from the disk image starts on the owner's Mac (macOS 26.5.1) with an empty home folder. Program 35 MB, disk image 16 MB. It contains no path of the Mac that built it.
+
+History search over all 28 commits: no secrets, tokens, private keys, company names or real hosts. **Every commit carries the owner's personal email address**, which becomes public with the repository.
+
+Open, and needs the owner:
+
+- A Developer ID certificate. Until then the app is signed only for the Mac that built it, and other Macs refuse it. Signing, notarizing and the release workflow have never run.
+- A clean Mac, and one with macOS 15.
+- The license, the app's identifier (`DECISIONS.md` entry 107) and whether the email address stays in the history.

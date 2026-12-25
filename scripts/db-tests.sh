@@ -17,4 +17,4 @@ if [ -z "$(docker ps -q --filter label=com.docker.compose.project=raptor-testlab
 fi
 cargo test --locked -p raptor-db -p raptor-app -p raptor-cli -p raptor-ui \
     --features raptor-db/db-tests,raptor-app/db-tests,raptor-cli/db-tests,raptor-ui/db-tests \
-    --test lab --test connection_failures "$@"
+    --test lab --test connection_failures --test headless "$@"

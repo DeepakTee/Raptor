@@ -64,12 +64,16 @@ The single record of what is done. If asked to "continue", start here.
 ## M5: finish
 
 - [x] [M5-1: States, themes and accessibility](docs/tasks/M5-1-polish.md) (after M4 gate)
-- [~] [M5-2: Performance and architecture proof](docs/tasks/M5-2-performance.md) (after M4 gate)
-- [ ] [M5-3: Release and docs](docs/tasks/M5-3-release.md) (after M5-1, M5-2)
+- [x] [M5-2: Performance and architecture proof](docs/tasks/M5-2-performance.md) (after M4 gate)
+- [~] [M5-3: Release and docs](docs/tasks/M5-3-release.md) (after M5-1, M5-2)
+  Blocked: a signed app needs the owner's Apple Developer membership and a clean Mac. Everything else is done.
 - [ ] **M5 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ## Owner
 
 - [ ] Choose a license, before the first public commit
-- [ ] Get an Apple Developer membership, before M5-3
+- [ ] Get an Apple Developer membership, to finish M5-3
+- [ ] Look at every state in [M5-states.md](docs/reports/M5-states.md) and comment
+- [ ] Close other programs and run `scripts/measure/run.sh window`, to settle the scrolling target
+- [ ] Before the repository is public: confirm the app's identifier (`DECISIONS.md` entry 107), and decide whether your email address may stay in the history
 - [ ] Use Raptor for all MySQL query work for two weeks, after the M5 gate

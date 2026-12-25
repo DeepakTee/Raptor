@@ -22,6 +22,8 @@ pub enum Place {
     Query,
     /// Connections and schemas.
     Connection,
+    /// About the app itself.
+    Help,
 }
 
 /// One action.
@@ -152,7 +154,17 @@ entries! {
     CopyName, "Copy Name", Connection, [];
     /// Shows the comment and definition of what is selected in the tree.
     ShowDetails, "Show Details", Connection, [];
+
+    /// Opens the page with all versions. The app never looks by itself.
+    OpenReleases, "Check for New Versions", Help, [];
 }
+
+/// The page with all versions. Only a release knows it
+/// (`scripts/release/build.sh`); other builds leave the action out.
+pub const RELEASES: Option<&str> = match option_env!("RAPTOR_RELEASES_URL") {
+    Some(url) if !url.is_empty() => Some(url),
+    _ => None,
+};
 
 /// The entry of an action.
 pub fn entry(action: &dyn Action) -> Option<&'static Entry> {
@@ -199,6 +211,9 @@ pub fn install(cx: &mut App) {
             }
         }
     }
+    if let Some(page) = RELEASES {
+        cx.on_action(move |_: &OpenReleases, cx| cx.open_url(page));
+    }
     cx.set_menus(menus());
 }
 
@@ -224,14 +239,18 @@ fn menus() -> Vec<Menu> {
         MenuItem::separator(),
     ];
     edit.extend(group(Place::Edit));
-    vec![
+    let mut menus = vec![
         Menu::new(PRODUCT_NAME).items(group(Place::App)),
         Menu::new("File").items(group(Place::File)),
         Menu::new("Edit").items(edit),
         Menu::new("View").items(group(Place::View)),
         Menu::new("Query").items(group(Place::Query)),
         Menu::new("Connection").items(group(Place::Connection)),
-    ]
+    ];
+    if RELEASES.is_some() {
+        menus.push(Menu::new("Help").items(group(Place::Help)));
+    }
+    menus
 }
 
 #[cfg(test)]

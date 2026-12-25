@@ -1,0 +1,62 @@
+name: Release
+
+# Builds a signed disk image for a tag such as v0.1.0 and keeps it as an
+# artifact of this run. The owner publishes it by hand.
+#
+# Needs the environment "release" with these secrets:
+#   CERTIFICATE            Developer ID Application certificate, .p12 in base64
+#   CERTIFICATE_PASSWORD   its password
+#   SIGN_AS                the certificate's name
+#   NOTARY_KEY             App Store Connect API key, .p8 in base64
+#   NOTARY_KEY_ID, NOTARY_ISSUER
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Signed disk image
+    runs-on: macos-15 # Apple silicon
+    environment: release
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Prepare signing
+        env:
+          CERTIFICATE: ${{ secrets.CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          keychain=$RUNNER_TEMP/release.keychain-db
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 5400 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 --decode <<<"$CERTIFICATE" >"$RUNNER_TEMP/certificate.p12"
+          base64 --decode <<<"$NOTARY_KEY" >"$RUNNER_TEMP/notary.p8"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          xcrun notarytool store-credentials raptor --keychain "$keychain" \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+          rm "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
+      - run: scripts/release/build.sh
+        env:
+          SIGN_AS: ${{ secrets.SIGN_AS }}
+          NOTARY_PROFILE: raptor
+          NOTARY_KEYCHAIN: ${{ runner.temp }}/release.keychain-db
+          RELEASES_URL: ${{ github.server_url }}/${{ github.repository }}/releases
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Raptor
+          path: target/release-app/*.dmg
+          if-no-files-found: error

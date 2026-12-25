@@ -1,0 +1,85 @@
+# Raptor
+
+A native SQL client for MySQL 8.0 and later, for Macs with Apple silicon. It is written in Rust and built around two things: autocomplete that knows your schema, and speed.
+
+![Raptor with a query and its result](docs/reports/images/states/limited-result-light.png)
+
+- **Autocomplete** for tables, columns, aliases, subqueries and whole `JOIN` conditions from foreign keys. It works while you type and also while a schema is still loading.
+- **Connections**, direct or through SSH, with TLS. Paste a `jdbc:mysql://` or `mysql://` address to fill in the form.
+- **Queries in `.sql` tabs** that survive a crash, each with its own database session and transaction.
+- **Results** in a grid for hundreds of thousands of rows. Copy as text, CSV or `INSERT`, or export as CSV.
+- **Caution with writes.** Raptor asks before an `UPDATE` or `DELETE` without `WHERE`, refuses writes on connections that you mark read-only, and never runs a statement again by itself.
+
+It is not finished: there is no download yet. It has been tested on one Mac, with macOS 26.
+
+## Build it
+
+You need a Mac with Apple silicon, macOS 15 or later, the Command Line Tools (`xcode-select --install`) and [rustup](https://rustup.rs). Rust itself installs on the first build, in the version that `rust-toolchain.toml` names. With Homebrew's `rustup`, put its folder first in the path:
+
+```bash
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+```
+
+Then make the app:
+
+```bash
+scripts/release/build.sh
+open target/release-app/Raptor.app
+```
+
+Move `Raptor.app` to your Applications folder to keep it. An app that you built yourself is signed only for your Mac. To run without making an app, use `cargo run --release -p raptor-ui`.
+
+## First steps
+
+1. Choose **New Connection**, paste an address or fill in the form, and press **Test Connection**, then **Save**.
+2. Write a query. Suggestions open by themselves; `⌃Space` or `⌥Esc` opens them at any time.
+3. `⌘↩` runs the statement under the cursor, or the selection. `⌘.` cancels it.
+
+| Action | Shortcut |
+| --- | --- |
+| Every command | `⇧⌘P` |
+| Run the statement / the whole file | `⌘↩` / `⇧⌘↩` |
+| Cancel | `⌘.` |
+| Go to table | `⌘P` |
+| Schema / editor / results | `⌘1` / `⌘2` / `⌘3` |
+| New tab / close / reopen | `⌘T` / `⌘W` / `⇧⌘T` |
+| Choose connection / schema | `⌘K` / `⇧⌘K` |
+| Refresh schema | `⌘R` |
+| Show or hide the schema tree | `⌘B` |
+
+There is also a command line tool, which prints suggestions and results: `cargo run -p raptor-cli -- --help`.
+
+## Your data
+
+- **Passwords** are in the macOS Keychain, never in files. Raptor sends nothing to anybody but your servers: no telemetry and no search for updates.
+- **Not encrypted on disk:** the schema cache, scratch files and the text of closed tabs. Anybody who can read your user folder can read them. They can contain table names, comments and whatever you typed. For the cache, turn off **Keep table and column names on this Mac** in the connection's form. Use FileVault for the rest.
+- **Logs** contain error codes and times, but no SQL, values, hosts or user names.
+
+| What | Where |
+| --- | --- |
+| Connections, settings, themes | `~/Library/Application Support/Raptor/config` |
+| Scratch files, closed tabs, session | `~/Library/Application Support/Raptor/data` |
+| Schema cache | `~/Library/Caches/Raptor` |
+| Logs | `~/Library/Logs/Raptor` |
+
+To remove Raptor, delete the app, these folders, and the entries named Raptor in Keychain Access.
+
+## Known limits
+
+- MySQL 8.0, 8.4 and 9.7 are tested. MariaDB and older versions are not supported.
+- Results cannot be edited. There is no SQL formatter and there are no charts.
+- A result is kept in memory, up to 1 GB for all tabs together. Then Raptor stops loading and asks.
+- After a lost connection, open transactions, temporary tables and session variables are gone. Raptor says so and connects again with the next run.
+- When an app that you built yourself changes, macOS asks again whether it may read its Keychain entries.
+- Not tested: macOS 15, VoiceOver, input methods for languages such as Japanese, and files on network drives.
+
+## More
+
+- [Themes](docs/themes/README.md): how to write one
+- [EXTENDING.md](EXTENDING.md): adding an engine, a way to connect, or a schema detail
+- [docs/testing.md](docs/testing.md): the tests and the database lab
+- [docs/PRD.md](docs/PRD.md) and [docs/TRD.md](docs/TRD.md): what it should do, and how
+
+## License
+
+Not decided yet. Until there is a license, the code may be read but not reused, and contributions cannot be accepted. Software by others that is part of the app keeps its own licenses. The app lists them in `Contents/Resources/Third-Party Licenses.txt`.

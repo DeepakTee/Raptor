@@ -119,6 +119,11 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 105. **When the focus disappears, the editor gets it.** Otherwise no shortcut would work until the next click (M5-1).
 106. **After a lost connection, the message says that the statement may have taken effect.** The server may have finished it, and nobody can know (RUN-7, M5-1).
 
+107. **The app's identifier is `app.raptor.Raptor`** (M5-3). Changing it after the first release would make macOS treat it as another app, so the owner should confirm it before.
+108. **"Check for New Versions" exists only in a release**, which is told the page's address when it is built. The repository has no address yet, and a wrong link would be worse than none (M5-3).
+109. **Third-party licenses are a text file inside the app**, made at build time from what each package brings along (M5-3).
+110. **A release from CI is an artifact, not a published release.** Publishing is the owner's step (M5-3).
+
 ## Open for the owner
 
 - License. Needed before the first public commit.

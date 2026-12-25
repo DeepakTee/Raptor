@@ -3,11 +3,12 @@
 | Command | Covers | Needs |
 | --- | --- | --- |
 | `scripts/check.sh` | Format, architecture, `clippy`, all tests except the database ones, `cargo deny` | Nothing |
-| `scripts/db-tests.sh` | Sessions, tunnels, connection failures and the command-line tool, on MySQL 8.0, 8.4 and 9.7 | Docker |
+| `scripts/db-tests.sh` | Sessions, tunnels, connection failures, the command-line tool, the window and a front end without one, on MySQL 8.0, 8.4 and 9.7 | Docker |
+| `scripts/measure/run.sh` | Every performance target | A quiet Mac with a screen, and Docker |
 | `scripts/instructions.sh` | CPU instructions of completion and splitting | Docker, or Linux on arm64 with `valgrind` |
 | `scripts/fuzz.sh` | Random input for the pure parsers | A nightly compiler and `cargo-fuzz` |
 
-GitHub runs the first, third and fourth. The database tests run only on the owner's Mac, because GitHub's hosted Macs cannot run containers.
+GitHub runs the first and the last two. The database tests run only on the owner's Mac, because GitHub's hosted Macs cannot run containers.
 
 ## The lab
 

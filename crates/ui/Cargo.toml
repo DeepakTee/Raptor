@@ -16,10 +16,16 @@ toml.workspace = true
 [features]
 # Tests that need the lab: scripts/db-tests.sh
 db-tests = []
+# Records when frames are drawn, for the example `measure_window`.
+profiler = ["gpui-kit/profiler"]
 
 [[test]]
 name = "lab"
 required-features = ["db-tests"]
+
+[[example]]
+name = "measure_window"
+required-features = ["profiler"]
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
