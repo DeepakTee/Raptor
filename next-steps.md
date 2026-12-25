@@ -88,9 +88,10 @@ Asked for by the owner. See `DECISIONS.md` entries 120 to 132.
 
 ## Owner
 
-- [ ] Choose a license, before the first public commit
+- [x] Choose a license (`DECISIONS.md` entry 143)
+- [ ] Before selling: settle any claim of the employer in writing, let a lawyer read the licenses, check the name for trademarks, and decide how a paid license is sold
 - [ ] Get an Apple Developer membership, to finish M5-3
 - [ ] Look at every state in [M5-states.md](docs/reports/M5-states.md) and comment
 - [ ] Close other programs and run `scripts/measure/run.sh window`, to settle the scrolling target
-- [ ] Before the repository is public: confirm the app's identifier (`DECISIONS.md` entry 107), and decide whether your email address may stay in the history
+- [ ] Before the repository is public: confirm the app's identifier (`DECISIONS.md` entry 107)
 - [ ] Use Raptor for all MySQL query work for two weeks, after the M5 gate

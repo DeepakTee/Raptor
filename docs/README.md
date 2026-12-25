@@ -20,11 +20,10 @@ The rules are in [CLAUDE.md](../CLAUDE.md) and the reasons in the [TRD](TRD.md).
 
 ## Where it stands
 
-Everything planned for version 1 is built. The last gate, M5, is open because of four things that need the owner:
+Everything planned for version 1 is built. The last gate, M5, is open because of three things that need the owner:
 
 - a signed app, which needs an Apple Developer membership and a clean Mac
 - the scrolling target, which needs a measurement on a quiet Mac
-- a license
 - the two weeks of daily use
 
 [next-steps.md](../next-steps.md) has the exact state.

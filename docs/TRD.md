@@ -419,7 +419,7 @@ The editor component remains the largest risk, followed by relying on the MySQL 
 
 - [ ] Should there be a “verify certificate authority only” TLS mode? Default: no; use full verification.
 - [ ] Is the 30-minute idle session limit acceptable? Default: yes, adjustable per profile.
-- [ ] The license is still open. Decided: the owner owns the code and may use it at work, and the product name is Raptor.
+- [x] The license is decided (`DECISIONS.md` entry 143). The owner owns the code and may use it at work, and the product name is Raptor.
 
 ## Sources
 

@@ -17,7 +17,7 @@ Six decisions are fixed:
 - **MySQL 8.0 and later, and PostgreSQL 9.0 and later.** At first this was MySQL only. Build no further engine in version 1, and keep the code of each engine behind the interfaces in Built to extend.
 - **Every tab is a `.sql` file** that the user can Save As.
 - **Autocomplete everywhere**, driven by introspection of the connected server.
-- **Open source.** The repository will be public, so keep company names, hosts, schemas and data out of it.
+- **Public source, not open source.** Noncommercial use is free, use for work is paid, and distribution is not allowed (`DECISIONS.md` entry 143). The repository will be public, so keep company names, hosts, schemas and data out of it.
 
 When requirements conflict, choose in this order: never lose the user’s work or data, correct suggestions, speed, looks, extra features.
 
@@ -459,7 +459,7 @@ The agent can start with the defaults below. Changing them later costs more.
 
 - [x] **Who owns the code?** Decided: the owner does.
 - [x] **May this client be used on the employer’s databases?** Decided: yes, by the owner. Implementing agents still use local test databases only.
-- [ ] **Which license?** Choose before the first public commit; public code without a license is not open source. Default: hold outside contributions until a license and contributor agreement are in place, so relicensing stays possible.
+- [x] **Which license?** Decided: PolyForm Strict 1.0.0 with a permission for one's own changes, and a paid license for work (`DECISIONS.md` entry 143). Outside contributions wait for a contributor agreement.
 - [x] **Product name?** Decided: Raptor, kept in one constant. Check trademarks and domains before release.
 - [ ] **Oldest macOS version?** Decided: the lowest version the chosen libraries support. The UI library documents macOS 15; Milestone 0 confirms it.
 - [ ] **Apple Developer membership?** Needed to sign and notarize the public download. Not needed to build and run locally.

@@ -89,4 +89,6 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 
 ## License
 
-Not decided yet. Until there is a license, the code may be read but not reused, and contributions cannot be accepted. Software by others that is part of the app keeps its own licenses. The app lists them in `Contents/Resources/Third-Party Licenses.txt`.
+Raptor is free for personal and other noncommercial use, and you may change it for yourself. **Using it for work at a company needs a paid license**, which is not on sale yet. Nobody may sell it or pass it on, changed or unchanged. The terms are in [LICENSE.md](LICENSE.md): the PolyForm Strict License 1.0.0, with a permission for your own changes added. The source is public, but this is not an open-source license. Pull requests cannot be accepted yet, because there is no agreement for contributors.
+
+Software by others that is part of the app keeps its own licenses. The app lists them in `Contents/Resources/Third-Party Licenses.txt`.

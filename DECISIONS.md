@@ -164,7 +164,15 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 
 140. **The branch `postgres` went into `master`** on 25 Dec 2026, as the owner decided. This replaces the part of entry 120 that keeps `master` as it was for the two-week trial.
 
+## License and identity
+
+141. **The license is PolyForm Internal Use 1.0.0, with a permission for personal use added** (owner, 25 Dec 2026). People may use Raptor and change it for themselves, but not sell or distribute it. This is not open source, which replaces that decision in the PRD. Pull requests wait for a contributor agreement.
+142. **Commits carry GitHub's no-reply address** (owner, 25 Dec 2026). The history was rewritten once for this, before the repository was public, so older commit ids no longer exist.
+143. **Raptor is free for noncommercial use and paid for work** (owner, 26 Dec 2026), because it is meant to earn money. The license is PolyForm Strict 1.0.0, with a permission for one's own changes added. This replaces the license of entry 141, under which companies could use it for free. The rest of that entry stands. The owner, who holds the rights, needs no license.
+
 ## Open for the owner
 
-- License. Needed before the first public commit.
+- How a paid license is sold, its terms and its price. A lawyer should read both licenses first.
+- Whether the owner's employer has a claim to side projects. Settle it in writing before selling.
+- Trademark check of the name, before release.
 - Apple Developer membership, needed for `M5-3`.
