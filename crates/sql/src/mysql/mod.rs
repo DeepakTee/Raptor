@@ -3,9 +3,9 @@
 mod classify;
 mod complete; // M1-7
 mod lexer;
-mod parser; // M1-5
+mod parser;
 mod quote;
-mod scope; // M1-5
+mod scope;
 mod split;
 mod words;
 
@@ -42,6 +42,18 @@ impl MySql {
             ignore_space: settings.has_mode("IGNORE_SPACE"),
         }
     }
+
+    /// Describes what fits at the cursor and which names it can see, for
+    /// debugging. Shows names from the text, so never log it (SEC-2).
+    pub fn describe_scope(
+        &self,
+        text: &str,
+        cursor: usize,
+        current_schema: Option<&str>,
+        catalog: &CatalogSnapshot,
+    ) -> String {
+        scope::describe(text, cursor, self, current_schema, catalog)
+    }
 }
 
 impl Default for MySql {
@@ -77,7 +89,7 @@ impl Language for MySql {
         }
     }
 
-    /// Finds nothing until M1-5.
+    /// Finds nothing until M1-7.
     fn diagnose(&self, _: &str, _: Option<&str>, _: &CatalogSnapshot) -> Vec<Diagnostic> {
         Vec::new()
     }

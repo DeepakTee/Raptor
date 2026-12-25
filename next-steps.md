@@ -26,7 +26,7 @@ The single record of what is done. If asked to "continue", start here.
 - [x] [M1-2: Catalog](docs/tasks/M1-2-catalog.md) (after M1-1)
 - [x] [M1-3: Lexer, splitter and classifier](docs/tasks/M1-3-lexer.md) (after M1-1)
 - [x] [M1-4: Completion test cases](docs/tasks/M1-4-completion-cases.md) (after M1-1)
-- [ ] [M1-5: Parser and scope](docs/tasks/M1-5-parser-scope.md) (after M1-2, M1-3)
+- [x] [M1-5: Parser and scope](docs/tasks/M1-5-parser-scope.md) (after M1-2, M1-3)
 - [ ] [M1-6: App service and command-line tool](docs/tasks/M1-6-app-cli.md) (after M1-2)
 - [ ] [M1-7: Suggestions and ranking](docs/tasks/M1-7-suggestions.md) (after M1-4, M1-5)
 - [ ] [M1-8: Fuzzing and benchmarks](docs/tasks/M1-8-fuzz-bench.md) (after M1-6, M1-7)

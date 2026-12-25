@@ -1,0 +1,718 @@
+# Written by the test `every_construct_is_understood_cut_off_at_every_token`.
+
+SELECT c.id, o.total amt FROM customers c JOIN orders AS o ON o.customer_id = c.id
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+          SELECT c| at: value in select list, first · typed: c · sees: nothing [select]
+         SELECT c.| at: value in select list, first · of: c · sees: nothing [select]
+       SELECT c.id| at: value in select list, first · typed: id · of: c · sees: nothing [select]
+     SELECT c.id, | at: value in select list · sees: nothing [select]
+    SELECT c.id, o| at: value in select list · typed: o · sees: nothing [select]
+   SELECT c.id, o.| at: value in select list · of: o · sees: nothing [select]
+ECT c.id, o.total | at: after value in select list · sees: nothing [select]
+c.id, o.total amt | at: after item in select list · sees: nothing [select]
+ o.total amt FROM | at: table · sees: nothing [select]
+mt FROM customers | at: after table · sees: customers (id, name, email) [select]
+ FROM customers c | at: after alias · sees: c = customers (id, name, email) [select]
+ customers c JOIN | at: joined table · sees: c = customers (id, name, email) [select]
+ers c JOIN orders | at: after table without condition · sees: c = customers (id, name, email), orders (id, customer_id, status, total, created_at) [select]
+ c JOIN orders AS | at: new name · sees: c = customers (id, name, email), orders (id, customer_id, status, total, created_at) [select]
+ JOIN orders AS o | at: after alias without condition · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+IN orders AS o ON | at: value in ON, first · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+N orders AS o ON o| at: value in ON, first · typed: o · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+ orders AS o ON o.| at: value in ON, first · of: o = o = orders (id, customer_id, status, total, created_at) · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+ ON o.customer_id | at: after value in ON · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+N o.customer_id = | at: value in ON, for o.customer_id · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+ o.customer_id = c| at: value in ON, for o.customer_id · typed: c · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+o.customer_id = c.| at: value in ON, for o.customer_id · of: c = c = customers (id, name, email) · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+customer_id = c.id| at: value in ON, for o.customer_id · typed: id · of: c = c = customers (id, name, email) · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+
+SELECT * FROM orders o LEFT OUTER JOIN customers USING (id), products p
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+         SELECT * | at: after item in select list · sees: nothing [select]
+    SELECT * FROM | at: table · sees: nothing [select]
+ECT * FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+T * FROM orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [select]
+ROM orders o LEFT | at: join word · sees: o = orders (id, customer_id, status, total, created_at) [select]
+ders o LEFT OUTER | at: join word · sees: o = orders (id, customer_id, status, total, created_at) [select]
+o LEFT OUTER JOIN | at: joined table · sees: o = orders (id, customer_id, status, total, created_at) [select]
+ER JOIN customers | at: after table without condition · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [select]
+N customers USING | at: unknown · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [select]
+ customers USING (| at: common column · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [select] · common: id
+ustomers USING (id| at: common column · typed: id · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [select] · common: id
+stomers USING (id)| at: after table · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [select]
+omers USING (id), | at: table · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [select]
+NG (id), products | at: after table · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email), products (id, sku, name) [select]
+G (id), products p| at: after table · typed: p · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email), products (id, sku, name) [select]
+
+SELECT * FROM customers c JOIN (orders o JOIN order_items i ON i.order_id = o.id) ON 1
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+         SELECT * | at: after item in select list · sees: nothing [select]
+    SELECT * FROM | at: table · sees: nothing [select]
+ * FROM customers | at: after table · sees: customers (id, name, email) [select]
+ FROM customers c | at: after alias · sees: c = customers (id, name, email) [select]
+ customers c JOIN | at: joined table · sees: c = customers (id, name, email) [select]
+customers c JOIN (| at: table or query · sees: c = customers (id, name, email) [select]
+rs c JOIN (orders | at: after table · sees: c = customers (id, name, email), orders (id, customer_id, status, total, created_at) [select]
+ c JOIN (orders o | at: after alias · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+IN (orders o JOIN | at: joined table · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at) [select]
+ JOIN order_items | at: after table without condition · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at), order_items (id, order_id, product_id, qty) [select]
+OIN order_items i | at: after alias without condition · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+ order_items i ON | at: value in ON, first · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+order_items i ON i| at: value in ON, first · typed: i · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+rder_items i ON i.| at: value in ON, first · of: i = i = order_items (id, order_id, product_id, qty) · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+s i ON i.order_id | at: after value in ON · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+i ON i.order_id = | at: value in ON, for i.order_id · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+ ON i.order_id = o| at: value in ON, for i.order_id · typed: o · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+ON i.order_id = o.| at: value in ON, for i.order_id · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+ i.order_id = o.id| at: value in ON, for i.order_id · typed: id · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+.order_id = o.id) | at: after alias without condition · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+der_id = o.id) ON | at: value in ON, first · sees: c = customers (id, name, email), o = orders (id, customer_id, status, total, created_at), i = order_items (id, order_id, product_id, qty) [select]
+er_id = o.id) ON 1| at: nothing
+
+SELECT * FROM orders NATURAL JOIN billing.invoices
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+         SELECT * | at: after item in select list · sees: nothing [select]
+    SELECT * FROM | at: table · sees: nothing [select]
+ECT * FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+OM orders NATURAL | at: join word · sees: orders (id, customer_id, status, total, created_at) [select]
+ders NATURAL JOIN | at: joined table · sees: orders (id, customer_id, status, total, created_at) [select]
+TURAL JOIN billing| at: joined table · typed: billing · sees: orders (id, customer_id, status, total, created_at) [select]
+URAL JOIN billing.| at: joined table · of: billing · sees: orders (id, customer_id, status, total, created_at) [select]
+N billing.invoices| at: joined table · typed: invoices · of: billing · sees: orders (id, customer_id, status, total, created_at) [select]
+
+SELECT id FROM orders PARTITION (p0) AS o USE INDEX FOR JOIN (by_name) WHERE o.id = 1
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+        SELECT id | at: after value in select list · sees: nothing [select]
+   SELECT id FROM | at: table · sees: nothing [select]
+CT id FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+ orders PARTITION | at: unknown · sees: orders (id, customer_id, status, total, created_at) [select]
+orders PARTITION (| at: unknown
+ders PARTITION (p0| at: unknown · typed: p0
+rs PARTITION (p0) | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+PARTITION (p0) AS | at: new name · sees: orders (id, customer_id, status, total, created_at) [select]
+RTITION (p0) AS o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [select]
+ION (p0) AS o USE | at: unknown · sees: o = orders (id, customer_id, status, total, created_at) [select]
+0) AS o USE INDEX | at: unknown · sees: o = orders (id, customer_id, status, total, created_at) [select]
+S o USE INDEX FOR | at: unknown · sees: o = orders (id, customer_id, status, total, created_at) [select]
+SE INDEX FOR JOIN | at: unknown · sees: o = orders (id, customer_id, status, total, created_at) [select]
+E INDEX FOR JOIN (| at: unknown
+ FOR JOIN (by_name| at: unknown · typed: by_name
+OR JOIN (by_name) | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [select]
+N (by_name) WHERE | at: value in WHERE, first · sees: o = orders (id, customer_id, status, total, created_at) [select]
+ (by_name) WHERE o| at: value in WHERE, first · typed: o · sees: o = orders (id, customer_id, status, total, created_at) [select]
+(by_name) WHERE o.| at: value in WHERE, first · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at) [select]
+_name) WHERE o.id | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at) [select]
+ame) WHERE o.id = | at: value in WHERE, for o.id · sees: o = orders (id, customer_id, status, total, created_at) [select]
+me) WHERE o.id = 1| at: nothing
+
+SELECT DISTINCT status s, COUNT(*) AS n FROM orders WHERE total > 5 AND NOT status = 'new' GROUP BY s WITH ROLLUP HAVING n > 1 ORDER BY n DESC, s LIMIT 5 OFFSET 2
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+  SELECT DISTINCT | at: value in select list, first · sees: nothing [select]
+T DISTINCT status | at: after value in select list · sees: nothing [select]
+ DISTINCT status s| at: after value in select list · typed: s · sees: nothing [select]
+ISTINCT status s, | at: value in select list · sees: nothing [select]
+CT status s, COUNT| at: value in select list · typed: COUNT · sees: nothing [select]
+T status s, COUNT(| at: value in select list · sees: nothing [select]
+ status s, COUNT(*| at: after value in select list · sees: nothing [select]
+tatus s, COUNT(*) | at: after value in select list · sees: nothing [select]
+us s, COUNT(*) AS | at: new name · sees: nothing [select]
+ s, COUNT(*) AS n | at: after item in select list · sees: nothing [select]
+OUNT(*) AS n FROM | at: table · sees: nothing [select]
+ AS n FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+FROM orders WHERE | at: value in WHERE, first · sees: orders (id, customer_id, status, total, created_at) [select]
+rders WHERE total | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+ers WHERE total > | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+s WHERE total > 5 | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+ERE total > 5 AND | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+total > 5 AND NOT | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+ 5 AND NOT status | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+ AND NOT status = | at: value in WHERE, for status · sees: orders (id, customer_id, status, total, created_at) [select]
+OT status = 'new' | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+tus = 'new' GROUP | at: BY · sees: orders (id, customer_id, status, total, created_at) [select]
+ = 'new' GROUP BY | at: value in GROUP BY, first · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
+ 'new' GROUP BY s | at: after value in GROUP BY · sees: orders (id, customer_id, status, total, created_at) [select]
+' GROUP BY s WITH | at: unknown · sees: orders (id, customer_id, status, total, created_at) [select]
+ BY s WITH ROLLUP | at: after item in GROUP BY · sees: orders (id, customer_id, status, total, created_at) [select]
+ITH ROLLUP HAVING | at: value in HAVING, first · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
+H ROLLUP HAVING n | at: after value in HAVING · sees: orders (id, customer_id, status, total, created_at) [select]
+ROLLUP HAVING n > | at: value in HAVING · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
+LLUP HAVING n > 1 | at: after value in HAVING · sees: orders (id, customer_id, status, total, created_at) [select]
+AVING n > 1 ORDER | at: BY · sees: orders (id, customer_id, status, total, created_at) [select]
+NG n > 1 ORDER BY | at: value in ORDER BY, first · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
+ n > 1 ORDER BY n | at: after value in ORDER BY · sees: orders (id, customer_id, status, total, created_at) [select]
+ 1 ORDER BY n DESC| at: after value in ORDER BY · typed: DESC · sees: orders (id, customer_id, status, total, created_at) [select]
+ ORDER BY n DESC, | at: value in ORDER BY · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
+RDER BY n DESC, s | at: after value in ORDER BY · sees: orders (id, customer_id, status, total, created_at) [select]
+Y n DESC, s LIMIT | at: value in LIMIT, first · sees: orders (id, customer_id, status, total, created_at) [select]
+n DESC, s LIMIT 5 | at: after value in LIMIT · sees: orders (id, customer_id, status, total, created_at) [select]
+ s LIMIT 5 OFFSET | at: value in LIMIT · sees: orders (id, customer_id, status, total, created_at) [select]
+s LIMIT 5 OFFSET 2| at: nothing
+
+SELECT id FROM orders WHERE status IN ('new', 'paid') AND total BETWEEN 1 AND 2 FOR UPDATE
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+        SELECT id | at: after value in select list · sees: nothing [select]
+   SELECT id FROM | at: table · sees: nothing [select]
+CT id FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+FROM orders WHERE | at: value in WHERE, first · sees: orders (id, customer_id, status, total, created_at) [select]
+ders WHERE status | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+s WHERE status IN | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+ WHERE status IN (| at: value in WHERE, for status, or query · sees: orders (id, customer_id, status, total, created_at) [select]
+E status IN ('new'| at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+status IN ('new', | at: value in WHERE, for status · sees: orders (id, customer_id, status, total, created_at) [select]
+ IN ('new', 'paid'| at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+N ('new', 'paid') | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+new', 'paid') AND | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+'paid') AND total | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+AND total BETWEEN | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+D total BETWEEN 1 | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+tal BETWEEN 1 AND | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+l BETWEEN 1 AND 2 | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+TWEEN 1 AND 2 FOR | at: unknown · sees: orders (id, customer_id, status, total, created_at) [select]
+1 AND 2 FOR UPDATE| at: unknown · typed: UPDATE · sees: orders (id, customer_id, status, total, created_at) [select]
+
+SELECT RANK() OVER w, SUM(total) OVER (PARTITION BY status ORDER BY id) FROM orders WINDOW w AS (ORDER BY total)
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+       SELECT RANK| at: value in select list, first · typed: RANK · sees: nothing [select]
+      SELECT RANK(| at: value in select list · sees: nothing [select]
+    SELECT RANK() | at: after value in select list · sees: nothing [select]
+ELECT RANK() OVER | at: unknown
+LECT RANK() OVER w| at: unknown · typed: w
+CT RANK() OVER w, | at: value in select list · sees: nothing [select]
+RANK() OVER w, SUM| at: value in select list · typed: SUM · sees: nothing [select]
+ANK() OVER w, SUM(| at: value in select list · sees: nothing [select]
+ OVER w, SUM(total| at: value in select list · typed: total · sees: nothing [select]
+VER w, SUM(total) | at: after value in select list · sees: nothing [select]
+, SUM(total) OVER | at: unknown
+ SUM(total) OVER (| at: value in select list · sees: nothing [select]
+) OVER (PARTITION | at: BY · sees: nothing [select]
+VER (PARTITION BY | at: value in select list · sees: nothing [select]
+RTITION BY status | at: after value in select list · sees: nothing [select]
+N BY status ORDER | at: BY · sees: nothing [select]
+Y status ORDER BY | at: value in select list · sees: nothing [select]
+status ORDER BY id| at: value in select list · typed: id · sees: nothing [select]
+atus ORDER BY id) | at: after value in select list · sees: nothing [select]
+ORDER BY id) FROM | at: table · sees: nothing [select]
+Y id) FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+ROM orders WINDOW | at: new name · sees: orders (id, customer_id, status, total, created_at) [select]
+M orders WINDOW w | at: after item in WINDOW · sees: orders (id, customer_id, status, total, created_at) [select]
+rders WINDOW w AS | at: after item in WINDOW · sees: orders (id, customer_id, status, total, created_at) [select]
+ders WINDOW w AS (| at: value in WINDOW · sees: orders (id, customer_id, status, total, created_at) [select]
+INDOW w AS (ORDER | at: BY · sees: orders (id, customer_id, status, total, created_at) [select]
+OW w AS (ORDER BY | at: value in WINDOW · sees: orders (id, customer_id, status, total, created_at) [select]
+AS (ORDER BY total| at: value in WINDOW · typed: total · sees: orders (id, customer_id, status, total, created_at) [select]
+S (ORDER BY total)| at: after item in WINDOW · sees: orders (id, customer_id, status, total, created_at) [select]
+
+WITH t (a, b) AS (SELECT id, name FROM customers), u AS (SELECT a FROM t) SELECT * FROM u
+                  | at: statement start
+             WITH | at: new name
+           WITH t | at: unknown
+          WITH t (| at: new name
+         WITH t (a| at: new name · typed: a
+       WITH t (a, | at: new name
+      WITH t (a, b| at: new name · typed: b
+    WITH t (a, b) | at: unknown
+ WITH t (a, b) AS | at: unknown
+WITH t (a, b) AS (| at: query start
+(a, b) AS (SELECT | at: value in select list, first · sees: nothing [select]
+, b) AS (SELECT id| at: value in select list, first · typed: id · sees: nothing [select]
+b) AS (SELECT id, | at: value in select list · sees: nothing [select]
+ (SELECT id, name | at: after value in select list · sees: nothing [select]
+ECT id, name FROM | at: table · sees: nothing [select]
+ame FROM customers| at: table · typed: customers · sees: nothing [select]
+me FROM customers)| at: statement after WITH · ctes: t (a, b)
+ FROM customers), | at: new name · ctes: t (a, b)
+ROM customers), u | at: unknown · ctes: t (a, b)
+ customers), u AS | at: unknown · ctes: t (a, b)
+customers), u AS (| at: query start · ctes: t (a, b)
+rs), u AS (SELECT | at: value in select list, first · sees: nothing [select] · ctes: t (a, b)
+), u AS (SELECT a | at: after value in select list · sees: nothing [select] · ctes: t (a, b)
+AS (SELECT a FROM | at: table · sees: nothing [select] · ctes: t (a, b)
+S (SELECT a FROM t| at: table · typed: t · sees: nothing [select] · ctes: t (a, b)
+(SELECT a FROM t) | at: statement after WITH · ctes: u (a), t (a, b)
+ a FROM t) SELECT | at: value in select list, first · sees: nothing [select] · ctes: u (a), t (a, b)
+ FROM t) SELECT * | at: after item in select list · sees: nothing [select] · ctes: u (a), t (a, b)
+ t) SELECT * FROM | at: table · sees: nothing [select] · ctes: u (a), t (a, b)
+t) SELECT * FROM u| at: table · typed: u · sees: nothing [select] · ctes: u (a), t (a, b)
+
+WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n) SELECT i FROM n
+                  | at: statement start
+             WITH | at: new name
+   WITH RECURSIVE | at: new name
+ WITH RECURSIVE n | at: unknown · ctes: n (…)
+TH RECURSIVE n AS | at: unknown · ctes: n (…)
+H RECURSIVE n AS (| at: query start · ctes: n (…)
+SIVE n AS (SELECT | at: value in select list, first · sees: nothing [select] · ctes: n ()
+VE n AS (SELECT 1 | at: after value in select list · sees: nothing [select] · ctes: n (1)
+n AS (SELECT 1 AS | at: new name · sees: nothing [select] · ctes: n ()
+AS (SELECT 1 AS i | at: after item in select list · sees: nothing [select] · ctes: n (i)
+LECT 1 AS i UNION | at: query start · ctes: n (i)
+ 1 AS i UNION ALL | at: query start · ctes: n (i)
+ UNION ALL SELECT | at: value in select list, first · sees: nothing [select] · ctes: n (i)
+NION ALL SELECT i | at: after value in select list · sees: nothing [select] · ctes: n (i)
+ON ALL SELECT i + | at: value in select list · sees: nothing [select] · ctes: n (i)
+ ALL SELECT i + 1 | at: after value in select list · sees: nothing [select] · ctes: n (i)
+SELECT i + 1 FROM | at: table · sees: nothing [select] · ctes: n (i)
+ELECT i + 1 FROM n| at: table · typed: n · sees: nothing [select] · ctes: n (i)
+ECT i + 1 FROM n) | at: statement after WITH · ctes: n (i)
+ 1 FROM n) SELECT | at: value in select list, first · sees: nothing [select] · ctes: n (i)
+ FROM n) SELECT i | at: after value in select list · sees: nothing [select] · ctes: n (i)
+ n) SELECT i FROM | at: table · sees: nothing [select] · ctes: n (i)
+n) SELECT i FROM n| at: table · typed: n · sees: nothing [select] · ctes: n (i)
+
+SELECT x.a FROM (SELECT total, status FROM orders) AS x (a, b)
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+          SELECT x| at: value in select list, first · typed: x · sees: nothing [select]
+         SELECT x.| at: value in select list, first · of: x · sees: nothing [select]
+       SELECT x.a | at: after value in select list · sees: nothing [select]
+  SELECT x.a FROM | at: table · sees: nothing [select]
+ SELECT x.a FROM (| at: table or query · sees: nothing [select]
+ x.a FROM (SELECT | at: value in select list, first · sees: nothing [select]
+FROM (SELECT total| at: value in select list, first · typed: total · sees: nothing [select]
+OM (SELECT total, | at: value in select list · sees: nothing [select]
+ECT total, status | at: after value in select list · sees: nothing [select]
+otal, status FROM | at: table · sees: nothing [select]
+status FROM orders| at: table · typed: orders · sees: nothing [select]
+atus FROM orders) | at: after table · sees: query (total, status) [select]
+s FROM orders) AS | at: new name · sees: query (total, status) [select]
+FROM orders) AS x | at: after alias · sees: x = query (total, status) [select]
+ROM orders) AS x (| at: new name · sees: x = query (total, status) [select]
+OM orders) AS x (a| at: new name · typed: a · sees: x = query (total, status) [select]
+ orders) AS x (a, | at: new name · sees: x = query (a) [select]
+orders) AS x (a, b| at: new name · typed: b · sees: x = query (a) [select]
+rders) AS x (a, b)| at: after alias · sees: x = query (a, b) [select]
+
+SELECT * FROM customers c, LATERAL (SELECT total FROM orders o WHERE o.id = c.id) x
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+         SELECT * | at: after item in select list · sees: nothing [select]
+    SELECT * FROM | at: table · sees: nothing [select]
+ * FROM customers | at: after table · sees: customers (id, name, email) [select]
+* FROM customers c| at: after table · typed: c · sees: customers (id, name, email) [select]
+FROM customers c, | at: table · sees: c = customers (id, name, email) [select]
+tomers c, LATERAL | at: unknown · sees: c = customers (id, name, email) [select]
+omers c, LATERAL (| at: query start · sees: c = customers (id, name, email) [select]
+, LATERAL (SELECT | at: value in select list, first · sees: nothing [select] · outer: c = customers (id, name, email) [select]
+RAL (SELECT total | at: after value in select list · sees: nothing [select] · outer: c = customers (id, name, email) [select]
+SELECT total FROM | at: table · sees: nothing [select] · outer: c = customers (id, name, email) [select]
+total FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+tal FROM orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+OM orders o WHERE | at: value in WHERE, first · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+M orders o WHERE o| at: value in WHERE, first · typed: o · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ orders o WHERE o.| at: value in WHERE, first · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ders o WHERE o.id | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+rs o WHERE o.id = | at: value in WHERE, for o.id · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+s o WHERE o.id = c| at: value in WHERE, for o.id · typed: c · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ o WHERE o.id = c.| at: value in WHERE, for o.id · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ WHERE o.id = c.id| at: value in WHERE, for o.id · typed: id · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+HERE o.id = c.id) | at: after table · sees: c = customers (id, name, email), query (total) [select]
+ERE o.id = c.id) x| at: after table · typed: x · sees: c = customers (id, name, email), query (total) [select]
+
+SELECT j.a FROM JSON_TABLE('[1]', '$[*]' COLUMNS (a INT PATH '$')) j
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+          SELECT j| at: value in select list, first · typed: j · sees: nothing [select]
+         SELECT j.| at: value in select list, first · of: j · sees: nothing [select]
+       SELECT j.a | at: after value in select list · sees: nothing [select]
+  SELECT j.a FROM | at: table · sees: nothing [select]
+.a FROM JSON_TABLE| at: table · typed: JSON_TABLE · sees: nothing [select]
+a FROM JSON_TABLE(| at: value in FROM · sees: nothing [select]
+M JSON_TABLE('[1]'| at: after value in FROM · sees: nothing [select]
+JSON_TABLE('[1]', | at: value in FROM · sees: nothing [select]
+BLE('[1]', '$[*]' | at: after value in FROM · sees: nothing [select]
+', '$[*]' COLUMNS | at: unknown
+, '$[*]' COLUMNS (| at: unknown
+'$[*]' COLUMNS (a | at: unknown
+]' COLUMNS (a INT | at: unknown
+LUMNS (a INT PATH | at: unknown
+NS (a INT PATH '$'| at: unknown
+S (a INT PATH '$')| at: unknown
+(a INT PATH '$')) | at: after table · sees: function unknown [select]
+a INT PATH '$')) j| at: after table · typed: j · sees: function unknown [select]
+
+SELECT id AS a FROM customers UNION ALL SELECT total FROM orders ORDER BY a LIMIT 1
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+        SELECT id | at: after value in select list · sees: nothing [select]
+     SELECT id AS | at: new name · sees: nothing [select]
+   SELECT id AS a | at: after item in select list · sees: nothing [select]
+LECT id AS a FROM | at: table · sees: nothing [select]
+ a FROM customers | at: after table · sees: customers (id, name, email) [select]
+M customers UNION | at: query start
+stomers UNION ALL | at: query start
+ UNION ALL SELECT | at: value in select list, first · sees: nothing [select]
+ ALL SELECT total | at: after value in select list · sees: nothing [select]
+SELECT total FROM | at: table · sees: nothing [select]
+total FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+FROM orders ORDER | at: BY · sees: nothing [end of query] · aliases: a
+M orders ORDER BY | at: value in ORDER BY, first · sees: nothing [end of query] · aliases: a
+orders ORDER BY a | at: after value in ORDER BY · sees: nothing [end of query] · aliases: a
+ ORDER BY a LIMIT | at: value in LIMIT, first · sees: nothing [end of query] · aliases: a
+ORDER BY a LIMIT 1| at: nothing
+
+(SELECT id FROM customers) UNION (SELECT id FROM orders) ORDER BY id
+                  | at: statement start
+                 (| at: query start
+          (SELECT | at: value in select list, first · sees: nothing [select]
+       (SELECT id | at: after value in select list · sees: nothing [select]
+  (SELECT id FROM | at: table · sees: nothing [select]
+ id FROM customers| at: table · typed: customers · sees: nothing [select]
+d FROM customers) | at: after query
+ customers) UNION | at: query start
+customers) UNION (| at: query start
+rs) UNION (SELECT | at: value in select list, first · sees: nothing [select]
+ UNION (SELECT id | at: after value in select list · sees: nothing [select]
+N (SELECT id FROM | at: table · sees: nothing [select]
+ECT id FROM orders| at: table · typed: orders · sees: nothing [select]
+T id FROM orders) | at: after query
+ROM orders) ORDER | at: BY · sees: nothing [end of query] · aliases: id
+ orders) ORDER BY | at: value in ORDER BY, first · sees: nothing [end of query] · aliases: id
+rders) ORDER BY id| at: value in ORDER BY, first · typed: id · sees: nothing [end of query] · aliases: id
+
+TABLE customers
+                  | at: statement start
+            TABLE | at: table · sees: nothing [select]
+   TABLE customers| at: table · typed: customers · sees: nothing [select]
+
+VALUES ROW(1, 2), ROW(3, 4)
+                  | at: statement start
+           VALUES | at: unknown · sees: nothing [select]
+        VALUES ROW| at: unknown · typed: ROW · sees: nothing [select]
+       VALUES ROW(| at: value in VALUES, first · sees: nothing [select]
+      VALUES ROW(1| at: nothing
+    VALUES ROW(1, | at: value in VALUES · sees: nothing [select]
+   VALUES ROW(1, 2| at: nothing
+  VALUES ROW(1, 2)| at: after item in select list · sees: nothing [select]
+VALUES ROW(1, 2), | at: unknown · sees: nothing [select]
+UES ROW(1, 2), ROW| at: unknown · typed: ROW · sees: nothing [select]
+ES ROW(1, 2), ROW(| at: value in VALUES, first · sees: nothing [select]
+S ROW(1, 2), ROW(3| at: nothing
+ROW(1, 2), ROW(3, | at: value in VALUES · sees: nothing [select]
+OW(1, 2), ROW(3, 4| at: nothing
+W(1, 2), ROW(3, 4)| at: after item in select list · sees: nothing [select]
+
+SELECT (SELECT MAX(o.total) FROM orders o WHERE o.customer_id = c.id) FROM customers c
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+          SELECT (| at: value in select list, or query · sees: nothing [select]
+   SELECT (SELECT | at: value in select list, first · sees: nothing [select] · outer: nothing [select]
+SELECT (SELECT MAX| at: value in select list, first · typed: MAX · sees: nothing [select] · outer: nothing [select]
+ELECT (SELECT MAX(| at: value in select list · sees: nothing [select] · outer: nothing [select]
+LECT (SELECT MAX(o| at: value in select list · typed: o · sees: nothing [select] · outer: nothing [select]
+ECT (SELECT MAX(o.| at: value in select list · of: o · sees: nothing [select] · outer: nothing [select]
+SELECT MAX(o.total| at: value in select list · typed: total · of: o · sees: nothing [select] · outer: nothing [select]
+LECT MAX(o.total) | at: after value in select list · sees: nothing [select] · outer: nothing [select]
+MAX(o.total) FROM | at: table · sees: nothing [select] · outer: nothing [select]
+otal) FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+al) FROM orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+OM orders o WHERE | at: value in WHERE, first · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+M orders o WHERE o| at: value in WHERE, first · typed: o · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+ orders o WHERE o.| at: value in WHERE, first · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+ERE o.customer_id | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+E o.customer_id = | at: value in WHERE, for o.customer_id · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+ o.customer_id = c| at: value in WHERE, for o.customer_id · typed: c · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+o.customer_id = c.| at: value in WHERE, for o.customer_id · of: c · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+customer_id = c.id| at: value in WHERE, for o.customer_id · typed: id · of: c · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: nothing [select]
+stomer_id = c.id) | at: after value in select list · sees: nothing [select]
+r_id = c.id) FROM | at: table · sees: nothing [select]
+d) FROM customers | at: after table · sees: customers (id, name, email) [select]
+) FROM customers c| at: after table · typed: c · sees: customers (id, name, email) [select]
+
+SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.id = c.id) AND id = 1
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+         SELECT * | at: after item in select list · sees: nothing [select]
+    SELECT * FROM | at: table · sees: nothing [select]
+ * FROM customers | at: after table · sees: customers (id, name, email) [select]
+ FROM customers c | at: after alias · sees: c = customers (id, name, email) [select]
+customers c WHERE | at: value in WHERE, first · sees: c = customers (id, name, email) [select]
+rs c WHERE EXISTS | at: value in WHERE · sees: c = customers (id, name, email) [select]
+s c WHERE EXISTS (| at: query start · sees: c = customers (id, name, email) [select]
+RE EXISTS (SELECT | at: value in select list, first · sees: nothing [select] · outer: c = customers (id, name, email) [select]
+ EXISTS (SELECT 1 | at: after value in select list · sees: nothing [select] · outer: c = customers (id, name, email) [select]
+TS (SELECT 1 FROM | at: table · sees: nothing [select] · outer: c = customers (id, name, email) [select]
+ECT 1 FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+T 1 FROM orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+OM orders o WHERE | at: value in WHERE, first · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+M orders o WHERE o| at: value in WHERE, first · typed: o · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ orders o WHERE o.| at: value in WHERE, first · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ders o WHERE o.id | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+rs o WHERE o.id = | at: value in WHERE, for o.id · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+s o WHERE o.id = c| at: value in WHERE, for o.id · typed: c · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ o WHERE o.id = c.| at: value in WHERE, for o.id · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+ WHERE o.id = c.id| at: value in WHERE, for o.id · typed: id · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at) [select] · outer: c = customers (id, name, email) [select]
+HERE o.id = c.id) | at: after value in WHERE · sees: c = customers (id, name, email) [select]
+ o.id = c.id) AND | at: value in WHERE · sees: c = customers (id, name, email) [select]
+id = c.id) AND id | at: after value in WHERE · sees: c = customers (id, name, email) [select]
+ = c.id) AND id = | at: value in WHERE, for id · sees: c = customers (id, name, email) [select]
+= c.id) AND id = 1| at: nothing
+
+SELECT CASE status WHEN 'new' THEN 1 ELSE total END, CAST(total AS CHAR), EXTRACT(YEAR FROM created_at), created_at + INTERVAL 1 DAY FROM orders
+                  | at: statement start
+           SELECT | at: value in select list, first · sees: nothing [select]
+      SELECT CASE | at: value in select list · sees: nothing [select]
+ELECT CASE status | at: after value in select list · sees: nothing [select]
+ CASE status WHEN | at: value in select list · sees: nothing [select]
+status WHEN 'new' | at: after value in select list · sees: nothing [select]
+s WHEN 'new' THEN | at: value in select list · sees: nothing [select]
+WHEN 'new' THEN 1 | at: after value in select list · sees: nothing [select]
+'new' THEN 1 ELSE | at: value in select list · sees: nothing [select]
+THEN 1 ELSE total | at: after value in select list · sees: nothing [select]
+N 1 ELSE total END| at: after value in select list · typed: END · sees: nothing [select]
+1 ELSE total END, | at: value in select list · sees: nothing [select]
+SE total END, CAST| at: value in select list · typed: CAST · sees: nothing [select]
+E total END, CAST(| at: value in select list · sees: nothing [select]
+l END, CAST(total | at: after value in select list · sees: nothing [select]
+ND, CAST(total AS | at: unknown
+CAST(total AS CHAR| at: unknown · typed: CHAR
+AST(total AS CHAR)| at: after value in select list · sees: nothing [select]
+T(total AS CHAR), | at: value in select list · sees: nothing [select]
+ AS CHAR), EXTRACT| at: value in select list · typed: EXTRACT · sees: nothing [select]
+AS CHAR), EXTRACT(| at: value in select list · sees: nothing [select]
+AR), EXTRACT(YEAR | at: value in select list · sees: nothing [select]
+EXTRACT(YEAR FROM | at: value in select list · sees: nothing [select]
+AR FROM created_at| at: value in select list · typed: created_at · sees: nothing [select]
+R FROM created_at)| at: after value in select list · sees: nothing [select]
+FROM created_at), | at: value in select list · sees: nothing [select]
+d_at), created_at | at: after value in select list · sees: nothing [select]
+at), created_at + | at: value in select list · sees: nothing [select]
+ted_at + INTERVAL | at: value in select list · sees: nothing [select]
+d_at + INTERVAL 1 | at: unknown · sees: nothing [select]
+ + INTERVAL 1 DAY | at: after value in select list · sees: nothing [select]
+TERVAL 1 DAY FROM | at: table · sees: nothing [select]
+ 1 DAY FROM orders| at: table · typed: orders · sees: nothing [select]
+
+INSERT INTO customers (id, name) VALUES (1, 'a') AS fresh ON DUPLICATE KEY UPDATE name = fresh.name
+                  | at: statement start
+           INSERT | at: target table · sees: nothing [insert]
+      INSERT INTO | at: target table · sees: nothing [insert]
+RT INTO customers | at: after columns to insert · sees: customers (id, name, email) [insert]
+T INTO customers (| at: column to insert · sees: customers (id, name, email) [insert]
+INTO customers (id| at: column to insert · typed: id · sees: customers (id, name, email) [insert]
+TO customers (id, | at: column to insert · sees: customers (id, name, email) [insert] · listed: id
+ustomers (id, name| at: column to insert · typed: name · sees: customers (id, name, email) [insert] · listed: id
+tomers (id, name) | at: after columns to insert · sees: customers (id, name, email) [insert] · listed: id, name
+(id, name) VALUES | at: unknown · sees: customers (id, name, email) [insert] · listed: id, name
+id, name) VALUES (| at: value in VALUES · sees: customers (id, name, email) [insert] · listed: id, name
+d, name) VALUES (1| at: nothing
+ name) VALUES (1, | at: value in VALUES · sees: customers (id, name, email) [insert] · listed: id, name
+me) VALUES (1, 'a'| at: after value in VALUES · sees: customers (id, name, email) [insert] · listed: id, name
+) VALUES (1, 'a') | at: after item in VALUES · sees: customers (id, name, email) [insert] · listed: id, name
+ALUES (1, 'a') AS | at: new name · sees: customers (id, name, email) [insert] · listed: id, name
+(1, 'a') AS fresh | at: after item in VALUES · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+ 'a') AS fresh ON | at: unknown
+resh ON DUPLICATE | at: unknown · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+ ON DUPLICATE KEY | at: unknown · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+LICATE KEY UPDATE | at: column to set · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+E KEY UPDATE name | at: unknown · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+KEY UPDATE name = | at: value in SET, first, for name · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+PDATE name = fresh| at: value in SET, first, for name · typed: fresh · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+DATE name = fresh.| at: value in SET, first, for name · of: fresh = fresh = new row (id, name) · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+ name = fresh.name| at: value in SET, first, for name · typed: name · of: fresh = fresh = new row (id, name) · sees: customers (id, name, email), fresh = new row (id, name) [insert] · listed: id, name
+
+INSERT INTO customers (id) SELECT o.id FROM orders o ON DUPLICATE KEY UPDATE id = o.id
+                  | at: statement start
+           INSERT | at: target table · sees: nothing [insert]
+      INSERT INTO | at: target table · sees: nothing [insert]
+RT INTO customers | at: after columns to insert · sees: customers (id, name, email) [insert]
+T INTO customers (| at: column to insert · sees: customers (id, name, email) [insert]
+INTO customers (id| at: column to insert · typed: id · sees: customers (id, name, email) [insert]
+TO customers (id) | at: after columns to insert · sees: customers (id, name, email) [insert] · listed: id
+omers (id) SELECT | at: value in select list, first · sees: nothing [select]
+mers (id) SELECT o| at: value in select list, first · typed: o · sees: nothing [select]
+ers (id) SELECT o.| at: value in select list, first · of: o · sees: nothing [select]
+ (id) SELECT o.id | at: after value in select list · sees: nothing [select]
+ SELECT o.id FROM | at: table · sees: nothing [select]
+ o.id FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
+.id FROM orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [select]
+ FROM orders o ON | at: value in ON, first · sees: o = orders (id, customer_id, status, total, created_at) [select]
+rs o ON DUPLICATE | at: unknown · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+ ON DUPLICATE KEY | at: unknown · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+LICATE KEY UPDATE | at: column to set · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+ATE KEY UPDATE id | at: unknown · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+E KEY UPDATE id = | at: value in SET, first, for id · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+ KEY UPDATE id = o| at: value in SET, first, for id · typed: o · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+KEY UPDATE id = o.| at: value in SET, first, for id · of: o = o = orders (id, customer_id, status, total, created_at) · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+Y UPDATE id = o.id| at: value in SET, first, for id · typed: id · of: o = o = orders (id, customer_id, status, total, created_at) · sees: customers (id, name, email) [insert] · listed: id · outer: o = orders (id, customer_id, status, total, created_at) [select]
+
+REPLACE customers SET id = 1, name = 'a'
+                  | at: statement start
+          REPLACE | at: target table · sees: nothing [insert]
+REPLACE customers | at: after columns to insert · sees: customers (id, name, email) [insert]
+ACE customers SET | at: column to set · sees: customers (id, name, email) [insert]
+ customers SET id | at: unknown · sees: customers (id, name, email) [insert]
+ustomers SET id = | at: value in SET, first, for id · sees: customers (id, name, email) [insert]
+stomers SET id = 1| at: nothing
+omers SET id = 1, | at: column to set · sees: customers (id, name, email) [insert]
+ SET id = 1, name | at: unknown · sees: customers (id, name, email) [insert]
+ET id = 1, name = | at: value in SET, first, for name · sees: customers (id, name, email) [insert]
+id = 1, name = 'a'| at: after value in SET · sees: customers (id, name, email) [insert]
+
+UPDATE orders o JOIN customers c ON o.customer_id = c.id SET o.status = 'new', total = 0 WHERE c.id = 1 ORDER BY total LIMIT 1
+                  | at: statement start
+           UPDATE | at: target table · sees: nothing [update]
+    UPDATE orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [update]
+  UPDATE orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [update]
+ATE orders o JOIN | at: joined table · sees: o = orders (id, customer_id, status, total, created_at) [update]
+ o JOIN customers | at: after table without condition · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [update]
+ JOIN customers c | at: after alias without condition · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+IN customers c ON | at: value in ON, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+N customers c ON o| at: value in ON, first · typed: o · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ customers c ON o.| at: value in ON, first · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ ON o.customer_id | at: after value in ON · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+N o.customer_id = | at: value in ON, for o.customer_id · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ o.customer_id = c| at: value in ON, for o.customer_id · typed: c · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+o.customer_id = c.| at: value in ON, for o.customer_id · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ustomer_id = c.id | at: after value in ON · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+mer_id = c.id SET | at: column to set · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+er_id = c.id SET o| at: column to set · typed: o · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+r_id = c.id SET o.| at: column to set · of: o = o = orders (id, customer_id, status, total, created_at) · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+c.id SET o.status | at: unknown · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+id SET o.status = | at: value in SET, first, for o.status · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+T o.status = 'new'| at: after value in SET · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+o.status = 'new', | at: column to set · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+us = 'new', total | at: unknown · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ = 'new', total = | at: value in SET, first, for total · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ 'new', total = 0 | at: after value in SET · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+, total = 0 WHERE | at: value in WHERE, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ total = 0 WHERE c| at: value in WHERE, first · typed: c · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+total = 0 WHERE c.| at: value in WHERE, first · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+al = 0 WHERE c.id | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ = 0 WHERE c.id = | at: value in WHERE, for c.id · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ 0 WHERE c.id = 1 | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+RE c.id = 1 ORDER | at: BY · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+c.id = 1 ORDER BY | at: value in ORDER BY, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ 1 ORDER BY total | at: after value in ORDER BY · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+ER BY total LIMIT | at: value in LIMIT, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [update]
+R BY total LIMIT 1| at: nothing
+
+DELETE FROM orders WHERE id = 1 LIMIT 1
+                  | at: statement start
+           DELETE | at: table to delete from · sees: nothing [delete]
+      DELETE FROM | at: target table · sees: nothing [delete]
+ELETE FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [delete]
+FROM orders WHERE | at: value in WHERE, first · sees: orders (id, customer_id, status, total, created_at) [delete]
+M orders WHERE id | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [delete]
+orders WHERE id = | at: value in WHERE, for id · sees: orders (id, customer_id, status, total, created_at) [delete]
+ders WHERE id = 1 | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [delete]
+HERE id = 1 LIMIT | at: value in LIMIT, first · sees: orders (id, customer_id, status, total, created_at) [delete]
+ERE id = 1 LIMIT 1| at: nothing
+
+DELETE o, c.* FROM orders o JOIN customers c ON 1 WHERE c.id = 1
+                  | at: statement start
+           DELETE | at: table to delete from · sees: nothing [delete]
+          DELETE o| at: table to delete from · typed: o · sees: nothing [delete]
+        DELETE o, | at: table to delete from · sees: nothing [delete]
+       DELETE o, c| at: table to delete from · typed: c · sees: nothing [delete]
+      DELETE o, c.| at: table to delete from · of: c · sees: nothing [delete]
+    DELETE o, c.* | at: table to delete from · sees: nothing [delete]
+ELETE o, c.* FROM | at: table · sees: nothing [delete]
+, c.* FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [delete]
+c.* FROM orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [delete]
+ROM orders o JOIN | at: joined table · sees: o = orders (id, customer_id, status, total, created_at) [delete]
+ o JOIN customers | at: after table without condition · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [delete]
+ JOIN customers c | at: after alias without condition · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+IN customers c ON | at: value in ON, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+ customers c ON 1 | at: after value in ON · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+mers c ON 1 WHERE | at: value in WHERE, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+ers c ON 1 WHERE c| at: value in WHERE, first · typed: c · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+rs c ON 1 WHERE c.| at: value in WHERE, first · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+c ON 1 WHERE c.id | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+ON 1 WHERE c.id = | at: value in WHERE, for c.id · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+N 1 WHERE c.id = 1| at: nothing
+
+DELETE FROM o USING orders o JOIN customers c ON 1 WHERE c.id = 1
+                  | at: statement start
+           DELETE | at: table to delete from · sees: nothing [delete]
+      DELETE FROM | at: target table · sees: nothing [delete]
+    DELETE FROM o | at: after table · sees: o missing [delete]
+LETE FROM o USING | at: table · sees: nothing [delete]
+OM o USING orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [delete]
+ o USING orders o | at: after alias · sees: o = orders (id, customer_id, status, total, created_at) [delete]
+ING orders o JOIN | at: joined table · sees: o = orders (id, customer_id, status, total, created_at) [delete]
+ o JOIN customers | at: after table without condition · sees: o = orders (id, customer_id, status, total, created_at), customers (id, name, email) [delete]
+ JOIN customers c | at: after alias without condition · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+IN customers c ON | at: value in ON, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+ customers c ON 1 | at: after value in ON · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+mers c ON 1 WHERE | at: value in WHERE, first · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+ers c ON 1 WHERE c| at: value in WHERE, first · typed: c · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+rs c ON 1 WHERE c.| at: value in WHERE, first · of: c = c = customers (id, name, email) · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+c ON 1 WHERE c.id | at: after value in WHERE · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+ON 1 WHERE c.id = | at: value in WHERE, for c.id · sees: o = orders (id, customer_id, status, total, created_at), c = customers (id, name, email) [delete]
+N 1 WHERE c.id = 1| at: nothing
+
+WITH t AS (SELECT 1 AS a) UPDATE orders SET total = 0 WHERE id IN (SELECT a FROM t)
+                  | at: statement start
+             WITH | at: new name
+           WITH t | at: unknown
+        WITH t AS | at: unknown
+       WITH t AS (| at: query start
+WITH t AS (SELECT | at: value in select list, first · sees: nothing [select]
+TH t AS (SELECT 1 | at: after value in select list · sees: nothing [select]
+t AS (SELECT 1 AS | at: new name · sees: nothing [select]
+ AS (SELECT 1 AS a| at: new name · typed: a · sees: nothing [select]
+S (SELECT 1 AS a) | at: statement after WITH · ctes: t (a)
+CT 1 AS a) UPDATE | at: target table · sees: nothing [update] · ctes: t (a)
+ a) UPDATE orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+UPDATE orders SET | at: column to set · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+ orders SET total | at: unknown · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+rders SET total = | at: value in SET, first, for total · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+ers SET total = 0 | at: after value in SET · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+T total = 0 WHERE | at: value in WHERE, first · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+otal = 0 WHERE id | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+l = 0 WHERE id IN | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+ = 0 WHERE id IN (| at: value in WHERE, for id, or query · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+ERE id IN (SELECT | at: value in select list, first · sees: nothing [select] · outer: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+E id IN (SELECT a | at: after value in select list · sees: nothing [select] · outer: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+IN (SELECT a FROM | at: table · sees: nothing [select] · outer: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+N (SELECT a FROM t| at: table · typed: t · sees: nothing [select] · outer: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+ (SELECT a FROM t)| at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [update] · ctes: t (a)
+
+EXPLAIN ANALYZE SELECT id FROM orders
+                  | at: statement start
+          EXPLAIN | at: target table or query
+  EXPLAIN ANALYZE | at: target table or query
+IN ANALYZE SELECT | at: value in select list, first · sees: nothing [select]
+ANALYZE SELECT id | at: after value in select list · sees: nothing [select]
+ZE SELECT id FROM | at: table · sees: nothing [select]
+ECT id FROM orders| at: table · typed: orders · sees: nothing [select]
+
+CREATE TABLE copy AS SELECT id FROM orders
+                  | at: statement start
+           CREATE | at: unknown
+     CREATE TABLE | at: new name
+CREATE TABLE copy | at: unknown
+ATE TABLE copy AS | at: unknown
+LE copy AS SELECT | at: value in select list, first · sees: nothing [select]
+copy AS SELECT id | at: after value in select list · sees: nothing [select]
+AS SELECT id FROM | at: table · sees: nothing [select]
+ECT id FROM orders| at: table · typed: orders · sees: nothing [select]
+
+CALL shop.refresh(1)
+                  | at: statement start
+             CALL | at: routine
+         CALL shop| at: routine · typed: shop
+        CALL shop.| at: routine · of: shop
+ CALL shop.refresh| at: routine · typed: refresh · of: shop
+CALL shop.refresh(| at: value in statement, or query
+ALL shop.refresh(1| at: nothing
+LL shop.refresh(1)| at: after value in statement
+
+TRUNCATE TABLE orders
+                  | at: statement start
+         TRUNCATE | at: target table
+   TRUNCATE TABLE | at: target table
+NCATE TABLE orders| at: target table · typed: orders
+
+USE shop
+                  | at: statement start
+              USE | at: schema
+          USE shop| at: schema · typed: shop

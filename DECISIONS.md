@@ -40,6 +40,9 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 29. **Columns and enum values keep their defined order; sources keep the order the query names them.** Everything else that ties is alphabetical. The PRD ranks ties alphabetically, but its own first case expects `id, name, email`, which only the table's order gives. Foreign keys (ranking step 4) order tables, not columns (M1-4).
 30. **A suggestion's label is the bare name**, without quotes, table or schema. `insert` has what the query needs, and `detail` tells two equal labels apart. Enum values and join conditions are labelled exactly as inserted (M1-4).
 31. **Only a keyword that a table name follows opens the popup on a space**: `FROM`, `JOIN`, `UPDATE`, `INTO`. After `ON` nothing opens, which leaves room for the gray join condition; an open popup would always hide it (M1-4).
+32. **The parser knows the cursor.** The token there counts as a name wherever one could stand, and even a complete keyword does while the cursor touches it. This finds out what fits in the same pass, without rules on the text before the cursor (M1-5).
+33. **Past the limits in CMP-2, the statement is not parsed at all**, also not for error underlines. 128 levels fit a 512 KB stack, so completion can run on any macOS background thread (M1-5).
+34. **`MySql::describe_scope` is public**, outside the `Language` trait, to print the scope for debugging. Its output shows names from the query, so it must not be logged (SEC-2, M1-5).
 
 ## Open for the owner
 
