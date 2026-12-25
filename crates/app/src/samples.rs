@@ -36,6 +36,10 @@ pub struct SampleState {
     pub schemas: CatalogDelta,
     /// How often somebody has logged in.
     pub logins: usize,
+    /// Logging in waits until this channel is closed.
+    pub login_gate: Option<async_channel::Receiver<()>>,
+    /// Reading a schema fails with this.
+    pub unreadable: Option<DbError>,
     /// Reading a schema waits until this channel is closed.
     pub gate: Option<async_channel::Receiver<()>>,
     /// What statements answer, by their exact text. Others change nothing and
@@ -170,6 +174,10 @@ impl Engine for SampleServer {
     }
 
     async fn connect(&self, spec: &ConnectSpec, _: Route) -> Result<Box<dyn Session>, DbError> {
+        let gate = self.with(|state| state.login_gate.clone());
+        if let Some(gate) = gate {
+            let _ = gate.recv().await;
+        }
         let mut state = lock(&self.state);
         if let Some(failure) = state.failures.pop_front() {
             return Err(failure);
@@ -337,6 +345,9 @@ impl Session for SampleSession {
         let gate = self.server.with(|state| state.gate.clone());
         if let (Some(gate), IntrospectStep::Structure) = (gate, step) {
             let _ = gate.recv().await;
+        }
+        if let Some(error) = self.server.with(|state| state.unreadable.clone()) {
+            return Err(error);
         }
         let mut found = self.server.with(|state| state.schemas.clone());
         if let (IntrospectStep::Source, IntrospectScope::Object { schema, object }) = (step, &scope)

@@ -19,8 +19,8 @@ use gpui_kit::{
     *,
 };
 use raptor_app::{
-    Command, CopyFormat, End, EventKind, JobId, ProfileId, ResultHandle, RunPart, RunSummary,
-    Selection, SortBy, Span, StopReason, TabId, Warning,
+    Command, CopyFormat, End, ErrorKind, EventKind, JobId, ProfileId, ResultHandle, RunPart,
+    RunSummary, Selection, ServiceError, SortBy, Span, StopReason, TabId, Warning,
 };
 
 use crate::{
@@ -94,7 +94,8 @@ struct Message {
     statement: SharedString,
     text: SharedString,
     warnings: Vec<Warning>,
-    failed: bool,
+    /// Where it failed, in the text that was sent.
+    failed: Option<usize>,
 }
 
 /// What a run has brought.
@@ -125,6 +126,13 @@ struct Slot {
 pub enum ResultsEvent {
     /// Tell the user.
     Tell(SharedString),
+    /// Show this place in the editor, if its text is still of this version.
+    Show {
+        /// The place.
+        at: usize,
+        /// The version.
+        version: u64,
+    },
 }
 
 /// The area for results.
@@ -259,7 +267,7 @@ impl ResultsPane {
         }
         let last = slot.outcome.as_ref().and_then(|outcome| outcome.messages.last());
         match last {
-            Some(last) if last.failed => "The statement has failed".into(),
+            Some(last) if last.failed.is_some() => "The statement has failed".into(),
             Some(last) => last.text.clone(),
             None => SharedString::default(),
         }
@@ -378,11 +386,25 @@ impl ResultsPane {
             }
             // Else nothing has replaced the last results.
             EventKind::Failed(error) if self.has_begun(sent.tab, job) => {
+                let mut position = None;
                 let text = match &error {
-                    raptor_app::ServiceError::Database(error) => match &error.code {
-                        Some(code) => format!("Error {code}: {}", error.message),
-                        None => error.message.clone(),
-                    },
+                    ServiceError::Database(error) => {
+                        position = error.position;
+                        let text = match &error.code {
+                            Some(code) => format!("Error {code}: {}", error.message),
+                            None => error.message.clone(),
+                        };
+                        if error.kind == ErrorKind::ConnectionLost {
+                            // Nobody knows whether the server has finished it.
+                            format!(
+                                "{text}\nThe connection was lost. The statement may have taken \
+                                 effect, so check before you run it again. The next run opens a \
+                                 new connection."
+                            )
+                        } else {
+                            text
+                        }
+                    }
                     error => error.to_string(),
                 };
                 if let Some(outcome) = self.outcome_of(job, sent, cx) {
@@ -391,11 +413,11 @@ impl ResultsPane {
                         statement: start_of(statement).into(),
                         text: text.into(),
                         warnings: Vec::new(),
-                        failed: true,
+                        failed: Some(position.unwrap_or(outcome.started.start)),
                     });
                     outcome.news = true;
                     // Rows of a cancelled query are still worth a look.
-                    let cancelled = matches!(error, raptor_app::ServiceError::Cancelled);
+                    let cancelled = matches!(error, ServiceError::Cancelled);
                     if !(outcome.chosen || cancelled && !outcome.pages.is_empty()) {
                         outcome.front = None;
                     }
@@ -437,7 +459,7 @@ impl ResultsPane {
             statement: start_of(statement).into(),
             text: text.into(),
             warnings: summary.warnings,
-            failed: false,
+            failed: None,
         });
     }
 
@@ -575,7 +597,7 @@ impl ResultsPane {
         Backend::send(cx, Command::SortResult { result, by }, move |event, cx| match event {
             EventKind::Finished { .. } => grid.update(cx, |grid, cx| grid.set_sort(by, cx)),
             // A later one makes it fail, or the result is closed.
-            EventKind::Failed(raptor_app::ServiceError::Cancelled) => {}
+            EventKind::Failed(ServiceError::Cancelled) => {}
             EventKind::Failed(error) => tell(&this, error.to_string(), cx),
             _ => {}
         });
@@ -807,9 +829,10 @@ impl ResultsPane {
             })
     }
 
-    fn message_list(&self, outcome: &Outcome, cx: &App) -> impl IntoElement + use<> {
-        let look = cx.look();
+    fn message_list(&self, outcome: &Outcome, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let look = cx.look().clone();
         let colors = look.theme.colors;
+        let (this, version) = (cx.weak_entity(), outcome.sent.version);
         let hidden = outcome.messages.len().saturating_sub(MESSAGES);
         let list = outcome.messages.iter().skip(hidden).map(|message| {
             let warnings = message.warnings.iter().map(|warning| {
@@ -834,9 +857,18 @@ impl ResultsPane {
                 })
                 .child(
                     div()
-                        .when(message.failed, |this| this.text_color(colors.error))
+                        .when(message.failed.is_some(), |this| this.text_color(colors.error))
                         .child(message.text.clone()),
                 )
+                .children(message.failed.map(|at| {
+                    let this = this.clone();
+                    let show = TextButton::new("show-error", "Show in Query");
+                    div().flex().pt_2().child(show.on_click(move |_, cx| {
+                        let _ = this.update(cx, |_, cx| {
+                            cx.emit(ResultsEvent::Show { at, version });
+                        });
+                    }))
+                }))
                 .children(warnings)
         });
         div()
@@ -899,7 +931,8 @@ impl Render for ResultsPane {
         div()
             .id("results-pane")
             .key_context("ResultsPane")
-            .track_focus(&self.focus)
+            // With a grid, that is where Tab stops.
+            .track_focus(&self.focus.clone().tab_stop(self.grid().is_none()))
             .size_full()
             .flex()
             .flex_col()

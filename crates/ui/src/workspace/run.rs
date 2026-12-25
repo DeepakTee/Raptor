@@ -25,9 +25,17 @@ impl Workspace {
     ) -> Vec<Subscription> {
         vec![
             cx.observe(results, |this, _, cx| this.show_run(cx)),
-            cx.subscribe(results, |this, _, event: &ResultsEvent, cx| {
-                let ResultsEvent::Tell(text) = event;
-                this.tell(text.clone(), cx);
+            cx.subscribe_in(results, window, |this, _, event, window, cx| match event {
+                ResultsEvent::Tell(text) => this.tell(text.clone(), cx),
+                ResultsEvent::Show { at, version } => {
+                    this.focus_editor(window, cx);
+                    let Some(editor) = this.editor(cx) else { return };
+                    editor.update(cx, |editor, cx| {
+                        if editor.version() == *version {
+                            editor.select(*at..*at, cx);
+                        }
+                    });
+                }
             }),
             cx.subscribe_in(
                 &Backend::of(cx),

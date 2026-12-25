@@ -63,8 +63,8 @@ The single record of what is done. If asked to "continue", start here.
 
 ## M5: finish
 
-- [~] [M5-1: States, themes and accessibility](docs/tasks/M5-1-polish.md) (after M4 gate)
-- [ ] [M5-2: Performance and architecture proof](docs/tasks/M5-2-performance.md) (after M4 gate)
+- [x] [M5-1: States, themes and accessibility](docs/tasks/M5-1-polish.md) (after M4 gate)
+- [~] [M5-2: Performance and architecture proof](docs/tasks/M5-2-performance.md) (after M4 gate)
 - [ ] [M5-3: Release and docs](docs/tasks/M5-3-release.md) (after M5-1, M5-2)
 - [ ] **M5 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 

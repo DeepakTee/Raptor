@@ -115,6 +115,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 102. **The grid keeps its own selection**, because the kit's table can select a cell or rows, but no block of cells. Cells are selected as one block (M4-4).
 103. **Running statements connects a disconnected profile again**, since the tab's session needs it anyway (M4-4).
 
+104. **Nothing is animated.** The limit is 120 ms, but the kit has one switch for all of its animation, and its scrollbars are slower than that (M5-1).
+105. **When the focus disappears, the editor gets it.** Otherwise no shortcut would work until the next click (M5-1).
+106. **After a lost connection, the message says that the statement may have taken effect.** The server may have finished it, and nobody can know (RUN-7, M5-1).
+
 ## Open for the owner
 
 - License. Needed before the first public commit.

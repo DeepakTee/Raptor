@@ -1,0 +1,20 @@
+# An example theme. Copy it to
+# ~/Library/Application Support/Raptor/config/themes/ and choose it with
+# "Choose Theme…" in the command palette. The file's name is the theme's name.
+appearance = "dark"
+
+[colors]
+background = "#1b1a24"
+panel = "#22212d"
+popover = "#282735"
+line = "#383647"
+accent = "#c9a2f5"
+on_accent = "#1b1a24"
+hover = "#2d2b3b"
+selection = "#40365a"
+current_line = "#22212d"
+
+[syntax]
+keyword = "#c9a2f5"
+text = "#a5d6a0"
+number = "#f2b483"

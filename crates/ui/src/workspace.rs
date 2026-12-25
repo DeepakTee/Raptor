@@ -135,6 +135,15 @@ impl Workspace {
         let connections = cx.new(Connections::new);
         let tree = cx.new(|cx| SchemaTree::new(connections.clone(), window, cx));
         let mut watching = vec![
+            // A button that goes away takes the focus with it, and without a
+            // focus no shortcut arrives.
+            cx.on_focus_lost(window, |this, window, cx| {
+                if this.picker.is_none() && this.dialog().is_none() && this.sheet.is_none() {
+                    this.focus_editor(window, cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            }),
             cx.observe_window_appearance(window, |this, window, cx| this.dress(window, cx)),
             cx.observe_window_bounds(window, |this, window, cx| this.remember(window, cx)),
             cx.subscribe_in(&tabs, window, |this, _, event, window, cx| {

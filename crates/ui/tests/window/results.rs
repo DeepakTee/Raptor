@@ -52,7 +52,7 @@ fn with_text(server: &SampleServer, text: &str) -> App {
 }
 
 /// An app that shows the rows.
-fn showing(rows: usize) -> App {
+pub(crate) fn showing(rows: usize) -> App {
     let server = SampleServer::default();
     answers(&server, QUERY, returning(orders(rows)));
     let mut app = with_text(&server, QUERY);

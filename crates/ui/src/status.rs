@@ -8,7 +8,11 @@ use gpui_kit::{
 };
 use raptor_app::Profile;
 
-use crate::theme::ActiveLook as _;
+use crate::{
+    actions::{RefreshSchema, StopConnecting},
+    controls::TextButton,
+    theme::{ActiveLook as _, TINT},
+};
 
 /// How the current tab's connection is doing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -94,6 +98,11 @@ pub fn status_bar(status: &Status, cx: &App) -> impl IntoElement + use<> {
     let label = label.and_then(|name| look.theme.labels.get(name));
     let broken = matches!(status.link, Link::Broken(_));
     let sentence = status.sentence();
+    let button = |id: &'static str, label: &'static str, action: fn() -> Box<dyn Action>| {
+        TextButton::new(id, label)
+            .small()
+            .on_click(move |window, cx| window.dispatch_action(action(), cx))
+    };
     div()
         .id("status")
         .test_support()
@@ -112,7 +121,10 @@ pub fn status_bar(status: &Status, cx: &App) -> impl IntoElement + use<> {
         .text_color(colors.muted)
         // A light tint over the panel, so that the text stays readable.
         .when_some(label, |this, label| {
-            this.border_color(label).child(div().absolute().inset_0().bg(label.opacity(0.12)))
+            // Muted text would be too faint on it.
+            this.border_color(label)
+                .text_color(colors.text)
+                .child(div().absolute().inset_0().bg(label.opacity(TINT)))
         })
         .relative()
         .child(
@@ -130,6 +142,9 @@ pub fn status_bar(status: &Status, cx: &App) -> impl IntoElement + use<> {
                         .text_color(if broken { colors.error } else { colors.text })
                         .child(sentence),
                 )
+                .when(matches!(status.link, Link::Connecting | Link::Loading), |this| {
+                    this.child(button("stop-connecting", "Stop", || Box::new(StopConnecting)))
+                })
                 .when(status.profile.as_ref().is_some_and(|p| p.read_only), |this| {
                     this.child(div().flex_shrink_0().child("Read-only"))
                 })
@@ -138,11 +153,21 @@ pub fn status_bar(status: &Status, cx: &App) -> impl IntoElement + use<> {
                     this.child(div().flex_shrink_0().text_color(colors.warning).child(text))
                 }),
         )
-        .child(div().flex().flex_shrink_0().gap_4().child(status.result.clone()).children(
-            status.age(SystemTime::now()).map(|age| {
-                div().when(status.stale, |this| this.text_color(colors.warning)).child(age)
-            }),
-        ))
+        .child(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_4()
+                .child(status.result.clone())
+                .children(status.age(SystemTime::now()).map(|age| {
+                    div().when(status.stale, |this| this.text_color(colors.warning)).child(age)
+                }))
+                .when(status.stale && status.profile.is_some(), |this| {
+                    let refresh: fn() -> Box<dyn Action> = || Box::new(RefreshSchema);
+                    this.child(button("refresh-stale", "Refresh Schema", refresh))
+                }),
+        )
 }
 
 #[cfg(test)]

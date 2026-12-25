@@ -34,4 +34,12 @@ New features and new layouts.
 
 ## Report
 
-_Fill in when finished: what was built, measured numbers, anything skipped or untested, and interface changes other tasks need to know about._
+Built: a sentence and an action for each of the ten states, `crates/ui/examples/states.rs` to open or draw each one, a theme guide with an example (`docs/themes/`), and 5 window tests in `crates/ui/tests/window/states.rs`. Pictures and the check against the visual rules: `docs/reports/M5-states.md`.
+
+Found and fixed: shortcuts stopped working after a click on a button that then disappeared, such as Stop. The kit faded scrollbars for up to 500 ms. Muted text on a tinted status bar had a contrast of 4.15:1, below 4.5:1.
+
+New: the action "Stop Connecting or Loading", and small buttons in the status bar for Stop and Refresh Schema.
+
+Open: the owner has not commented on the pictures yet. Not tested: VoiceOver, right-click menus, a display that is not Retina.
+
+For other tasks: `SampleState` has `login_gate` and `unreadable`.

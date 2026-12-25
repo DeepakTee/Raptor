@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::{
     base::input::{Copy, SelectAll},
     component::{
-        Sizable as _, Size,
+        ActiveTheme as _, Sizable as _, Size,
         menu::PopupMenu,
         table::{Column, DataTable, TableDelegate, TableState},
     },
@@ -20,7 +20,8 @@ use super::{
     words::grouped,
 };
 use crate::{
-    actions::{CopyCsv, CopyInsert, ExportCsv, ShowValue, SortColumn},
+    actions::{CopyCsv, CopyInsert, ExportCsv, FocusEditor, ShowValue, SortColumn},
+    controls::{TextButton, empty_state},
     theme::{ActiveLook as _, ROW},
 };
 
@@ -524,8 +525,15 @@ impl TableDelegate for Cells {
     }
 
     fn render_empty(&mut self, _: &mut Window, cx: &mut Table) -> impl IntoElement {
-        let text = if self.result.end().is_some() { "No rows." } else { "" };
-        div().size_full().p_4().text_color(cx.colors().muted).child(text)
+        if self.result.end().is_none() {
+            return div();
+        }
+        let back = TextButton::new("back", "Back to the Query")
+            .on_click(|window, cx| window.dispatch_action(Box::new(FocusEditor), cx));
+        let size = cx.look().size;
+        empty_state("The statement returned no rows.", vec![back], cx)
+            .font_family(cx.theme().font_family.clone())
+            .text_size(size)
     }
 
     fn context_menu(

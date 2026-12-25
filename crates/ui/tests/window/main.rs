@@ -3,5 +3,6 @@ mod connections;
 mod editor;
 mod results;
 mod shell;
+mod states;
 mod support;
 mod tabs;

@@ -18,7 +18,7 @@ use raptor_app::{
 use crate::{
     actions::{
         ChooseConnection, Connect, CopyName, EditConnection, Find, NewConnection, RefreshSchema,
-        ShowDetails,
+        ShowDetails, StopConnecting,
     },
     backend::Backend,
     connections::Connections,
@@ -606,14 +606,23 @@ impl SchemaTree {
                 let connect = act("connect", "Connect", || Box::new(Connect)).main();
                 (format!("{name} is not connected.").into(), vec![connect])
             }
-            Link::Connecting => {
-                let all = self.connections.clone();
-                let stop = TextButton::new("stop", "Stop")
-                    .on_click(move |_, cx| Connections::stop(&all, &id, cx));
-                (format!("Connecting to {name}…").into(), vec![stop])
+            link @ (Link::Connecting | Link::Loading) => {
+                let stop = act("stop", "Stop", || Box::new(StopConnecting));
+                let text = match link {
+                    Link::Connecting => format!("Connecting to {name}…").into(),
+                    _ => "Reading the schemas… You can write and run queries already.".into(),
+                };
+                (text, vec![stop])
             }
-            Link::Loading => ("Reading the schemas…".into(), vec![]),
-            Link::On => ("This user sees no schemas.".into(), vec![]),
+            Link::On => {
+                let read = connections.state(&id).refreshed.is_some();
+                let text = match read {
+                    true => "This user sees no schemas.",
+                    false => "The schemas are not read yet.",
+                };
+                let refresh = act("refresh", "Refresh Schema", || Box::new(RefreshSchema));
+                (text.into(), vec![refresh])
+            }
             Link::Broken(why) => {
                 let again = act("again", "Try Again", || Box::new(Connect)).main();
                 let edit = act("edit", "Edit Connection", || Box::new(EditConnection));

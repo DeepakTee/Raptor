@@ -21,7 +21,10 @@ pub use assets::Assets;
 
 use std::{path::PathBuf, sync::Arc};
 
-use gpui_kit::{App, AppContext as _, Entity};
+use gpui_kit::{
+    App, AppContext as _, Entity,
+    base::{ReduceMotionPreference, set_reduce_motion_preference},
+};
 use raptor_app::{
     Command, EventKind, FileCommand, FileEvent, Folders, Instance, LocalService, PRODUCT_NAME,
     Setup,
@@ -34,6 +37,8 @@ use crate::{backend::Backend, tabs::TabStrip, workspace::Workspace};
 pub fn init(service: Arc<LocalService>, cx: &mut App) {
     theme::add_fonts(cx);
     theme::apply(&Default::default(), cx.window_appearance(), cx);
+    // The kit fades scrollbars slowly. Nothing here moves by itself.
+    set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx);
     actions::install(cx);
     picker::init(cx);
     editor::init(cx);

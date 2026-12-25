@@ -142,6 +142,8 @@ entries! {
     EditConnection, "Edit Connection…", Connection, [];
     /// Connects the tab's connection.
     Connect, "Connect", Connection, [];
+    /// Stops connecting, or reading the schema.
+    StopConnecting, "Stop Connecting or Loading", Connection, [];
     /// Closes the tab's connection.
     Disconnect, "Disconnect", Connection, [];
     /// Reads the schema again.

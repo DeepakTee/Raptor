@@ -406,6 +406,11 @@ impl Workspace {
                 Some(id) => Connections::connect(&this.connections, &id, cx),
                 None => this.choose_connection(&ChooseConnection, window, cx),
             }))
+            .on_action(cx.listener(|this, _: &StopConnecting, _, cx| {
+                if let Some(id) = this.front_profile(cx) {
+                    Connections::stop(&this.connections, &id, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Disconnect, window, cx| {
                 this.disconnect(window, cx);
             }))

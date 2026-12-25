@@ -32,6 +32,7 @@ pub struct TextButton {
     label: SharedString,
     weight: Weight,
     enabled: bool,
+    small: bool,
     chosen: Option<bool>,
     focus: Option<FocusHandle>,
     #[allow(clippy::type_complexity)]
@@ -46,6 +47,7 @@ impl TextButton {
             label: label.into(),
             weight: Weight::Plain,
             enabled: true,
+            small: false,
             chosen: None,
             focus: None,
             click: None,
@@ -55,6 +57,12 @@ impl TextButton {
     /// Makes it stand out.
     pub fn main(mut self) -> Self {
         self.weight = Weight::Main;
+        self
+    }
+
+    /// Makes it fit into a line of text.
+    pub fn small(mut self) -> Self {
+        self.small = true;
         self
     }
 
@@ -102,11 +110,13 @@ impl RenderOnce for TextButton {
             .items_center()
             .justify_center()
             .flex_shrink_0()
-            .h(ROW)
-            .px_3()
+            .h(if self.small { px(20.) } else { ROW })
+            .map(|this| if self.small { this.px_2() } else { this.px_3() })
             .rounded(CORNER)
             .border_1()
             .border_color(if focused || main { colors.accent } else { colors.line })
+            // The usual line would be lost on a tinted bar.
+            .when(self.small && !focused, |this| this.border_color(colors.muted.opacity(0.5)))
             // The accent color itself cannot show the focus on an accent button.
             .when(focused && main, |this| this.border_color(colors.text))
             .when(main, |this| this.bg(colors.accent).text_color(colors.on_accent))

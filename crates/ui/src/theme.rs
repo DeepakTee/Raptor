@@ -10,6 +10,8 @@ use toml::Table;
 pub const SYSTEM: &str = "system";
 /// The height of a row in the tree, the results and lists.
 pub const ROW: Pixels = px(28.);
+/// How much of its label color a connection gives to the status bar.
+pub const TINT: f32 = 0.1;
 /// The radius of corners.
 pub const CORNER: Pixels = px(6.);
 const CODE_FONT: &str = "JetBrains Mono NL";
@@ -380,7 +382,9 @@ mod tests {
 
     #[test]
     fn built_in_themes_are_complete_and_readable() {
-        for theme in Theme::built_in() {
+        let example = file("dusk", include_str!("../../../docs/themes/dusk.toml"));
+        let example = Theme::read(&example).unwrap();
+        for theme in Theme::built_in().into_iter().chain([example]) {
             let c = theme.colors;
             let empty = Hsla::default();
             let names = Colors::NAMES.iter().map(|n| (n, c.get(n)));
@@ -406,7 +410,11 @@ mod tests {
                 pairs.extend([(color, c.background), (color, c.current_line)]);
             }
             for name in Labels::NAMES {
-                pairs.push((theme.labels.get(name).unwrap(), c.panel));
+                let label = theme.labels.get(name).unwrap();
+                pairs.push((label, c.panel));
+                // The status bar has a tint of the label.
+                let bar = c.panel.blend(label.opacity(TINT));
+                pairs.extend([c.text, c.error, c.warning].map(|front| (front, bar)));
             }
             for (front, back) in pairs {
                 let found = contrast(front, back);
