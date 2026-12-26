@@ -391,7 +391,7 @@ The PRD’s milestones and checks stay in force. This plan adds the checks that 
 | 5. Finish | The architecture check passes: a test-only front end runs a query through `app` with no window |
 | After version 1. MCP | A threat review is done first, then schema tools, then `run_read_query`, then `propose_sql` |
 
-Milestones run strictly in order, as the PRD requires. MCP work starts only after version 1 meets its success test.
+Milestones run strictly in order, as the PRD requires. MCP work starts in milestone M9 of [phase 2](TRD-phase-2.md), after a threat review.
 
 ## Risks and open decisions
 

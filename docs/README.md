@@ -6,7 +6,7 @@ Start here. This page says what Raptor is, what exists, what comes next, and whe
 
 Raptor is a native SQL client for Macs with Apple silicon, written in Rust, for MySQL 8.0 and later and PostgreSQL 9.0 and later. It bets on autocomplete good enough to replace DataGrip for daily query writing. Speed comes second.
 
-The first user is its owner, an engineer who writes MySQL at work. **Version 1 succeeds when the owner does all their MySQL work in it for two weeks** without needing another client to write a query.
+The first user is its owner, an engineer who writes MySQL at work. The goal is that nobody needs another client to write a query.
 
 When goals conflict: never lose the user's work or data, then correct suggestions, speed, looks, extra features.
 
@@ -20,11 +20,10 @@ The rules are in [CLAUDE.md](../CLAUDE.md) and the reasons in the [TRD](TRD.md).
 
 ## Where it stands
 
-Everything planned for version 1 is built. The last gate, M5, is open because of three things that need the owner:
+Everything planned for version 1 is built. The last gate, M5, is open because of two things that need the owner:
 
 - a signed app, which needs an Apple Developer membership and a clean Mac
 - the scrolling target, which needs a measurement on a quiet Mac
-- the two weeks of daily use
 
 [next-steps.md](../next-steps.md) has the exact state.
 
@@ -48,7 +47,8 @@ Each task document in [tasks](tasks/README.md) ends with a report of what was bu
 ## What comes next
 
 - **Now:** the open items in [next-steps.md](../next-steps.md), most of them the owner's.
-- **After version 1:** [LATER.md](../LATER.md). Nothing in it is built until the owner asks.
+- **Phase 2:** milestones M6 to M14, from query parameters and explain to MCP, cell editing and AI. The owner has approved it, and M6 comes first: [PRD](PRD-phase-2.md), [TRD](TRD-phase-2.md).
+- **Not planned:** [LATER.md](../LATER.md). Nothing in it is built until the owner asks.
 
 ## Where to look
 
@@ -58,6 +58,7 @@ Each task document in [tasks](tasks/README.md) ends with a report of what was bu
 | What is done, and what is next? | [next-steps.md](../next-steps.md) |
 | What should it do? | [PRD.md](PRD.md) |
 | How must it be built? | [TRD.md](TRD.md) |
+| What comes after version 1, and how? | [PRD-phase-2.md](PRD-phase-2.md), [TRD-phase-2.md](TRD-phase-2.md) |
 | Why is it like this? | [DECISIONS.md](../DECISIONS.md) |
 | What may come later? | [LATER.md](../LATER.md) |
 | How do I add a database, a way to connect or a theme? | [EXTENDING.md](../EXTENDING.md), [themes](themes/README.md) |

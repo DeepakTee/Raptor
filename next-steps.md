@@ -3,7 +3,7 @@
 The single record of what is done. For the big picture, read [docs/README.md](docs/README.md) first. If asked to "continue", start here.
 
 1. If a task is marked `[~]`, check its branch and `Report` section. Resume it only if no other agent is working on it.
-2. Otherwise take the first `[ ]` item in the current milestone whose "after" items are all `[x]`. Never pass an unticked gate.
+2. Otherwise take the first `[ ]` item in the current milestone whose "after" items are all `[x]`. Never pass an unticked gate; phase 2 has its own rule, given there.
 3. Mark it `[~]`, then follow "Working on a task" in `CLAUDE.md`.
 4. Mark it `[x]` only when every "Done when" check in its document passes. If blocked, leave it `[~]` and add the reason on the line below.
 
@@ -86,6 +86,73 @@ Asked for by the owner. See `DECISIONS.md` entries 120 to 132.
 - [x] Connection URIs, the choice of engine and the database in the form, and the command-line tool
 - [x] The owner decided to bring the branch into `master` (`DECISIONS.md` entry 140)
 
+## Phase 2
+
+Approved by the owner, to be built now (`DECISIONS.md` entries 145 to 150). What: [PRD for phase 2](docs/PRD-phase-2.md). How: [TRD for phase 2](docs/TRD-phase-2.md). The "Tasks" table there says which parts each task builds.
+
+Take the first task that is ready. The open items of the M5 gate do not block phase 2. The gates are the "Done when" lists in the PRD for phase 2. Write the task documents of a milestone before its first task.
+
+- [x] PRD and TRD for phase 2 written, and the owner's answers applied
+- [ ] Write the task documents for M6
+
+### M6: daily writing
+
+- [ ] M6-1: Contracts
+- [ ] M6-2: Parameters (after M6-1)
+- [ ] M6-3: Explain (after M6-1)
+- [ ] M6-4: Find and filter (after M6-1)
+- [ ] M6-5: Go to definition (after M6-1)
+- [ ] **M6 gate** passes
+
+### M7: results
+
+- [ ] M7-1: Column origins (after M6 gate)
+- [ ] M7-2: Export and pins (after M6 gate)
+- [ ] M7-3: Follow a key (after M7-1, M7-2)
+- [ ] **M7 gate** passes
+
+### M8: editor
+
+- [ ] M8-1: Formatter (after M7 gate)
+- [ ] M8-2: Refactoring (after M8-1)
+- [ ] **M8 gate** passes
+
+### M9: MCP
+
+- [ ] M9-1: Threat review (after M8 gate)
+- [ ] M9-2: Helper and schema tools (after M9-1)
+- [ ] M9-3: Queries and proposals (after M9-2)
+- [ ] **M9 gate** passes
+
+### M10: data
+
+- [ ] M10-1: Change layer and applying (after M8 gate)
+- [ ] M10-2: Editing in the grid (after M10-1)
+- [ ] M10-3: Charts (after M8 gate)
+- [ ] **M10 gate** passes
+
+### M11: schema
+
+- [ ] M11-1: ER diagrams (after M10 gate)
+- [ ] M11-2: Table designer (after M10 gate)
+- [ ] **M11 gate** passes
+
+### M12: servers
+
+- [ ] M12-1: Password command (after M8 gate)
+- [ ] M12-2: MariaDB (after M8 gate)
+- [ ] **M12 gate** passes
+
+### M13: AI
+
+- [ ] M13-1: AI (after M9 gate)
+- [ ] **M13 gate** passes
+
+### M14: sync
+
+- [ ] M14-1: Sync (after M8 gate)
+- [ ] **M14 gate** passes
+
 ## Owner
 
 - [x] Choose a license (`DECISIONS.md` entry 143)
@@ -94,4 +161,4 @@ Asked for by the owner. See `DECISIONS.md` entries 120 to 132.
 - [ ] Look at every state in [M5-states.md](docs/reports/M5-states.md) and comment
 - [ ] Close other programs and run `scripts/measure/run.sh window`, to settle the scrolling target
 - [ ] Before the repository is public: confirm the app's identifier (`DECISIONS.md` entry 107)
-- [ ] Use Raptor for all MySQL query work for two weeks, after the M5 gate
+- [ ] Before M13 is released: ask Anthropic to confirm that Raptor may run the user's own Claude Code (TRD for phase 2, M13)

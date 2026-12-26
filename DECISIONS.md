@@ -174,8 +174,18 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 
 144. **Until there is an Apple Developer membership, a tag builds a disk image that is not notarized** (owner, 26 Dec 2026). It is signed ad hoc and goes into a draft release, which the owner publishes by hand. macOS blocks its first start until the user allows it. This is an exception to SEC-5 in the TRD for the time being: the M5 gate stays open, and tags are signed as soon as the secrets named in `.github/workflows/release.yml` exist.
 
+## Phase 2
+
+145. **Phase 2 is planned and approved, and is built now** (owner, 26 Dec 2026): `docs/PRD-phase-2.md` and `docs/TRD-phase-2.md`. It takes in much of what version 1 left out, and new ideas such as query parameters and explain.
+146. **There is no trial period** (owner, 26 Dec 2026). People may use the app as much as they want. This drops the two weeks of daily use as the success test of version 1, and nothing waits for them, including MCP. The threat review before MCP stays.
+147. **In phase 2, a milestone waits only for what its tasks name.** The open items of the M5 gate do not hold it up, because they need an Apple membership and a quiet Mac.
+148. **No MySQL before 8.0, no Linux, no Windows and no plugins** (owner, 26 Dec 2026).
+149. **AI features use Claude, with the user's own account** (owner, 26 Dec 2026).
+150. **That works through the Claude Code installed on the Mac, or with an API key.** The owner asked for a login as in VS Code, but that extension is Anthropic's own, and Anthropic does not let other apps offer a Claude.ai login. Users may sign in to the unmodified Claude Code themselves. Ask Anthropic to confirm our use before release (TRD for phase 2, M13).
+
 ## Open for the owner
 
+- Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.
 - How a paid license is sold, its terms and its price. A lawyer should read both licenses first.
 - Whether the owner's employer has a claim to side projects. Settle it in writing before selling.
 - Trademark check of the name, before release.

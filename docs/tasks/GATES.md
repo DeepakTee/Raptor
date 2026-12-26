@@ -89,3 +89,7 @@ Always: format, `clippy`, tests, `cargo deny` and `scripts/check-arch.sh` pass; 
 - Performance: nine of ten rows pass. Scrolling in a visible window has late frames while other programs use the graphics chip, and needs a run on a quiet Mac: `scripts/measure/run.sh window`.
 - Front end without a window: passes with a server in memory and with MySQL 8.0, 8.4 and 9.7.
 - Signed app: needs the owner's Apple Developer membership and a clean Mac.
+
+## Phase 2
+
+The checks for M6 to M14 are the "Done when" lists in the [PRD for phase 2](../PRD-phase-2.md). Record each result here when its gate is checked.

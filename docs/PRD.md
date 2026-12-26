@@ -443,7 +443,7 @@ Build in this order, and start a milestone only when the previous one’s checks
    - all performance targets pass and a signed and notarized app installs on a clean Mac
    - the README covers setup, building and known limits
 
-**Version 1 succeeds** when the owner uses it for all MySQL query work for two weeks without needing another client to write a query.
+**Version 1 succeeds** when nobody needs another client to write a query. There is no trial period (`DECISIONS.md` entry 146).
 
 ### Instructions for the implementing agent
 

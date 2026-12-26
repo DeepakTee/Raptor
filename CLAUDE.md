@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What Raptor is
 
-A native macOS (Apple silicon only) SQL client for MySQL 8.0+ and PostgreSQL 9.0+, written in Rust. Its core bet is autocomplete good enough to replace DataGrip for daily query writing; speed is the second selling point. The first user is an engineer who writes MySQL at work every day. Version 1 succeeds when the owner does all their MySQL query work in it for two weeks without needing another client to write a query.
+A native macOS (Apple silicon only) SQL client for MySQL 8.0+ and PostgreSQL 9.0+, written in Rust. Its core bet is autocomplete good enough to replace DataGrip for daily query writing; speed is the second selling point. The first user is an engineer who writes MySQL at work every day. The goal is that nobody needs another client to write a query.
 
-Version 1 covers connecting (direct and SSH), schema browsing, `.sql` tabs, autocomplete, running queries and reading results. It excludes other databases (PostgreSQL was added later, `DECISIONS.md` entry 120), cell editing, a SQL formatter, charts, plugins, telemetry, AI features and MCP. Put such ideas in `LATER.md`; do not build them.
+Version 1 covers connecting (direct and SSH), schema browsing, `.sql` tabs, autocomplete, running queries and reading results. It excludes other databases (PostgreSQL was added later, `DECISIONS.md` entry 120), cell editing, a SQL formatter, charts, plugins, telemetry, AI features and MCP. Many of these are planned for phase 2 (`docs/PRD-phase-2.md`): build one only as a task from `next-steps.md` whose "after" items are ticked. Put other ideas in `LATER.md`; do not build them.
 
 When requirements conflict, choose in this order: never lose the user's work or data, correct suggestions, speed, looks, extra features.
 
@@ -17,11 +17,12 @@ When requirements conflict, choose in this order: never lose the user's work or 
 | `docs/README.md` | **Read this first.** The big picture, what was done, what comes next, and which document to update when |
 | `docs/PRD.md` | What to build and why: behavior, scope, milestones |
 | `docs/TRD.md` | How to build it. Requirements have IDs (`ARC-1`, `CON-3`, `RUN-5`), which tasks cite |
+| `docs/PRD-phase-2.md`, `docs/TRD-phase-2.md` | The same for what comes after version 1 (M6 to M14), approved and being built |
 | `next-steps.md` | Checklist of what is done, in progress and next. Start here when asked to continue |
 | `docs/tasks/README.md` | Task index, order, and which tasks can run in parallel |
 | `docs/tasks/GATES.md` | Checks that must pass before the next milestone starts |
 | `DECISIONS.md` | Choices made where the PRD and TRD are silent or disagree |
-| `LATER.md` | Ideas for after version 1. Do not build them |
+| `LATER.md` | Ideas that are not planned. Do not build them |
 | `EXTENDING.md`, `docs/testing.md` | How to add an engine or a theme, and how to test |
 
 The TRD wins on technical detail, the PRD on user-visible behavior and scope. `DECISIONS.md` overrides both where it says so.
