@@ -92,6 +92,7 @@ fn a_statement_with_placeholders_asks_for_values_and_keeps_them_for_the_tab() {
 
     // Another tab knows nothing of them.
     app.keys("cmd-t");
+    app.wait("the tab", |view, cx| view.tabs().read(cx).titles().len() == 2);
     app.draw();
     app.put(sql);
     app.keys("cmd-enter");

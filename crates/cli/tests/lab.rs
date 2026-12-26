@@ -252,3 +252,71 @@ fn postgres_statements_run_through_the_same_gate() {
     let (ok, shown, notes) = output(home(&text).path(), &[], &arguments);
     assert!(!ok && shown.is_empty() && notes.contains("read-only"), "{notes}");
 }
+
+/// Something that would run a statement of its own if it left its quotes.
+const EVIL: &str = r"it\'s \'; DELETE FROM shop.customers; -- /* \";
+
+#[test]
+fn values_arrive_as_they_are_on_every_server() {
+    let mysql = ["MYSQL80", "MYSQL84", "MYSQL97"].map(|server| {
+        let uri = format!("jdbc:mysql://127.0.0.1:{}/shop?user=app", lab::port(server));
+        let set = "SET sql_mode = 'NO_BACKSLASH_ESCAPES,ANSI_QUOTES'";
+        (server, uri + "&sslMode=REQUIRED", set, "?")
+    });
+    let postgres =
+        [("PG90", "disable"), ("PG96", "require"), ("PG14", "require"), ("PG18", "require")];
+    let postgres = postgres.map(|(server, tls)| {
+        let port = lab::port(server);
+        let uri = format!("postgresql://app@127.0.0.1:{port}/lab?currentSchema=shop&sslmode={tls}");
+        (server, uri, "SET standard_conforming_strings = off", "$1")
+    });
+    std::thread::scope(|scope| {
+        for (server, uri, set, mark) in mysql.into_iter().chain(postgres) {
+            scope.spawn(move || {
+                let home = home("");
+                // With and without backslash escapes in one session.
+                let sql = format!(
+                    "SELECT :evil AS a; {set}; SELECT :evil AS a; \
+                     SELECT id, 1-:n AS m FROM customers WHERE id = {mark} AND :none IS NULL"
+                );
+                let evil = format!("evil={EVIL}");
+                let values = ["--value", &evil, "--number", "n=-5", "--number", "1=2"];
+                let source = ["run", "--uri", &uri, "--null", "none"];
+                let run = |rest: &[&str]| {
+                    output(home.path(), &[lab::APP.1], &[&source, rest, &[&sql]].concat())
+                };
+                let (ok, shown, notes) = run(&values);
+                assert!(ok, "{server}: {notes}");
+                assert_eq!(shown, format!("a\n{EVIL}\na\n{EVIL}\nid,m\n2,6\n"), "{server}");
+
+                let (ok, shown, notes) = run(&values[..4]);
+                let missing = format!("missing for {}", mark.replace('?', "?1"));
+                assert!(!ok && shown.is_empty() && notes.contains(&missing), "{server}: {notes}");
+                let (ok, _, notes) = run(&["--number", "n=1 OR 1", "--value", "x=secret"]);
+                assert!(!ok && notes.contains("no placeholder `x`"), "{server}: {notes}");
+                assert!(!notes.contains("secret"), "{server}: {notes}");
+            });
+        }
+    });
+}
+
+#[test]
+fn a_filled_statement_passes_the_same_gate() {
+    for text in [
+        profile("localhost", lab::port("MYSQL84"), ""),
+        postgres_profile("localhost", lab::port("PG14"), ""),
+    ] {
+        let writes = home(&text);
+        let sql = "UPDATE customers SET name = :name";
+        let arguments = ["run", "--profile", "Lab", "--value", "name=x' WHERE '1", sql];
+        let (ok, _, notes) = output(writes.path(), &["no"], &arguments);
+        assert!(!ok && notes.contains("Nothing was run."), "{notes}");
+        assert!(notes.contains("SET name = 'x'' WHERE ''1'"), "what would run: {notes}");
+
+        let reads = home(&text.replace("[profile.tls]", "read_only = true\n[profile.tls]"));
+        let sql = "DELETE FROM customers WHERE id = :id";
+        let arguments = ["run", "--profile", "Lab", "--number", "id=1", sql];
+        let (ok, _, notes) = output(reads.path(), &[], &arguments);
+        assert!(!ok && notes.contains("read-only"), "{notes}");
+    }
+}

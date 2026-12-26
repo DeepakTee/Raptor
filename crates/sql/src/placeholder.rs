@@ -323,7 +323,9 @@ mod tests {
     };
 
     use super::*;
-    use crate::{StatementKind, mysql::MySql, postgres::Postgres};
+    use crate::{
+        CompletionRequest, CompletionTrigger, StatementKind, mysql::MySql, postgres::Postgres,
+    };
 
     fn names(language: &dyn Language, text: &str) -> Vec<String> {
         language.placeholders(text).into_iter().map(|p| p.name).collect()
@@ -457,6 +459,38 @@ mod tests {
             let facts = language.inspect("DELETE FROM t WHERE a = :a");
             assert_eq!((facts.kind, facts.affects_every_row), (StatementKind::Write, false));
             assert_eq!(language.classify("SELECT :a"), StatementKind::Read);
+        }
+    }
+
+    #[test]
+    fn completion_and_underlines_take_it_for_a_value() {
+        let catalog = snapshot(shop_and_billing());
+        for language in [&MySql::default() as &dyn Language, &Postgres::default()] {
+            let found = |sql: &str| {
+                let found = language.diagnose(sql, Some("shop"), &catalog);
+                found.iter().map(|d| sql[d.span.range()].to_owned()).collect::<Vec<_>>()
+            };
+            assert_eq!(found("SELECT id, :a FROM orders WHERE created_at > DATE :b"), [""; 0]);
+            assert_eq!(found("SELECT wrong FROM orders WHERE id IN (:a, :b)"), ["wrong"]);
+            let labels = |sql: &str| {
+                let request = CompletionRequest {
+                    text: sql,
+                    cursor: sql.len(),
+                    document_version: 0,
+                    catalog_version: catalog.version(),
+                    server_version: ServerVersion::default(),
+                    current_schema: Some("shop"),
+                    recent: &[],
+                    favorites: &[],
+                    trigger: CompletionTrigger::Invoked,
+                    cancelled: &|| false,
+                };
+                let found = language.complete(&request, &catalog).items;
+                found.into_iter().map(|item| item.label).collect::<Vec<_>>()
+            };
+            // Nobody knows the name that the user makes up.
+            assert_eq!(labels("SELECT * FROM orders WHERE status = :st"), [""; 0]);
+            assert!(labels("SELECT * FROM orders WHERE id = :a ").contains(&"AND".into()));
         }
     }
 

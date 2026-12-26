@@ -29,6 +29,8 @@ LIMIT 50;
 
 SELECT * FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ";
 
+const VALUES: &str = "SELECT * FROM orders WHERE id > :first AND status = :status AND note = :note";
+
 const RUN: &str = "SELECT * FROM orders ORDER BY created_at DESC;
 UPDATE orders SET note = 'Two lines' WHERE id = 3;
 SELECT * FROM ordrs";
@@ -183,6 +185,14 @@ fn main() {
         take("favorite", &mut cx);
         press("escape cmd-shift-d", &mut cx);
         take("favorites", &mut cx);
+        press("escape", &mut cx);
+        let _ = cx.update_window(window.into(), |_, window, cx| {
+            editor.update(cx, |editor, cx| editor.replace_all(VALUES.into(), window, cx));
+            editor.read(cx).focus_handle(cx).focus(window, cx);
+        });
+        press("cmd-enter", &mut cx);
+        press("x enter", &mut cx);
+        take("values", &mut cx);
     }
 }
 

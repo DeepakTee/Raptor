@@ -92,6 +92,21 @@ fn two_tabs_keep_separate_transactions() {
 }
 
 #[test]
+fn an_error_in_a_filled_statement_points_into_the_tab() {
+    for server in VERSIONS {
+        let (app, profile) = root(server, "lab_values");
+        let sql = "SELECT 1; SELECT :a_long_name, , 2";
+        let mut command = command(&profile, 1, sql);
+        if let Command::Run { values, .. } = &mut command {
+            values.push((":a_long_name".into(), Literal::Text("x".into())));
+        }
+        let position = failure(&app.run(command)).position;
+        assert_eq!(position, sql.find(", 2"), "{server}");
+        app.query(&profile, 1, "DROP DATABASE lab_values");
+    }
+}
+
+#[test]
 fn a_killed_session_is_replaced_and_says_what_was_lost() {
     let (app, profile) = root("MYSQL84", "lab_lost");
     app.query(&profile, 1, "CREATE TABLE t (a INT)");

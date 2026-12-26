@@ -71,6 +71,8 @@ pub enum ValuesEvent {
 struct Row {
     needed: NeededValue,
     input: Entity<InputState>,
+    /// What it held last: the field also reports Enter as a change.
+    text: SharedString,
     kind: Kind,
     problem: Option<ValueProblem>,
 }
@@ -96,10 +98,15 @@ impl ValuesForm {
             let last = last.get(&needed.name).cloned();
             let Entered { kind, text } =
                 last.unwrap_or(Entered { kind: usual, text: String::new() });
-            let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
-            cx.subscribe(&input, move |this, _, event: &InputEvent, cx| match event {
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(text.clone()));
+            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
                     let row = &mut this.rows[at];
+                    let text = input.read(cx).value();
+                    if text == row.text {
+                        return;
+                    }
+                    row.text = text;
                     row.problem = None;
                     // Who types something does not mean NULL.
                     if row.kind == Kind::Null {
@@ -111,7 +118,7 @@ impl ValuesForm {
                 _ => {}
             })
             .detach();
-            Row { needed, input, kind, problem: None }
+            Row { needed, input, text: text.into(), kind, problem: None }
         });
         let rows: Vec<_> = rows.collect();
         if let Some(first) = rows.first() {
