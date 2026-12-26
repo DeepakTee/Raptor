@@ -5,6 +5,7 @@
 
 mod completion;
 mod diagnostic;
+mod explain;
 mod language;
 pub mod mysql;
 mod part;
@@ -20,6 +21,7 @@ pub use completion::{
     CompletionItem, CompletionList, CompletionRequest, CompletionTrigger, ItemKind, NamedQuery,
 };
 pub use diagnostic::{Diagnostic, DiagnosticKind};
+pub use explain::{Explainable, NoPlan};
 pub use language::Language;
 pub use placeholder::{Filled, Literal, Placeholder, ValueHint, ValueProblem};
 pub use span::Span;

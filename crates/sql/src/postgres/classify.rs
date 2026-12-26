@@ -6,7 +6,7 @@
 
 use super::{Postgres, lexer::Lexer, words};
 use crate::{
-    RowLimit, StatementFacts, StatementKind, TokenKind,
+    Explainable, NoPlan, RowLimit, StatementFacts, StatementKind, TokenKind,
     part::{Part, columns_of_cte, names_access_mode},
 };
 use StatementKind::{Ddl, Read, Session, Unknown, Write};
@@ -32,6 +32,43 @@ pub(super) fn inspect(text: &str, dialect: &Postgres) -> StatementFacts {
         facts.changes_context = true;
     }
     StatementFacts { holds_password: holds_password(&parts), ..facts }
+}
+
+/// Finds the statement that an `EXPLAIN` of ours can take, and what the server
+/// could run while it plans.
+pub(super) fn explainable(text: &str, dialect: &Postgres) -> Result<Explainable, NoPlan> {
+    let (parts, doubtful) = parts(text, dialect);
+    if doubtful || parts.iter().any(|p| p.kind == TokenKind::Delimiter) {
+        return Err(NoPlan::Unclear);
+    }
+    let mut own = &parts[..];
+    let mut generic = false;
+    if own.first().is_some_and(|p| p.is("EXPLAIN")) {
+        let (options, explained) = own.split_at(explained_at(own).0);
+        generic = options.iter().any(|p| p.is("GENERIC_PLAN"));
+        own = explained;
+    }
+    let first = own.iter().find(|p| !p.is_symbol("(")).ok_or(NoPlan::WrongKind)?;
+    let is_query = first.is_any(&["SELECT", "TABLE", "VALUES", "WITH"]);
+    // `CREATE TABLE t AS SELECT …`
+    let creates = first.is("CREATE")
+        && own.get(1).is_some_and(|p| {
+            let kinds = ["TABLE", "TEMP", "TEMPORARY", "LOCAL", "GLOBAL", "UNLOGGED"];
+            p.is_any(&kinds) || p.is("MATERIALIZED")
+        })
+        && own.iter().any(|p| p.depth == 0 && p.is("AS"));
+    if !(is_query || creates || first.is_any(&["INSERT", "UPDATE", "DELETE", "MERGE", "DECLARE"])) {
+        return Err(NoPlan::WrongKind);
+    }
+    let start = if own.len() == parts.len() { 0 } else { own[0].start(text) };
+    Ok(Explainable {
+        start,
+        facts: inspect(&text[start..], dialect),
+        is_query,
+        generic,
+        may_run: effects(own) != Read,
+        names: Vec::new(),
+    })
 }
 
 /// The tokens that matter, and whether the server might see something else.
@@ -269,8 +306,15 @@ fn effects(parts: &[Part<'_>]) -> StatementKind {
                 || (name.is("BY") && after_word(&["PARTITION"]))
                 || (name.is("SETS") && after_word(&["GROUPING"]))
                 || (name.is("MATERIALIZED") && after_word(&["AS", "NOT"]))
-                || changed_columns(parts, at));
-        if is_alias || grammar {
+                || (name.is("CONFLICT") && after_word(&["ON"]))
+                || (name.is("INSERT") && after_word(&["THEN"]))
+                // `UPDATE t SET (a, b) = …`
+                || (name.is("SET")
+                    && (after_word(&["UPDATE"])
+                        || before.is_some_and(|b| {
+                            matches!(b.kind, TokenKind::Word | TokenKind::QuotedName)
+                        }))));
+        if is_alias || grammar || changed_columns(parts, at) {
             continue;
         }
         let known = !quoted && (built_in || !after("."));
@@ -286,15 +330,17 @@ fn effects(parts: &[Part<'_>]) -> StatementKind {
     kind
 }
 
-/// `INSERT INTO a.t (…)`, whose parentheses hold columns.
+/// `INSERT INTO a.t (…)` and `CREATE TABLE t (…) AS`, whose parentheses hold columns.
 fn changed_columns(parts: &[Part<'_>], open: usize) -> bool {
     let named = |p: &&Part<'_>| {
         matches!(p.kind, TokenKind::Word | TokenKind::QuotedName) || p.is_symbol(".")
     };
-    parts[..open].iter().rev().find(|p| !named(p)).is_some_and(|p| p.is("INTO"))
+    parts[..open].iter().rev().find(|p| !named(p)).is_some_and(|p| p.is_any(&["INTO", "TABLE"]))
 }
 
-fn explain(parts: &[Part<'_>]) -> StatementFacts {
+/// Where the statement after `EXPLAIN` and its options begins, and whether the
+/// options make the server run it.
+fn explained_at(parts: &[Part<'_>]) -> (usize, bool) {
     let mut start = 1;
     let mut runs = false;
     // `EXPLAIN (ANALYZE, BUFFERS) …`, but not `EXPLAIN (SELECT …)`.
@@ -315,6 +361,11 @@ fn explain(parts: &[Part<'_>]) -> StatementFacts {
         runs |= !part.is("VERBOSE");
         start += 1;
     }
+    (start, runs)
+}
+
+fn explain(parts: &[Part<'_>]) -> StatementFacts {
+    let (start, runs) = explained_at(parts);
     let explained = &parts[start..];
     if runs {
         return StatementFacts { row_limit: RowLimit::Own, ..inspect_one(explained) };

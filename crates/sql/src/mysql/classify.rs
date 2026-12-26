@@ -9,7 +9,7 @@ use super::{
     words::{FunctionEffect, function_effect, is_grammar_word, needs_adjacent_parenthesis},
 };
 use crate::{
-    RowLimit, StatementFacts, StatementKind, TokenKind,
+    Explainable, NoPlan, RowLimit, StatementFacts, StatementKind, TokenKind,
     part::{Part, columns_of_cte, names_access_mode},
 };
 use StatementKind::{Ddl, Read, Session, Unknown, Write};
@@ -42,6 +42,72 @@ pub(super) fn inspect(text: &str, dialect: &MySql) -> StatementFacts {
         facts.changes_context = true;
     }
     StatementFacts { holds_password, ..facts }
+}
+
+/// Finds the statement that an `EXPLAIN` of ours can take, and what the server
+/// could run while it plans.
+pub(super) fn explainable(text: &str, dialect: &MySql) -> Result<Explainable, NoPlan> {
+    let (parts, doubtful) = parts(text, dialect);
+    if doubtful || parts.iter().any(|p| p.kind == TokenKind::Delimiter || p.is_symbol(";")) {
+        return Err(NoPlan::Unclear);
+    }
+    let mut own = &parts[..];
+    if own.first().is_some_and(|p| p.is_any(&["EXPLAIN", "DESCRIBE", "DESC"])) {
+        let (options, explained) = own.split_at(explained_at(own).ok_or(NoPlan::WrongKind)?);
+        // Another plan than the statement's, such as `FOR CONNECTION`, or `INTO`.
+        let known = ["ANALYZE", "FORMAT", "JSON", "TREE", "TRADITIONAL", "EXTENDED", "PARTITIONS"];
+        if !options[1..].iter().all(|p| p.is_any(&known) || p.is_symbol("=")) {
+            return Err(NoPlan::WrongKind);
+        }
+        // Cutting could leave half of an executable comment.
+        if text.contains("/*!") {
+            return Err(NoPlan::Unclear);
+        }
+        own = explained;
+    }
+    let first = own.iter().find(|p| !p.is_symbol("(")).ok_or(NoPlan::WrongKind)?;
+    let main =
+        if first.is("WITH") { &own[main_of_with(own).ok_or(NoPlan::WrongKind)?] } else { first };
+    let is_query = main.is_any(&["SELECT", "TABLE", "VALUES", "WITH"]);
+    if !is_query && !main.is_any(&["UPDATE", "DELETE", "INSERT", "REPLACE"]) {
+        return Err(NoPlan::WrongKind);
+    }
+    // An executable comment around the beginning belongs to it.
+    let start = if own.len() == parts.len() { 0 } else { own[0].start(text) };
+    let name =
+        |p: &Part<'_>| p.text.trim_matches(['`', '"']).replace("``", "`").replace("\"\"", "\"");
+    Ok(Explainable {
+        start,
+        facts: inspect(&text[start..], dialect),
+        is_query,
+        generic: false,
+        may_run: effects(after_columns(own), dialect) != Read,
+        names: own
+            .iter()
+            .filter(|p| {
+                !matches!(p.kind, TokenKind::Punctuation | TokenKind::Operator | TokenKind::Text)
+            })
+            .map(name)
+            .collect(),
+    })
+}
+
+/// What follows the columns in `INSERT INTO t (a, b) …`, which look like the
+/// arguments of a function. Everything, if it has none.
+fn after_columns<'p, 'a>(parts: &'p [Part<'a>]) -> &'p [Part<'a>] {
+    let words = ["INTO", "LOW_PRIORITY", "DELAYED", "HIGH_PRIORITY", "IGNORE"];
+    let target = |p: &Part<'_>| {
+        p.is_any(&words)
+            || matches!(p.kind, TokenKind::Word | TokenKind::QuotedName)
+            || p.is_symbol(".")
+    };
+    let open = parts.iter().skip(1).position(|p| !target(p)).map_or(0, |at| at + 1);
+    if parts[0].is_any(&["INSERT", "REPLACE"]) && parts[open].is_symbol("(") {
+        let close = parts[open..].iter().position(|p| p.is_symbol(")") && p.depth == 0);
+        &parts[open + close.unwrap_or(0)..]
+    } else {
+        parts
+    }
 }
 
 /// Whether a statement names the password of an account, as in `IDENTIFIED BY`,
@@ -303,14 +369,18 @@ fn with(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
     }
 }
 
-fn explain(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
-    let statement = parts.iter().position(|p| {
+/// Where the statement after `EXPLAIN` and its options begins.
+fn explained_at(parts: &[Part<'_>]) -> Option<usize> {
+    parts.iter().position(|p| {
         p.is_symbol("(")
             || p.is_any(&[
                 "SELECT", "WITH", "TABLE", "VALUES", "UPDATE", "DELETE", "INSERT", "REPLACE",
             ])
-    });
-    let (options, explained) = parts.split_at(statement.unwrap_or(parts.len()));
+    })
+}
+
+fn explain(parts: &[Part<'_>], dialect: &MySql) -> StatementFacts {
+    let (options, explained) = parts.split_at(explained_at(parts).unwrap_or(parts.len()));
     // Only these positions: a table may be called `analyze` in quotes.
     if options.iter().any(|p| p.is("ANALYZE")) {
         return inspect_one(explained, dialect); // it runs the statement

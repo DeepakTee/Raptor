@@ -10,8 +10,8 @@ mod words;
 use raptor_catalog::{CatalogSnapshot, ServerSettings, ServerVersion};
 
 use crate::{
-    CompletionList, CompletionRequest, Diagnostic, Language, Span, StatementFacts, StatementSpan,
-    Token, ValueHint,
+    CompletionList, CompletionRequest, Diagnostic, Explainable, Language, NoPlan, Span,
+    StatementFacts, StatementSpan, Token, ValueHint,
     query::{self, Dialect, Function, Grammar, Keywords},
     split::split_tokens,
 };
@@ -57,6 +57,10 @@ impl Language for Postgres {
 
     fn inspect(&self, statement: &str) -> StatementFacts {
         classify::inspect(statement, self)
+    }
+
+    fn explainable(&self, statement: &str) -> Result<Explainable, NoPlan> {
+        classify::explainable(statement, self)
     }
 
     fn complete(

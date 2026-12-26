@@ -1,8 +1,9 @@
 use raptor_catalog::CatalogSnapshot;
 
 use crate::{
-    CompletionList, CompletionRequest, Diagnostic, Filled, Literal, Placeholder, Span,
-    StatementFacts, StatementKind, StatementSpan, Token, ValueHint, ValueProblem, placeholder,
+    CompletionList, CompletionRequest, Diagnostic, Explainable, Filled, Literal, NoPlan,
+    Placeholder, Span, StatementFacts, StatementKind, StatementSpan, Token, ValueHint,
+    ValueProblem, placeholder,
 };
 
 /// A query language. Every method is a pure function that accepts any text.
@@ -22,6 +23,12 @@ pub trait Language: Send + Sync {
     /// What running one statement can do.
     fn classify(&self, statement: &str) -> StatementKind {
         self.inspect(statement).kind
+    }
+
+    /// Whether the server can plan one statement without running it, and what the
+    /// statement itself does (EXP-4). An `EXPLAIN` in front of it does not count.
+    fn explainable(&self, _statement: &str) -> Result<Explainable, NoPlan> {
+        Err(NoPlan::NotSupported)
     }
 
     /// Finds the placeholders of one statement, in order (PAR-1).

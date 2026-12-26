@@ -27,6 +27,11 @@ impl Part<'_> {
         words.iter().any(|word| self.is(word))
     }
 
+    /// Where it starts in the text that it is from.
+    pub fn start(&self, text: &str) -> usize {
+        self.text.as_ptr() as usize - text.as_ptr() as usize
+    }
+
     pub fn is_symbol(&self, symbol: &str) -> bool {
         matches!(self.kind, TokenKind::Punctuation | TokenKind::Operator) && self.text == symbol
     }
