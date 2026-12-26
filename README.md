@@ -8,6 +8,7 @@ A native SQL client for MySQL 8.0 and later and PostgreSQL 9.0 and later, for Ma
 - **Connections**, direct or through SSH, with TLS. Paste a `jdbc:mysql://`, `mysql://`, `jdbc:postgresql://` or `postgresql://` address to fill in the form.
 - **Queries in `.sql` tabs** that survive a crash, each with its own database session and transaction.
 - **Results** in a grid for hundreds of thousands of rows. Copy some cells or all of it as CSV, TSV, JSON, Markdown or `INSERT`, with or without column names, or export as CSV.
+- **Find and filter** in the loaded rows, without running anything again. Keep only the rows with a match, or those with the same value as a cell. Copies and exports take what is shown.
 - **Query history**: every statement that you ran, searchable, with its connection, outcome, how long it took and how much came back.
 - **Favorites**: keep an important query under a name and an alias. Type the alias where a statement begins, and autocomplete offers the whole query. A favorite can be for one kind of database or for all.
 - **Placeholders**: write `:name`, or `?` in MySQL and `$1` in PostgreSQL, and Raptor asks for the values before it runs the statement. A value can never change what the statement does.
@@ -47,6 +48,8 @@ Move `Raptor.app` to your Applications folder to keep it. An app that you built 
 | Cancel | `⌘.` |
 | Query history | `⌘Y` |
 | Add to favorites / list them | `⌘D` / `⇧⌘D` |
+| Find in the results (there, or in the query) | `⌘F` |
+| Next / previous match in the results | `⌘G` / `⇧⌘G` |
 | Copy cells / choose a format | `⌘C` / `⇧⌘C` |
 | Go to table | `⌘P` |
 | Schema / editor / results | `⌘1` / `⌘2` / `⌘3` |

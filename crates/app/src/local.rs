@@ -32,7 +32,7 @@ use crate::{
     policy::{self, Asked, Circumstances, Purpose},
     pool::Pool,
     profiles,
-    results::{self, Writer},
+    results::{self, Tally, Wish, Writer},
     run::{self, Run},
 };
 
@@ -203,6 +203,18 @@ impl Service for LocalService {
             if let Some(older) = older {
                 older.set();
             }
+        }
+        // Now, because the threads may take commands in another order.
+        let wish = match &request.command {
+            Command::SortResult { result, by } => Some((*result, Wish::Sort(*by))),
+            Command::FilterResult { result, find } => Some((*result, Wish::Filter(find.clone()))),
+            Command::SearchResult { result, find } => Some((*result, Wish::Search(find.clone()))),
+            _ => None,
+        };
+        if let Some((result, wish)) = wish
+            && let Some(result) = core.results.get(result)
+        {
+            result.ask(wish, job, stop.clone());
         }
         // At once, because what these are for may keep the threads busy.
         if let Command::Cancel { .. } | Command::Answer { .. } | Command::Suspend = request.command
@@ -545,35 +557,43 @@ impl Core {
                 self.jobs.emit(job, EventKind::Rows { result, start, rows });
             }
             Command::CloseResult { result } => self.results.close(result),
-            Command::SortResult { result, by } => self.result(result)?.sort(by),
-            // Built next.
-            Command::SearchResult { .. } | Command::FilterResult { .. } => {
-                return Err(ServiceError::NotFound);
+            // What they want was noted when they were sent.
+            Command::SortResult { result, .. } | Command::FilterResult { result, .. } => {
+                let stored = self.result(result)?;
+                let view = stored.arrange(job, &stop)?;
+                let (number, rows) = (view.number(), view.len(&stored));
+                self.jobs.emit(job, EventKind::Arranged { result, view: number, rows });
+            }
+            Command::SearchResult { result, .. } => {
+                let Tally { cells, rows } = self.result(result)?.look(job, &stop)?;
+                self.jobs.emit(job, EventKind::Searched { result, cells, rows });
             }
             Command::CopyResult { result, selection, format, names } => {
                 let stored = self.result(result)?;
                 let selection = selection.unwrap_or_else(|| Selection::all(&stored));
                 let mut text = Vec::new();
                 let language = self.language(None).ok_or(ServiceError::NotFound)?;
-                Writer::new(&stored, selection)
+                Writer::new(&stored, selection)?
                     .write(format, names, &*language, &mut text, &|| stop.is_set())
                     .map_err(|_| ServiceError::Cancelled)?;
                 // The writer writes only text.
                 let text = String::from_utf8_lossy(&text).into_owned();
                 self.jobs.emit(job, EventKind::Copied(text));
             }
-            Command::ExportResult { result, path, view: _ } => {
+            Command::ExportResult { result, path, view } => {
                 let stored = self.result(result)?;
                 let language = self.language(None).ok_or(ServiceError::NotFound)?;
-                let (all, format) = (Selection::all(&stored), CopyFormat::Csv);
+                let all = Selection { view, ..Selection::all(&stored) };
+                let (writer, format) = (Writer::new(&stored, all)?, CopyFormat::Csv);
                 let complete = stored.is_complete();
                 let stopped = || stop.is_set();
-                let rows = results::export(&stored, all, format, &*language, &path, &stopped);
+                let rows = results::export(&writer, format, &*language, &path, &stopped);
                 let rows = rows.map_err(|error| match error.kind() {
                     std::io::ErrorKind::Interrupted => ServiceError::Cancelled,
                     _ => ServiceError::Files(format!("The file cannot be written: {error}.")),
                 })?;
-                self.jobs.emit(job, EventKind::Exported { rows, hidden: 0, complete });
+                self.jobs
+                    .emit(job, EventKind::Exported { rows, hidden: writer.hidden(), complete });
             }
         }
         Ok(Progress::Done)

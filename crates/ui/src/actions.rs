@@ -141,6 +141,16 @@ entries! {
     ShowValue, "Show Value", Query, [];
     /// Sorts the loaded rows by the column of the cell.
     SortColumn, "Sort by Column", Query, [];
+    /// Searches in the loaded rows.
+    FindInResults, "Find in Results…", Query, [];
+    /// Moves to the next match in the rows.
+    FindNext, "Next Match in Results", Query, ["cmd-g"];
+    /// Moves to the match before.
+    FindPrevious, "Previous Match in Results", Query, ["cmd-shift-g"];
+    /// Hides the rows without a match, or shows every row again.
+    FilterResults, "Filter Results", Query, [];
+    /// Shows only the rows that have the value of the cell in its column.
+    FilterByValue, "Filter by This Value", Query, [];
     /// Copies the selected cells in a format to choose.
     CopyAs, "Copy As…", Query, ["cmd-shift-c"];
     /// Copies the whole result in a format to choose.

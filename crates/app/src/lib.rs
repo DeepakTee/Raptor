@@ -35,7 +35,10 @@ pub use files::{
 pub use local::{LocalService, Setup};
 pub use profiles::usual_tls;
 pub use question::{Answer, Question, Secret};
-pub use results::{CopyFormat, End, Find, Selection, Shown, SortBy, StoredResult, indent_json};
+pub use results::{
+    CopyFormat, End, Find, Matches, Selection, Shown, SortBy, StoredResult, Tally, View,
+    indent_json,
+};
 pub use run::statement_at;
 pub use service::{EventStream, Service};
 pub use tabs::{Ask, Choice, Step, Tab, Tabs, Texts, Why};

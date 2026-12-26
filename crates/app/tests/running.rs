@@ -507,6 +507,72 @@ fn results_are_sorted_copied_exported_and_closed() {
     assert_eq!(error(&gone), &ServiceError::NotFound);
 }
 
+#[test]
+fn results_are_searched_and_filtered() {
+    let app = app();
+    app.answers("SELECT 1", SampleAnswer { results: vec![rows(501)], ..Default::default() });
+    let result = results(&app.run("SELECT 1"))[0];
+    let text = |text: &str| Some(Find::Text(text.into()));
+    let events = app.all(Command::SearchResult { result, find: text("NAME 49") });
+    assert_eq!(events[0], EventKind::Searched { result, cells: 5, rows: 5 });
+    let events = app.all(Command::FilterResult { result, find: text("name 49") });
+    assert_eq!(events[0], EventKind::Arranged { result, view: 1, rows: 5 });
+    let events = app.all(Command::FetchRows { result, start: 4, count: 9 });
+    let last = vec![CellValue::Text("498".into()), CellValue::Text("name 498".into())];
+    assert_eq!(events[0], EventKind::Rows { result, start: 4, rows: vec![last] });
+    let format = CopyFormat::Tabs;
+    let copy = Command::CopyResult { result, selection: None, format, names: false };
+    let EventKind::Copied(copied) = &app.all(copy)[0] else { panic!("no copy") };
+    assert_eq!(copied.lines().count(), 5, "takes what is shown");
+    let path = app.folder.path().join("out.csv");
+    let export = |view| Command::ExportResult { result, path: path.clone(), view };
+    assert_eq!(error(&app.all(export(Some(0)))), &ServiceError::Rearranged);
+    assert!(!path.exists());
+    let expected = EventKind::Exported { rows: 5, hidden: 495, complete: false };
+    assert_eq!(app.all(export(Some(1)))[0], expected);
+    let events = app.all(Command::FilterResult { result, find: None });
+    assert_eq!(events[0], EventKind::Arranged { result, view: 2, rows: 500 });
+    let gone = app.all(Command::FilterResult { result: ResultHandle(99), find: None });
+    assert_eq!(error(&gone), &ServiceError::NotFound);
+}
+
+#[test]
+fn only_the_last_of_many_searches_and_filters_counts() {
+    let app = app();
+    app.answers("SELECT 1", SampleAnswer { results: vec![rows(400)], ..Default::default() });
+    let result = results(&app.run("SELECT 1"))[0];
+    for round in 0..20 {
+        let find = |n: usize| Some(Find::Text(format!("name {}", n % 7 + 1)));
+        let mut last = Vec::new();
+        for n in round..round + 10 {
+            let by = Some(SortBy { column: 0, descending: n % 2 == 0 });
+            app.send(Command::SortResult { result, by });
+            app.send(Command::FilterResult { result, find: find(n) });
+            last = vec![
+                app.send(Command::SortResult { result, by }),
+                app.send(Command::SearchResult { result, find: find(n) }),
+            ];
+        }
+        while !last.is_empty() {
+            let event = app.next();
+            if let EventKind::Failed(_) | EventKind::Finished { .. } = event.kind {
+                last.retain(|job| *job != event.job);
+            }
+        }
+        let n = round + 9;
+        let stored = app.service.result(result).unwrap();
+        let (view, search) = (stored.view(), stored.search().unwrap());
+        assert_eq!(view.sorted_by(), Some(SortBy { column: 0, descending: n % 2 == 0 }));
+        let expected: Vec<u64> = (0..400).filter(|row| search.contains(*row, 1)).collect();
+        assert!(!expected.is_empty());
+        let mut shown: Vec<u64> =
+            (0..view.len(&stored)).filter_map(|position| view.row(position)).collect();
+        assert_eq!(shown.is_sorted(), n % 2 != 0);
+        shown.sort_unstable();
+        assert_eq!(shown, expected);
+    }
+}
+
 fn history(app: &App) -> Vec<PastRun> {
     match app.all(Command::ListHistory).swap_remove(0) {
         EventKind::History(runs) => runs,

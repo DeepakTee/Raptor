@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use raptor_app::{End, RunSummary, StopReason};
+use raptor_app::{End, RunSummary, StopReason, Tally};
 
 /// `1234567` as `1,234,567`.
 pub fn grouped(number: u64) -> String {
@@ -56,9 +56,33 @@ pub fn sized(bytes: u64) -> String {
     format!("{size:.1} {}", UNITS[unit])
 }
 
+/// What a search has found, and where it looked if that is not everything.
+pub fn matches(tally: Tally, partly: bool, complete: bool) -> String {
+    let found = match tally.cells {
+        0 => "No matches".into(),
+        1 => "1 match".into(),
+        cells => format!("{} matches", grouped(cells)),
+    };
+    match (partly, complete) {
+        // Those that are hidden are loaded, too.
+        (true, _) => format!("{found} in the shown rows"),
+        (false, false) => format!("{found} in the loaded rows"),
+        (false, true) if tally.cells > 1 => format!("{found} in {}", counted(tally.rows, "row")),
+        (false, true) => found,
+    }
+}
+
+/// How many rows are shown, such as `12 of 500 rows`. `None` shows all of them.
+pub fn shown_of(shown: Option<u64>, rows: u64) -> String {
+    match shown {
+        Some(shown) => format!("{} of {}", grouped(shown), counted(rows, "row")),
+        None => counted(rows, "row"),
+    }
+}
+
 /// What a result holds, such as `500 rows, limit reached`.
-pub fn held(rows: u64, end: Option<End>) -> String {
-    let rows = counted(rows, "row");
+pub fn held(shown: Option<u64>, rows: u64, end: Option<End>) -> String {
+    let rows = shown_of(shown, rows);
     match end {
         None | Some(End::Done(StopReason::Complete)) => rows,
         Some(End::Done(StopReason::RowLimit)) => format!("{rows}, limit reached"),
@@ -113,8 +137,23 @@ mod tests {
         );
         assert_eq!([1, 1023, 1536].map(sized), ["1 byte", "1,023 bytes", "1.5 KB"]);
         assert_eq!(sized(256 * 1024 * 1024), "256.0 MB");
-        assert_eq!(held(500, Some(End::Done(StopReason::RowLimit))), "500 rows, limit reached");
-        assert_eq!(held(2, Some(End::Broken)), "2 rows, incomplete");
+        assert_eq!(
+            held(None, 500, Some(End::Done(StopReason::RowLimit))),
+            "500 rows, limit reached"
+        );
+        assert_eq!(held(None, 2, Some(End::Broken)), "2 rows, incomplete");
+        let limit = Some(End::Done(StopReason::RowLimit));
+        assert_eq!(held(Some(12), 1500, limit), "12 of 1,500 rows, limit reached");
+    }
+
+    #[test]
+    fn a_search_says_where_it_looked() {
+        let tally = |cells, rows| Tally { cells, rows };
+        assert_eq!(matches(tally(0, 0), false, true), "No matches");
+        assert_eq!(matches(tally(1, 1), false, true), "1 match");
+        assert_eq!(matches(tally(1200, 1), false, true), "1,200 matches in 1 row");
+        assert_eq!(matches(tally(2, 2), false, false), "2 matches in the loaded rows");
+        assert_eq!(matches(tally(0, 0), true, false), "No matches in the shown rows");
     }
 
     #[test]

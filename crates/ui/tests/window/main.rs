@@ -4,6 +4,7 @@ mod editor;
 mod favorites;
 mod plan;
 mod results;
+mod search;
 mod shell;
 mod states;
 mod support;

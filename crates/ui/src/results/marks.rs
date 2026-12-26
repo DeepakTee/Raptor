@@ -50,6 +50,11 @@ impl Marks {
         self.whole_rows &= extend;
     }
 
+    /// Selects nothing.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
     /// Selects one row, or every row up to it.
     pub fn select_row(&mut self, row: usize, extend: bool) {
         let column = self.place().unwrap_or_default().column;
@@ -113,11 +118,15 @@ impl Marks {
         self.rows().is_some_and(|rows| rows.contains(&row))
     }
 
-    /// The same for the service.
-    pub fn selection(&self, columns: usize) -> Option<Selection> {
+    /// The same for the service, with the view that the positions belong to.
+    pub fn selection(&self, columns: usize, view: u64) -> Option<Selection> {
         let rows = self.rows()?;
         let rows = *rows.start() as u64..*rows.end() as u64 + 1;
-        Some(Selection { rows: vec![rows], columns: self.columns(columns).collect(), view: None })
+        Some(Selection {
+            rows: vec![rows],
+            columns: self.columns(columns).collect(),
+            view: Some(view),
+        })
     }
 }
 
@@ -130,14 +139,14 @@ mod tests {
     }
 
     fn block(marks: &Marks) -> (std::ops::Range<u64>, Vec<usize>) {
-        let selection = marks.selection(4).unwrap();
+        let selection = marks.selection(4, 0).unwrap();
         (selection.rows[0].clone(), selection.columns)
     }
 
     #[test]
     fn keys_move_and_extend() {
         let mut marks = Marks::default();
-        assert_eq!(marks.selection(4), None);
+        assert_eq!(marks.selection(4, 0), None);
         marks.go(Go::Rows(1), false, 10, 4);
         assert_eq!(marks.place(), Some(at(0, 0)), "the first key only enters the grid");
         marks.go(Go::Rows(3), false, 10, 4);

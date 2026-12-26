@@ -6,7 +6,7 @@ use std::{fmt::Write as _, ops::Range, sync::Arc};
 use gpui_kit::{base::ElementExt as _, prelude::*, *};
 use raptor_app::{CellValue, StoredResult, ValueKind, indent_json};
 
-use super::marks::Place;
+use super::grid::Cell;
 use crate::{
     controls::TextButton,
     theme::{ActiveLook as _, ROW},
@@ -58,7 +58,7 @@ pub enum ValueEvent {
 /// A value.
 pub struct Value {
     result: Arc<StoredResult>,
-    place: Place,
+    cell: Cell,
     lines: Arc<Vec<SharedString>>,
     /// The value may no longer be the one that the lines show.
     reading: Option<Task<()>>,
@@ -78,10 +78,10 @@ impl Focusable for Value {
 
 impl Value {
     /// Shows the value of a cell.
-    pub fn new(result: Arc<StoredResult>, place: Place, cx: &mut Context<Self>) -> Self {
+    pub fn new(result: Arc<StoredResult>, cell: Cell, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             result,
-            place,
+            cell,
             lines: Arc::default(),
             reading: None,
             letters: 40,
@@ -93,8 +93,8 @@ impl Value {
     }
 
     /// Shows another cell.
-    pub fn show(&mut self, result: Arc<StoredResult>, place: Place, cx: &mut Context<Self>) {
-        (self.result, self.place) = (result, place);
+    pub fn show(&mut self, result: Arc<StoredResult>, cell: Cell, cx: &mut Context<Self>) {
+        (self.result, self.cell) = (result, cell);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.read(cx);
     }
@@ -105,10 +105,10 @@ impl Value {
     }
 
     fn read(&mut self, cx: &mut Context<Self>) {
-        let (result, place, letters) = (self.result.clone(), self.place, self.letters);
+        let (result, cell, letters) = (self.result.clone(), self.cell, self.letters);
         let lines = cx.background_spawn(async move {
-            let kind = result.columns().get(place.column).map(|c| c.kind).unwrap_or_default();
-            let value = result.value(place.row as u64, place.column);
+            let kind = result.columns().get(cell.column).map(|c| c.kind).unwrap_or_default();
+            let value = result.value(cell.row, cell.column);
             value.map(|value| lines(value, kind, letters)).unwrap_or_default()
         });
         self.reading = Some(cx.spawn(async move |this, cx| {
@@ -198,7 +198,7 @@ impl Render for Value {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = cx.look().clone();
         let colors = look.theme.colors;
-        let column = self.result.columns().get(self.place.column);
+        let column = self.result.columns().get(self.cell.column);
         let name = column.map(|column| column.name.clone()).unwrap_or_default();
         let kind = column.map(|column| column.type_name.clone()).unwrap_or_default();
         let (lines, height) = (self.lines.clone(), line_height(cx));

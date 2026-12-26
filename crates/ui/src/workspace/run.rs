@@ -504,28 +504,30 @@ impl Workspace {
     /// Asks for a format, and copies the selected cells or the whole result.
     fn choose_format(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         let results = self.results.read(cx);
-        let Some(grid) = results.grid().map(|grid| grid.read(cx)) else {
+        let Some(front) = results.grid().cloned() else {
             return self.tell("There is no result to copy.", cx);
         };
+        let grid = front.read(cx);
         let selection = grid.selection(cx).filter(|_| !all);
         let (rows, columns) = match &selection {
             Some(some) => (some.rows.iter().map(|r| r.end - r.start).sum(), some.columns.len()),
-            None => (grid.result().len(), grid.result().columns().len()),
+            None => (grid.rows(cx) as u64, grid.result().columns().len()),
         };
         let size = format!("{}, {}", counted(rows, "row"), counted(columns as u64, "column"));
         let mut formats = COPY_FORMATS;
         // The last choice comes first, so that Enter repeats it.
         formats.sort_by_key(|(_, format, names)| results.last_copy() != Some((*format, *names)));
-        let (handle, pane) = (grid.handle(), self.results.clone());
+        let pane = self.results.clone();
         let items = formats.into_iter().map(|(name, format, names)| {
-            let (pane, selection) = (pane.clone(), selection.clone());
+            let (pane, front, selection) = (pane.clone(), front.clone(), selection.clone());
             Item::new(name, size.clone(), move |_, cx| {
                 let selection = selection.clone();
-                pane.update(cx, |pane, cx| pane.copy_as(handle, selection, format, names, cx));
+                pane.update(cx, |pane, cx| pane.copy_as(&front, selection, format, names, cx));
             })
         });
         let hint = match selection {
             Some(_) => "Copy the selected cells as",
+            None if grid.is_filtered(cx) => "Copy the rows that are shown as",
             None => "Copy the whole result as",
         };
         self.pick(hint, "There is no such format.", items.collect(), window, cx);

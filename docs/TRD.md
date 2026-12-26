@@ -239,6 +239,7 @@ Each session runs one statement at a time and moves through fixed states: idle, 
 - **RES-3:** `NULL` has its own flag and is never an empty string.
 - **RES-4:** CSV export writes the loaded rows and says so when the result is limited. It writes `NULL` as an empty field and an empty string as `""`.
 - **RES-5:** Sorting builds a row order in the background; it does not move the data.
+- **RES-6:** A row is named by its number as the server sent it, which never changes. A position on the screen means something only together with its `View`, the order and filter of one moment. Commands with positions carry the view's number and are refused if there is another view by now (`DECISIONS.md` entry 169). What rows are found is in the [TRD for phase 2](TRD-phase-2.md), FND-1 to FND-5.
 
 ## Files and persistence
 

@@ -5,13 +5,15 @@ use std::{
     io::{self, Write},
     ops::Range,
     path::Path,
+    sync::Arc,
 };
 
 use raptor_db::{ColumnMeta, ValueKind};
 use raptor_sql::Language;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
-use super::{Rows, StoredResult};
+use super::{Rows, StoredResult, View};
+use crate::ServiceError;
 
 /// Rows in one `INSERT` statement.
 const ROWS_PER_INSERT: u64 = 500;
@@ -46,10 +48,12 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// Everything that a result holds now.
+    /// Everything that a result shows now.
     pub fn all(result: &StoredResult) -> Self {
-        let all = 0..result.len();
-        Self { rows: vec![all], columns: (0..result.columns().len()).collect(), view: None }
+        let columns = (0..result.columns().len()).collect();
+        // The writer stops at the last one.
+        let all = 0..u64::MAX;
+        Self { rows: vec![all], columns, view: None }
     }
 
     fn positions(&self, total: u64) -> impl Iterator<Item = u64> + '_ {
@@ -68,15 +72,34 @@ pub(crate) fn table_of(columns: &[ColumnMeta], selected: &[usize]) -> Option<Str
 pub(crate) struct Writer<'a> {
     columns: &'a [ColumnMeta],
     rows: Rows,
+    view: Arc<View>,
+    /// How many rows are shown.
+    total: u64,
     selection: Selection,
 }
 
 impl<'a> Writer<'a> {
-    /// Writes what the result holds now, whatever happens to it later.
-    pub fn new(result: &'a StoredResult, mut selection: Selection) -> Self {
+    /// Writes what the result shows now, whatever happens to it later. Fails if
+    /// the selection is from another view.
+    pub fn new(result: &'a StoredResult, mut selection: Selection) -> Result<Self, ServiceError> {
         let columns = result.columns();
         selection.columns.retain(|ix| *ix < columns.len());
-        Self { columns, rows: result.snapshot(), selection }
+        let view = result.view();
+        if selection.view.is_some_and(|number| number != view.number()) {
+            return Err(ServiceError::Rearranged);
+        }
+        let total = view.len(result);
+        // After the view, which knows only rows that are there.
+        Ok(Self { columns, rows: result.snapshot(), view, total, selection })
+    }
+
+    /// How many rows the filter leaves out.
+    pub fn hidden(&self) -> u64 {
+        if self.view.is_filtered() { self.rows.total - self.total } else { 0 }
+    }
+
+    fn bytes(&self, position: u64, column: usize) -> Option<&[u8]> {
+        self.rows.bytes(self.view.row(position)?, column)
     }
 
     /// Writes the rows, and says how many. `names` puts the columns' names before
@@ -91,7 +114,7 @@ impl<'a> Writer<'a> {
     ) -> io::Result<u64> {
         match format {
             CopyFormat::Tabs if !names && self.is_single() => {
-                let position = self.selection.positions(self.rows.total).next();
+                let position = self.selection.positions(self.total).next();
                 let column = self.selection.columns.first().copied();
                 if let (Some(position), Some(column)) = (position, column) {
                     let text = self.text(position, column);
@@ -109,12 +132,12 @@ impl<'a> Writer<'a> {
 
     fn is_single(&self) -> bool {
         self.selection.columns.len() == 1
-            && self.selection.positions(self.rows.total).take(2).count() == 1
+            && self.selection.positions(self.total).take(2).count() == 1
     }
 
     /// A value as text, with bytes as hex. `None` for `NULL`.
     fn text(&self, position: u64, column: usize) -> Option<std::borrow::Cow<'_, str>> {
-        let bytes = self.rows.shown(position, column)?;
+        let bytes = self.bytes(position, column)?;
         if self.columns[column].kind != ValueKind::Binary
             && let Ok(text) = std::str::from_utf8(bytes)
         {
@@ -148,7 +171,7 @@ impl<'a> Writer<'a> {
             out.write_all(b"\n")?;
         }
         let mut count = 0;
-        for position in self.selection.positions(self.rows.total) {
+        for position in self.selection.positions(self.total) {
             check(count, stopped)?;
             for (ix, column) in columns.iter().enumerate() {
                 between(out, ix)?;
@@ -190,7 +213,7 @@ impl<'a> Writer<'a> {
         let names = names.collect::<Result<Vec<_>, _>>()?;
         let mut count = 0;
         out.write_all(b"[")?;
-        for position in self.selection.positions(self.rows.total) {
+        for position in self.selection.positions(self.total) {
             check(count, stopped)?;
             out.write_all(if count > 0 { b",\n  {" } else { b"\n  {" })?;
             for (ix, column) in self.selection.columns.iter().enumerate() {
@@ -226,7 +249,7 @@ impl<'a> Writer<'a> {
         }
         out.write_all(b"|\n")?;
         let mut count = 0;
-        for position in self.selection.positions(self.rows.total) {
+        for position in self.selection.positions(self.total) {
             check(count, stopped)?;
             for column in columns {
                 let text = self.text(position, *column);
@@ -251,7 +274,7 @@ impl<'a> Writer<'a> {
             columns.iter().map(|ix| language.quote_name(&self.columns[*ix].name)).collect();
         let start = format!("INSERT INTO {table} ({}) VALUES\n", names.join(", "));
         let mut count = 0;
-        for position in self.selection.positions(self.rows.total) {
+        for position in self.selection.positions(self.total) {
             check(count, stopped)?;
             match count % ROWS_PER_INSERT {
                 0 if count == 0 => out.write_all(start.as_bytes())?,
@@ -273,7 +296,7 @@ impl<'a> Writer<'a> {
     }
 
     fn literal(&self, position: u64, column: usize, language: &dyn Language) -> String {
-        let Some(bytes) = self.rows.shown(position, column) else { return "NULL".into() };
+        let Some(bytes) = self.bytes(position, column) else { return "NULL".into() };
         let kind = self.columns[column].kind;
         match std::str::from_utf8(bytes) {
             Ok(text) if kind != ValueKind::Binary => match kind {
@@ -288,14 +311,12 @@ impl<'a> Writer<'a> {
 /// Writes rows to a file, which appears only once it is complete. Says how many
 /// rows it has. Fails with `Interrupted` if it was stopped.
 pub(crate) fn export(
-    result: &StoredResult,
-    selection: Selection,
+    writer: &Writer<'_>,
     format: CopyFormat,
     language: &dyn Language,
     path: &Path,
     stopped: &dyn Fn() -> bool,
 ) -> io::Result<u64> {
-    let writer = Writer::new(result, selection);
     let mut count = 0;
     raptor_store::export(path, |out| {
         count = writer.write(format, true, language, out, stopped)?;

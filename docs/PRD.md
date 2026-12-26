@@ -344,6 +344,8 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - **Query history:** list the statements that were run, latest first, with connection, outcome, duration and age. For the selected one, also the time until the first result, the time to read the rows and their size. Search by text. Choosing one opens it in a new tab and never runs it. The user can clear the list.
 - **Favorite queries:** keep the selection or the current statement under a name and an alias of one word. Typing the alias where a statement begins offers the query by its name, with its text beside it, and accepting inserts all of it. A list finds favorites by name, alias or text and opens one in a new tab. Nothing runs by itself. Favorites can be changed and deleted. Each is for one kind of database or for all, and its alias is offered only there.
 - Clicking a header sorts the loaded rows only. Label it that way when the result is limited.
+- **Find:** Cmd+F in the results searches the loaded rows as one types, without regard to case and in the whole of each value. It shows how many values match, marks them, and goes to the next with Enter and to the one before with Shift+Enter. When the result is limited, the count says that these are the matches in the loaded rows.
+- **Filter** hides the rows without a match, and **Filter by This Value** those with another value than the selected cell. Sorting and a filter work together, and rows that arrive later pass both. Copying and exporting take the rows that are shown, and say how many the filter hides. Closing the search shows every row again.
 - Errors show MySQL’s code and message, and underline the position in the editor when the server gives one.
 
 ## User interface
@@ -395,7 +397,8 @@ Follow macOS conventions, including the standard menu bar. macOS may reserve Ctr
 | Refresh schema | Cmd+R |
 | Go to schema / editor / results | Cmd+1 / Cmd+2 / Cmd+3 |
 | Command palette | Cmd+Shift+P |
-| Find / toggle comment | Cmd+F / Cmd+/ |
+| Find, in the query or in the results / toggle comment | Cmd+F / Cmd+/ |
+| Next / previous match in the results | Cmd+G / Cmd+Shift+G |
 | Show or hide schema tree | Cmd+B |
 
 Every action must be reachable by keyboard, with visible focus.

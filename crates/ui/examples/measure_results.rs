@@ -1,6 +1,6 @@
 //! How long the main thread needs for a frame while 100,000 rows are scrolled,
 //! in a window full of cells. Waiting for the display and the graphics chip are
-//! not included:
+//! not included. It also types in the search, which looks at all of them:
 //! `cargo run --release -p raptor-ui --example measure_results`
 
 use std::{
@@ -17,7 +17,7 @@ use raptor_app::{
     samples::{SampleAnswer, SampleRows, SampleServer},
 };
 use raptor_ui::{
-    actions::{FocusResults, Run},
+    actions::{FilterResults, FocusResults, Run},
     backend::Backend,
     status::Link,
     workspace::Workspace,
@@ -118,7 +118,7 @@ fn main() {
         window.dispatch_action(Box::new(FocusResults), cx);
         window.render_frame(cx);
     });
-    let mut press = |key: &'static str| {
+    let press = |key: &'static str, cx: &mut HeadlessAppContext| {
         let key = Keystroke::parse(key).expect("a key");
         let start = Instant::now();
         let _ = cx.update_window(window.into(), |_, window, cx| {
@@ -129,15 +129,61 @@ fn main() {
         cx.run_until_parked();
         taken
     };
-    press("cmd-down");
-    show("move down", (0..500).map(|_| press("down")).collect());
-    press("cmd-up");
-    show("page down", (0..500).map(|_| press("pagedown")).collect());
-    press("cmd-up");
+    press("cmd-down", &mut cx);
+    show("move down", (0..500).map(|_| press("down", &mut cx)).collect());
+    press("cmd-up", &mut cx);
+    show("page down", (0..500).map(|_| press("pagedown", &mut cx)).collect());
+    press("cmd-up", &mut cx);
     show("page down, all selected", {
-        press("cmd-a");
-        (0..500).map(|_| press("shift-pagedown")).collect()
+        press("cmd-a", &mut cx);
+        (0..500).map(|_| press("shift-pagedown", &mut cx)).collect()
     });
+    press("cmd-up", &mut cx);
+    // Each key searches everything, and the second time it filters, too. The frame
+    // after the answer also counts work that the app does on other threads.
+    for (name, filter) in [("search", false), ("filter", true)] {
+        press("cmd-f", &mut cx);
+        if filter {
+            let _ = cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_action(Box::new(FilterResults), cx);
+            });
+        }
+        let (mut keys, mut answers) = (Vec::new(), Vec::new());
+        let word = ["e", "x", "a", "m", "p", "l", "e"].into_iter().chain(["backspace"; 7]);
+        for key in word.cycle().take(103) {
+            let key = Keystroke::parse(key).expect("a key");
+            let start = Instant::now();
+            let _ = cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx);
+                window.render_frame(cx);
+            });
+            keys.push(start.elapsed());
+            let mut slowest = Duration::ZERO;
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(1));
+                let start = Instant::now();
+                cx.advance_clock(Duration::from_millis(8));
+                cx.run_until_parked();
+                let _ = cx.update_window(window.into(), |_, window, cx| window.render_frame(cx));
+                slowest = slowest.max(start.elapsed());
+            }
+            answers.push(slowest);
+        }
+        show(&format!("type in the {name}"), keys);
+        show(&format!("type in the {name}, slowest frame after"), answers);
+        let sentence = cx.update(|cx| view.read(cx).status().result.clone());
+        let bar = cx.update(|cx| {
+            let bar = view.read(cx).results().read(cx).search().cloned();
+            bar.map(|bar| bar.read(cx).summary(cx)).unwrap_or_default()
+        });
+        println!("  {bar}; {sentence}");
+    }
+    press("escape", &mut cx);
+    while cx.update(|cx| shown(cx)) < ROWS {
+        cx.advance_clock(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    press("cmd-up", &mut cx);
     let mut times = Vec::new();
     for _ in 0..1000 {
         let start = Instant::now();

@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::{FluentBuilder as _, *},
     *,
 };
-use raptor_app::{ResultHandle, Selection, Shown, SortBy, StoredResult, ValueKind};
+use raptor_app::{Matches, ResultHandle, Selection, Shown, SortBy, StoredResult, ValueKind, View};
 
 use super::{
     marks::{Go, Marks, Place},
@@ -21,7 +21,8 @@ use super::{
 };
 use crate::{
     actions::{
-        CopyAllAs, CopyAs, CopyCsv, CopyInsert, ExportCsv, FocusEditor, ShowValue, SortColumn,
+        CopyAllAs, CopyAs, CopyCsv, CopyInsert, ExportCsv, FilterByValue, FindInResults,
+        FocusEditor, ShowValue, SortColumn,
     },
     controls::{TextButton, empty_state},
     theme::{ActiveLook as _, ROW},
@@ -109,11 +110,29 @@ pub enum GridEvent {
     Sort(Option<SortBy>),
     /// They want to get out of here.
     Leave,
+    /// It shows other rows, or another order.
+    Arranged,
+    /// There may be more rows.
+    Grown,
+}
+
+/// A cell that stays the same however the rows are sorted and filtered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    /// The row, as the server sent it.
+    pub row: u64,
+    /// The column.
+    pub column: usize,
 }
 
 /// What the kit's table asks about.
 struct Cells {
     result: Arc<StoredResult>,
+    /// Which rows stand where. The result may have another one by now, but what is
+    /// drawn, selected and copied always belongs to this one.
+    view: Arc<View>,
+    /// What a search has found.
+    search: Option<Arc<Matches>>,
     /// Rows that are drawn. The result may have more by now.
     rows: usize,
     /// The first is for the numbers of the rows.
@@ -121,7 +140,6 @@ struct Cells {
     marks: Marks,
     /// The mouse button went down on a cell and is still down.
     pulling: bool,
-    sort: Option<SortBy>,
     focus: Option<FocusHandle>,
     /// What the grid has to pass on.
     asked: Option<GridEvent>,
@@ -134,7 +152,11 @@ pub struct Grid {
     table: Entity<TableState<Cells>>,
     /// The widths fit the first rows.
     fitted: bool,
+    /// The digits that fit into the column with the numbers of the rows.
+    digits: usize,
     at: Option<Place>,
+    /// Finds out where the user is in a new view.
+    taking: Option<Task<()>>,
 }
 
 impl EventEmitter<GridEvent> for Grid {}
@@ -155,11 +177,12 @@ impl Grid {
     ) -> Self {
         let cells = Cells {
             result: result.clone(),
+            view: result.view(),
+            search: result.search(),
             rows: 0,
             columns: Vec::new(),
             marks: Marks::default(),
             pulling: false,
-            sort: None,
             focus: None,
             asked: None,
         };
@@ -187,7 +210,8 @@ impl Grid {
             }
         })
         .detach();
-        let mut this = Self { handle, result, table, fitted: false, at: None };
+        let mut this =
+            Self { handle, result, table, fitted: false, digits: 0, at: None, taking: None };
         this.fit(window, cx);
         this.grow(window, cx);
         this
@@ -205,18 +229,93 @@ impl Grid {
 
     /// Shows the rows that have come since the last time.
     pub fn grow(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let rows = usize::try_from(self.result.len()).unwrap_or(usize::MAX);
-        let before = self.rows(cx);
-        if rows == before {
-            return;
+        let rows = usize::try_from(self.view(cx).len(&self.result)).unwrap_or(usize::MAX);
+        if rows != self.rows(cx) {
+            self.table.update(cx, |table, cx| {
+                table.delegate_mut().rows = rows;
+                cx.notify();
+            });
         }
-        self.table.update(cx, |table, cx| {
-            table.delegate_mut().rows = rows;
-            cx.notify();
-        });
-        if !self.fitted || grouped(rows as u64).len() > grouped(before as u64).len() {
+        if !self.fitted && !self.result.is_empty() || self.digits_now() > self.digits {
             self.fit(window, cx);
         }
+        cx.emit(GridEvent::Grown);
+    }
+
+    /// Counts the rows that a filter hides, too, because they may come back.
+    fn digits_now(&self) -> usize {
+        grouped(self.result.len()).len().max(3)
+    }
+
+    /// The rows as they are shown.
+    pub fn view(&self, cx: &App) -> Arc<View> {
+        self.table.read(cx).delegate().view.clone()
+    }
+
+    /// Whether a filter hides rows.
+    pub fn is_filtered(&self, cx: &App) -> bool {
+        self.table.read(cx).delegate().view.is_filtered()
+    }
+
+    /// What the search has found that is marked.
+    pub fn search(&self, cx: &App) -> Option<Arc<Matches>> {
+        self.table.read(cx).delegate().search.clone()
+    }
+
+    /// Marks what the last search has found.
+    pub fn take_search(&mut self, cx: &mut Context<Self>) {
+        let search = self.result.search();
+        self.table.update(cx, |table, cx| {
+            table.delegate_mut().search = search;
+            cx.notify();
+        });
+    }
+
+    /// Shows the rows as the result has them now. With another filter, the user
+    /// stays at the same cell if it is still there. In another order, they stay at
+    /// the same place, as they are used to.
+    pub fn take_view(&mut self, cx: &mut Context<Self>) {
+        let (old, view, cell) = (self.view(cx), self.result.view(), self.cell(cx));
+        if old.number() == view.number() {
+            return;
+        }
+        let follows = !view.has_filter_of(&old);
+        let looked = cx.background_spawn(async move {
+            let position = cell.filter(|_| follows).and_then(|cell| view.position(cell.row));
+            (view, position)
+        });
+        self.taking = Some(cx.spawn(async move |this, cx| {
+            let (view, position) = looked.await;
+            let _ = this.update(cx, |this, cx| this.show(view, follows, position, cx));
+        }));
+    }
+
+    fn show(
+        &mut self,
+        view: Arc<View>,
+        follows: bool,
+        position: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        self.taking = None;
+        let rows = usize::try_from(view.len(&self.result)).unwrap_or(usize::MAX);
+        self.table.update(cx, |table, cx| {
+            let cells = table.delegate_mut();
+            (cells.view, cells.rows) = (view, rows);
+            if follows && let Some(place) = cells.marks.place() {
+                // Other rows may stand between those that were selected.
+                cells.marks.clear();
+                if rows > 0 {
+                    let row = position.map_or(0, |row| row as usize);
+                    cells.marks.select(Place { row, ..place }, false);
+                    table.scroll_to_row(row, cx);
+                }
+            }
+            cx.notify();
+        });
+        // Another value may be at the same place.
+        cx.emit(GridEvent::Moved);
+        cx.emit(GridEvent::Arranged);
     }
 
     /// How many rows it shows.
@@ -229,29 +328,38 @@ impl Grid {
         self.table.read(cx).delegate().marks.place()
     }
 
+    /// The same, whatever happens to the order.
+    pub fn cell(&self, cx: &App) -> Option<Cell> {
+        let cells = self.table.read(cx).delegate();
+        let Place { row, column } = cells.marks.place()?;
+        Some(Cell { row: cells.view.row(row as u64)?, column })
+    }
+
+    /// Moves the user to a cell.
+    pub fn go_to(&mut self, row: usize, column: usize, cx: &mut Context<Self>) {
+        self.change(cx, |marks, _, _| marks.select(Place { row, column }, false));
+    }
+
     /// What is selected.
     pub fn selection(&self, cx: &App) -> Option<Selection> {
-        self.table.read(cx).delegate().marks.selection(self.result.columns().len())
+        let cells = self.table.read(cx).delegate();
+        cells.marks.selection(self.result.columns().len(), cells.view.number())
+    }
+
+    /// Everything that is shown.
+    pub fn everything(&self, cx: &App) -> Selection {
+        Selection { view: Some(self.view(cx).number()), ..Selection::all(&self.result) }
     }
 
     /// The order that is shown.
     pub fn sort(&self, cx: &App) -> Option<SortBy> {
-        self.table.read(cx).delegate().sort
-    }
-
-    /// The result has another order now.
-    pub fn set_sort(&mut self, sort: Option<SortBy>, cx: &mut Context<Self>) {
-        self.table.update(cx, |table, cx| {
-            table.delegate_mut().sort = sort;
-            cx.notify();
-        });
-        // Another value may be at the same place.
-        cx.emit(GridEvent::Moved);
+        self.table.read(cx).delegate().view.sorted_by()
     }
 
     /// What a cell shows. For tests.
-    pub fn text(&self, row: usize, column: usize) -> Option<String> {
-        self.result.shown(row as u64, column, LETTERS).map(|shown| label(&shown))
+    pub fn text(&self, row: usize, column: usize, cx: &App) -> Option<String> {
+        let shown = self.table.read(cx).delegate().shown(row, column);
+        shown.map(|shown| label(&shown))
     }
 
     /// Sorts by the column where the user is, or changes the direction.
@@ -292,7 +400,7 @@ impl Grid {
         let width = |letters: usize| letter * letters as f32 + PADDING * 2. + px(2.);
         let (result, table) = (&self.result, self.table.read(cx));
         let numbers = Column::new("rows", "")
-            .width(width(grouped(self.rows(cx) as u64).len().max(3)))
+            .width(width(self.digits_now()))
             .resizable(false)
             .fixed_left()
             .p_0();
@@ -309,7 +417,7 @@ impl Grid {
             Column::new(ix.to_string(), column.name.clone()).width(width).p_0()
         });
         let columns = std::iter::once(numbers).chain(columns).collect();
-        self.fitted = sample > 0;
+        (self.fitted, self.digits) = (sample > 0, self.digits_now());
         self.table.update(cx, |table, cx| {
             table.delegate_mut().columns = columns;
             table.refresh(cx);
@@ -370,8 +478,20 @@ impl Render for Grid {
 type Table<'a> = Context<'a, TableState<Cells>>;
 
 impl Cells {
+    /// What a cell shows, by the position of its row.
+    fn shown(&self, row: usize, column: usize) -> Option<Shown> {
+        self.result.shown(self.view.row(row as u64)?, column, LETTERS)
+    }
+
+    fn is_found(&self, place: Place) -> bool {
+        self.search
+            .as_ref()
+            .zip(self.view.row(place.row as u64))
+            .is_some_and(|(search, row)| search.contains(row, place.column))
+    }
+
     fn next_sort(&self, column: usize) -> Option<SortBy> {
-        match self.sort.filter(|sort| sort.column == column) {
+        match self.view.sorted_by().filter(|sort| sort.column == column) {
             None => Some(SortBy { column, descending: false }),
             Some(SortBy { descending: false, .. }) => Some(SortBy { column, descending: true }),
             Some(_) => None,
@@ -417,7 +537,7 @@ impl Cells {
 
     fn cell(&self, place: Place, window: &Window, cx: &mut Table) -> Div {
         let colors = *cx.colors();
-        let shown = self.result.shown(place.row as u64, place.column, LETTERS);
+        let shown = self.shown(place.row, place.column);
         let null = matches!(shown, Some(Shown::Null));
         let here = self.marks.place() == Some(place)
             && self.focus.as_ref().is_some_and(|focus| focus.is_focused(window));
@@ -475,12 +595,12 @@ impl TableDelegate for Cells {
 
     fn cell_label(&self, row: usize, ix: usize, _: &App) -> Option<SharedString> {
         let Some(column) = ix.checked_sub(1) else { return Some(grouped(row as u64 + 1).into()) };
-        self.result.shown(row as u64, column, LETTERS).map(|shown| label(&shown).into())
+        self.shown(row, column).map(|shown| label(&shown).into())
     }
 
     fn render_th(&mut self, ix: usize, _: &mut Window, cx: &mut Table) -> impl IntoElement {
         let Some(column) = ix.checked_sub(1) else { return div().into_any_element() };
-        let sort = self.sort.filter(|sort| sort.column == column);
+        let sort = self.view.sorted_by().filter(|sort| sort.column == column);
         let name = self.columns.get(ix).map(|column| column.name.clone()).unwrap_or_default();
         div()
             .id(("sort", column))
@@ -511,10 +631,9 @@ impl TableDelegate for Cells {
         window: &mut Window,
         cx: &mut Table,
     ) -> impl IntoElement {
-        let marked = match ix.checked_sub(1) {
-            Some(column) => self.marks.contains(Place { row, column }),
-            None => false,
-        };
+        let place = ix.checked_sub(1).map(|column| Place { row, column });
+        let marked = place.is_some_and(|place| self.marks.contains(place));
+        let found = place.is_some_and(|place| self.is_found(place));
         let cell = match ix.checked_sub(1) {
             Some(column) => self.cell(Place { row, column }, window, cx),
             None => self.number(row, cx),
@@ -523,12 +642,24 @@ impl TableDelegate for Cells {
             .px(PADDING)
             .line_height(ROW - px(3.))
             .truncate()
+            .when(found, |cell| cell.bg(cx.colors().found))
             .when(marked, |cell| cell.bg(cx.colors().selection))
     }
 
     fn render_empty(&mut self, _: &mut Window, cx: &mut Table) -> impl IntoElement {
         if self.result.end().is_none() {
             return div();
+        }
+        if self.view.is_filtered() {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(cx.theme().font_family.clone())
+                .text_size(cx.look().size)
+                .text_color(cx.colors().muted)
+                .child("No loaded row matches the filter.");
         }
         let back = TextButton::new("back", "Back to the Query")
             .on_click(|window, cx| window.dispatch_action(Box::new(FocusEditor), cx));
@@ -557,6 +688,8 @@ impl TableDelegate for Cells {
             .separator()
             .menu("Show Value", Box::new(ShowValue))
             .menu("Sort by Column", Box::new(SortColumn))
+            .menu("Filter by This Value", Box::new(FilterByValue))
+            .menu("Find in Results…", Box::new(FindInResults))
             .separator()
             .menu("Export as CSV…", Box::new(ExportCsv))
     }

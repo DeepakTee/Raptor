@@ -23,6 +23,8 @@ These touch files that several tasks use. Each comes with the first task that ne
 | `Refusal` | Gets `NeedsValues`, with names, places and what fits, and `BadValue`. `NeedsConfirmation` also has the filled texts | M6 |
 | `EventKind::StatementStarted` | Gets `filled`, the text that was sent if it had values | M6 |
 | `Command` | Gets `Explain`, `SearchResult`, `FilterResult`, `Define` | M6 |
+| `Selection`, `Command::ExportResult` | Get `view`, which names the order and filter that positions belong to | M6 |
+| `EventKind`, `ServiceError` | Get `Searched`, `Arranged` and `Rearranged`. `Exported` has `hidden`, the rows that a filter left out | M6 |
 | `Refusal`, `EventKind` | Get `NoPlan`, with the reason, and `Explained`, with the tree and the server's text | M6 |
 | `Engine`, `Session` | `Engine` gets `explain` and `read_plan`, and `Session` gets `plan` | M6 |
 | `Language` | Gets `placeholders`, `fill`, `value_hint`, `explainable` and `define`; later `format` and `refactor` | M6, M8 |
@@ -66,6 +68,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 - **FND-2:** A filter is a row order with rows left out, so it extends what sorting has (RES-5) and moves no data. Sort and filter combine.
 - **FND-3:** Rows that arrive later are searched as they come.
 - **FND-4:** `NULL` never matches text. "Filter by This Value" on a `NULL` finds `NULL`.
+- **FND-3a:** `Results::push` searches new rows before anybody hears of them, so the rows, the filter and the number of matches always agree.
 - **FND-5:** It matches what the grid shows, including `0x…` for bytes, but the whole value and not the part that fits into the cell.
 
 ### Go to definition
@@ -208,7 +211,7 @@ The budgets of version 1 stay and are measured again at each gate. New ones:
 | First drawing of a chart with 100,000 rows | 200 ms | M10 |
 | Diagram of 200 tables | 1 s | M11 |
 
-These are design targets. Nothing has been measured.
+These are design targets. Only the first was measured: 2 to 5 ms for short values and up to 83 ms for texts of 500 letters ([M6-4](tasks/M6-4-find-filter.md)).
 
 ## Tasks
 

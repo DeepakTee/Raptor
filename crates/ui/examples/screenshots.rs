@@ -185,6 +185,13 @@ fn main() {
         take("results", &mut cx);
         press("cmd-3 down down down right right right shift-up space", &mut cx);
         take("value", &mut cx);
+        press("escape cmd-f e x a m p l e space 1 2", &mut cx);
+        take("search", &mut cx);
+        act(Box::new(actions::FilterResults), &mut cx);
+        take("filter", &mut cx);
+        press("escape cmd-3 cmd-up cmd-right left", &mut cx);
+        act(Box::new(actions::FilterByValue), &mut cx);
+        take("filter-by-value", &mut cx);
         press("escape cmd-2 cmd-shift-enter", &mut cx);
         take("messages", &mut cx);
         press("cmd-y", &mut cx);

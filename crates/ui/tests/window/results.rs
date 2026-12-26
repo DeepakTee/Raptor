@@ -21,7 +21,7 @@ fn text(value: &str) -> Option<String> {
 }
 
 /// `rows` rows with a number that goes down, a name and an empty or missing note.
-fn orders(rows: usize) -> SampleRows {
+pub(crate) fn orders(rows: usize) -> SampleRows {
     let columns =
         [("id", ValueKind::Integer), ("name", ValueKind::Text), ("note", ValueKind::Json)];
     let row = |ix: usize| {
@@ -31,11 +31,11 @@ fn orders(rows: usize) -> SampleRows {
     SampleRows::new(&columns, (0..rows).map(row).collect())
 }
 
-fn answers(server: &SampleServer, statement: &str, answer: SampleAnswer) {
+pub(crate) fn answers(server: &SampleServer, statement: &str, answer: SampleAnswer) {
     server.with(|state| state.answers.insert(statement.into(), answer));
 }
 
-fn returning(rows: SampleRows) -> SampleAnswer {
+pub(crate) fn returning(rows: SampleRows) -> SampleAnswer {
     let summary = RunSummary { elapsed: Duration::from_millis(12), ..RunSummary::default() };
     SampleAnswer { results: vec![rows], summary, ..SampleAnswer::default() }
 }
@@ -76,7 +76,7 @@ impl App {
         editor.update(self.cx, |editor, cx| editor.select(at..at, cx));
     }
 
-    fn look<T>(&mut self, look: impl FnOnce(&Workspace, &gpui_kit::App) -> T) -> T {
+    pub(crate) fn look<T>(&mut self, look: impl FnOnce(&Workspace, &gpui_kit::App) -> T) -> T {
         self.view.read_with(self.cx, look)
     }
 
@@ -101,18 +101,18 @@ impl App {
         self.look(|view, cx| Some(view.results().read(cx).grid()?.read(cx).rows(cx)))
     }
 
-    fn cell(&mut self, row: usize, column: usize) -> String {
+    pub(crate) fn cell(&mut self, row: usize, column: usize) -> String {
         self.look(|view, cx| {
             let grid = view.results().read(cx).grid().expect("a grid").read(cx);
-            grid.text(row, column).expect("a cell")
+            grid.text(row, column, cx).expect("a cell")
         })
     }
 
-    fn place(&mut self) -> Option<Place> {
+    pub(crate) fn place(&mut self) -> Option<Place> {
         self.look(|view, cx| view.results().read(cx).grid()?.read(cx).place(cx))
     }
 
-    fn sentence(&mut self) -> String {
+    pub(crate) fn sentence(&mut self) -> String {
         self.look(|view, _| view.status().result.to_string())
     }
 
@@ -120,7 +120,7 @@ impl App {
         self.look(|view, cx| view.results().read(cx).messages())
     }
 
-    fn copied(&mut self, keys: &str) -> String {
+    pub(crate) fn copied(&mut self, keys: &str) -> String {
         self.cx.write_to_clipboard(ClipboardItem::new_string("nothing".into()));
         self.keys(keys);
         let mut found = String::new();
@@ -607,7 +607,7 @@ fn stop_reasons_are_part_of_the_sentence() {
 
 impl App {
     /// Chooses a line of the open list, and returns what is copied then.
-    fn copied_as(&mut self, format: &str) -> String {
+    pub(crate) fn copied_as(&mut self, format: &str) -> String {
         self.wait("the formats", |view, _| view.picker().is_some());
         self.type_text(format);
         self.copied("enter").replace('\r', "")

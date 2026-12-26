@@ -62,7 +62,7 @@ impl App {
     fn row(&mut self, row: usize) -> Vec<String> {
         self.view.read_with(self.cx, |view, cx| {
             let grid = view.results().read(cx).grid().expect("a grid").read(cx);
-            (0..).map_while(|column| grid.text(row, column)).collect()
+            (0..).map_while(|column| grid.text(row, column, cx)).collect()
         })
     }
 
@@ -130,6 +130,21 @@ fn exact_values_survive_display_copy_and_export() {
         app.wait("the file", |_, cx| !Backend::of(cx).read(cx).is_busy());
         let csv = std::fs::read_to_string(path).unwrap();
         assert_eq!(csv.lines().nth(1).unwrap(), line(",", "0x00FF10"), "{server}");
+
+        // A search finds each of them as it is shown, but not the NULL.
+        app.keys("cmd-3 cmd-f");
+        for (text, found) in
+            [("18446744073709551615", 1), ("0x00ff10", 1), ("04:05:06.12", 1), ("null", 0)]
+        {
+            app.keys("cmd-a");
+            app.type_text(text);
+            app.wait("the search", |_, cx| !Backend::of(cx).read(cx).is_busy());
+            let tally = app.view.read_with(app.cx, |view, cx| {
+                let grid = view.results().read(cx).grid().unwrap().read(cx);
+                grid.view(cx).tally(&grid.search(cx).unwrap())
+            });
+            assert_eq!(tally.cells, found, "{server}: {text}");
+        }
     }
 }
 

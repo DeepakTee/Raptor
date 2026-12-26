@@ -19,7 +19,8 @@ pub struct SortBy {
 /// The rows of a result in another order.
 pub(super) struct Order {
     pub by: SortBy,
-    rows: Vec<u32>,
+    /// Rows as the server sent them, by the position where they are shown.
+    pub rows: Vec<u32>,
 }
 
 impl Order {
@@ -48,11 +49,6 @@ impl Order {
             ValueKind::Binary | ValueKind::Json => sort(&mut values, <[u8]>::cmp),
         }
         Self { by, rows: values.into_iter().map(|(_, row)| row).collect() }
-    }
-
-    pub fn row(&self, position: u64) -> Option<u64> {
-        let position = usize::try_from(position).ok()?;
-        self.rows.get(position).copied().map(u64::from)
     }
 
     pub fn memory(&self) -> u64 {

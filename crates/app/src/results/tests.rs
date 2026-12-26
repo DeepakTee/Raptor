@@ -33,6 +33,17 @@ fn one(kind: ValueKind, value: Option<&[u8]>) -> Arc<StoredResult> {
     result(&[kind], &[&[value]])
 }
 
+fn arrange(result: &StoredResult, wish: Wish) -> Arc<View> {
+    static JOBS: AtomicU64 = AtomicU64::new(0);
+    let (job, stop) = (JobId(JOBS.fetch_add(1, Ordering::Relaxed)), Stop::default());
+    result.ask(wish, job, stop.clone());
+    result.arrange(job, &stop).unwrap()
+}
+
+fn sort(result: &StoredResult, by: Option<SortBy>) {
+    arrange(result, Wish::Sort(by));
+}
+
 /// With names, except for tabs.
 fn write(result: &StoredResult, format: CopyFormat) -> String {
     write_with(result, format, format != CopyFormat::Tabs)
@@ -40,7 +51,7 @@ fn write(result: &StoredResult, format: CopyFormat) -> String {
 
 fn write_with(result: &StoredResult, format: CopyFormat, names: bool) -> String {
     let mut out = Vec::new();
-    let writer = Writer::new(result, Selection::all(result));
+    let writer = Writer::new(result, Selection::all(result)).unwrap();
     writer.write(format, names, &MySql::default(), &mut out, NEVER).unwrap();
     String::from_utf8(out).unwrap()
 }
@@ -239,10 +250,10 @@ fn a_selection_is_copied_in_its_order() {
     let rows: [Row<'_>; 3] =
         [&[Some(b"1"), Some(b"x")], &[Some(b"2"), Some(b"y")], &[Some(b"3"), Some(b"z")]];
     let result = result(&[ValueKind::Integer, ValueKind::Text], &rows);
-    result.sort(Some(SortBy { column: 0, descending: true }));
+    sort(&result, Some(SortBy { column: 0, descending: true }));
     let selection = Selection { rows: vec![0..1, 2..9], columns: vec![1, 0, 7], view: None };
     let mut out = Vec::new();
-    let writer = Writer::new(&result, selection);
+    let writer = Writer::new(&result, selection).unwrap();
     let count = writer.write(CopyFormat::Tabs, false, &MySql::default(), &mut out, NEVER).unwrap();
     assert_eq!((count, out.as_slice()), (2, &b"z\t3\nx\t1\n"[..]));
 }
@@ -251,7 +262,7 @@ fn sorted(kind: ValueKind, values: &[Option<&str>], descending: bool) -> Vec<Opt
     let values: Vec<_> = values.iter().map(|value| [value.map(str::as_bytes)]).collect();
     let rows: Vec<Row<'_>> = values.iter().map(|row| &row[..]).collect();
     let result = result(&[kind], &rows);
-    result.sort(Some(SortBy { column: 0, descending }));
+    sort(&result, Some(SortBy { column: 0, descending }));
     let text = |value| match value {
         CellValue::Text(text) => Some(text),
         CellValue::Null => None,
@@ -280,14 +291,15 @@ fn equal_rows_stay_in_order_and_the_order_can_be_undone() {
     let rows: [Row<'_>; 3] =
         [&[Some(b"1"), Some(b"x")], &[Some(b"0"), Some(b"y")], &[Some(b"1"), Some(b"z")]];
     let result = result(&[ValueKind::Integer, ValueKind::Text], &rows);
-    let second = || -> Vec<_> { (0..3).map(|row| result.value(row, 1).unwrap()).collect() };
+    let second =
+        || -> Vec<_> { result.rows(0..3).into_iter().map(|mut row| row.remove(1)).collect() };
     let texts = |all: [&str; 3]| all.map(|text| CellValue::Text(text.into())).to_vec();
     let before = second();
-    result.sort(Some(SortBy { column: 0, descending: true }));
+    sort(&result, Some(SortBy { column: 0, descending: true }));
     assert_eq!(second(), texts(["x", "z", "y"]));
-    assert_eq!(result.sorted_by(), Some(SortBy { column: 0, descending: true }));
-    result.sort(None);
-    assert_eq!((second(), result.sorted_by()), (before, None));
+    assert_eq!(result.view().sorted_by(), Some(SortBy { column: 0, descending: true }));
+    sort(&result, None);
+    assert_eq!((second(), result.view().sorted_by()), (before, None));
 }
 
 #[test]
@@ -378,13 +390,13 @@ fn sorting_and_exporting_do_not_hold_up_readers() {
         std::thread::spawn(move || {
             for column in 0..4 {
                 let start = Instant::now();
-                result.sort(Some(SortBy { column, descending: false }));
+                sort(&result, Some(SortBy { column, descending: false }));
                 println!("sort by {:?}: {:?}", result.columns()[column].kind, start.elapsed());
             }
             let start = Instant::now();
-            let all = Selection::all(&result);
+            let writer = Writer::new(&result, Selection::all(&result)).unwrap();
             let format = CopyFormat::Csv;
-            let count = export(&result, all, format, &MySql::default(), &path, NEVER).unwrap();
+            let count = export(&writer, format, &MySql::default(), &path, NEVER).unwrap();
             println!("export: {:?}", start.elapsed());
             count
         })
@@ -418,8 +430,323 @@ fn a_stopped_export_leaves_no_file() {
     let result = large(&results);
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("a.csv");
-    let all = Selection::all(&result);
-    let stopped = export(&result, all, CopyFormat::Csv, &MySql::default(), &path, &|| true);
+    let writer = Writer::new(&result, Selection::all(&result)).unwrap();
+    let stopped = export(&writer, CopyFormat::Csv, &MySql::default(), &path, &|| true);
     assert_eq!(stopped.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
     assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+}
+
+fn text(text: &str) -> Option<Find> {
+    Some(Find::Text(text.into()))
+}
+
+fn look(result: &StoredResult, find: Option<Find>) -> (u64, u64) {
+    let (job, stop) = (JobId(u64::MAX), Stop::default());
+    result.ask(Wish::Search(find), job, stop.clone());
+    let tally = result.look(job, &stop).unwrap();
+    (tally.cells, tally.rows)
+}
+
+/// The first column of what is shown.
+fn first(result: &StoredResult) -> Vec<String> {
+    let text = |mut row: Vec<CellValue>| match row.swap_remove(0) {
+        CellValue::Text(text) => text,
+        CellValue::Null => "NULL".into(),
+        CellValue::Binary(bytes) => format!("{bytes:?}"),
+    };
+    result.rows(0..u64::MAX).into_iter().map(text).collect()
+}
+
+#[test]
+fn a_search_ignores_case_and_sees_the_whole_value() {
+    let long = format!("{}Needle", "x".repeat(100_000));
+    for (value, find, found) in [
+        ("Example", "AMP", true),
+        ("Example", "example", true),
+        ("Example", "examples", false),
+        ("Example", "xx", false),
+        ("aab", "ab", true),
+        ("a", "a", true),
+        ("", "a", false),
+        ("NULL", "null", true),
+        ("it is 10%_", "%_", true),
+        ("-12.50", "2.5", true),
+        ("2026-12-26 10:00:00", "26 10", true),
+        ("two\nlines", "o\nl", true),
+        (long.as_str(), "nEEdle", true),
+        // Letters beyond ASCII, in the text or in the search.
+        ("Größe ÄPFEL", "äpfel", true),
+        ("Größe ÄPFEL", "GRÖSSE", false),
+        ("naïve café", "CAFÉ", true),
+        ("naïve cafe", "CAFE", true),
+        ("cafe", "é", false),
+        ("ΟΔΟΣ", "οδος", true),
+        ("οδος", "ΟΔΟΣ", true),
+        ("300 \u{212a}", "300 k", true),
+        ("日本語テキスト", "本語", true),
+        ("😀", "😀", true),
+    ] {
+        for kind in [ValueKind::Text, ValueKind::Json] {
+            let result = one(kind, Some(value.as_bytes()));
+            assert_eq!(look(&result, text(find)).0 == 1, found, "{find:?}");
+        }
+    }
+    let null = one(ValueKind::Text, None);
+    for find in ["NULL", "null", "n"] {
+        assert_eq!(look(&null, text(find)), (0, 0), "NULL is no text");
+    }
+    assert_eq!(look(&one(ValueKind::Text, Some(b"")), text("")), (0, 0), "no search at all");
+}
+
+#[test]
+fn bytes_are_found_as_they_are_shown() {
+    let found = |kind, bytes: &[u8], find| look(&one(kind, Some(bytes)), text(find)).0 == 1;
+    let bytes = [0x00, 0xff, 0x41];
+    for (find, expected) in [
+        ("0x00FF41", true),
+        ("0x00ff", true),
+        ("ff4", true),
+        ("0ff4", true),
+        ("x00", true),
+        ("0xff", false),
+        ("A", false),
+        ("bytes", false),
+        ("NULL", false),
+    ] {
+        assert_eq!(found(ValueKind::Binary, &bytes, find), expected, "{find}");
+    }
+    // Text that is not valid is shown as hex, too.
+    assert!(found(ValueKind::Text, b"ab\xff", "0x6162FF"));
+    // Beyond the first piece, and over the edge between two.
+    let mut long = vec![0; 10_000];
+    (long[4095], long[4096], long[9999]) = (0xab, 0xcd, 0xef);
+    assert!(found(ValueKind::Binary, &long, "0abcd0"));
+    assert!(found(ValueKind::Binary, &long, "00ef"));
+    assert!(!found(ValueKind::Binary, &long, "ef0"));
+}
+
+fn fruit() -> Arc<StoredResult> {
+    let rows: [Row<'_>; 5] = [
+        &[Some(b"3"), Some(b"apple")],
+        &[Some(b"1"), None],
+        &[Some(b"5"), Some(b"Pineapple 1")],
+        &[Some(b"2"), Some(b"pear")],
+        &[Some(b"4"), Some(b"")],
+    ];
+    result(&[ValueKind::Integer, ValueKind::Text], &rows)
+}
+
+#[test]
+fn a_filter_hides_rows_and_keeps_the_order() {
+    let result = fruit();
+    let down = Some(SortBy { column: 0, descending: true });
+    assert_eq!(look(&result, text("1")), (2, 2));
+    assert_eq!(first(&result).len(), 5, "a search hides nothing");
+
+    let old = arrange(&result, Wish::Filter(text("APPLE")));
+    assert_eq!(first(&result), ["3", "5"]);
+    assert_eq!((result.len(), old.len(&result), old.is_filtered()), (5, 2, true));
+    assert_eq!((old.position(2), old.position(1), old.row(2)), (Some(1), None, None));
+    sort(&result, down);
+    assert_eq!(first(&result), ["5", "3"], "a filter stays when sorting");
+    assert_eq!((old.row(0), result.view().row(0)), (Some(0), Some(2)), "a view never changes");
+    arrange(&result, Wish::Filter(text("p")));
+    assert_eq!(first(&result), ["5", "3", "2"], "an order stays when filtering");
+    assert_eq!(result.view().sorted_by(), down);
+    sort(&result, None);
+    assert_eq!(first(&result), ["3", "5", "2"]);
+    assert_eq!(look(&result, text("1")), (1, 1), "counts what is shown");
+    arrange(&result, Wish::Filter(text("nothing like it")));
+    assert_eq!(first(&result), [""; 0]);
+    arrange(&result, Wish::Filter(None));
+    assert_eq!(first(&result), ["3", "1", "5", "2", "4"]);
+}
+
+#[test]
+fn a_filter_by_a_value_wants_exactly_that_value() {
+    let rows: [Row<'_>; 6] = [
+        &[Some(b"1"), Some(b"a"), Some(b"x")],
+        &[Some(b"2"), Some(b"A"), None],
+        &[Some(b"3"), Some(b"ab"), Some(b"a")],
+        &[Some(b"4"), None, Some(b"a")],
+        &[Some(b"5"), Some(b""), None],
+        &[Some(b"6"), Some(b"a"), None],
+    ];
+    let result = result(&[ValueKind::Integer, ValueKind::Text, ValueKind::Binary], &rows);
+    // Also when the cell itself is somewhere else by now.
+    sort(&result, Some(SortBy { column: 0, descending: true }));
+    for (row, column, expected) in [
+        (0, 1, &["6", "1"][..]),
+        (3, 1, &["4"]),
+        (4, 1, &["5"]),
+        (1, 2, &["6", "5", "2"]),
+        (2, 2, &["4", "3"]),
+    ] {
+        arrange(&result, Wish::Filter(Some(Find::Same { row, column })));
+        assert_eq!(first(&result), expected, "{row} {column}");
+    }
+    let (job, stop) = (JobId(u64::MAX), Stop::default());
+    for (row, column) in [(6, 0), (0, 3)] {
+        result.ask(Wish::Filter(Some(Find::Same { row, column })), job, stop.clone());
+        assert_eq!(result.arrange(job, &stop).err(), Some(ServiceError::NotFound));
+        assert_eq!(first(&result), ["4", "3"], "stays as it was");
+    }
+}
+
+#[test]
+fn a_copy_never_takes_other_rows_than_those_shown() {
+    let result = fruit();
+    let copy = |selection| -> Result<String, ServiceError> {
+        let writer = Writer::new(&result, selection)?;
+        let mut out = Vec::new();
+        writer.write(CopyFormat::Tabs, false, &MySql::default(), &mut out, NEVER).unwrap();
+        Ok(String::from_utf8(out).unwrap())
+    };
+    let one = 1..2;
+    let second = |view: &View| Selection {
+        rows: vec![one.clone()],
+        columns: vec![0],
+        view: Some(view.number()),
+    };
+    let before = second(&result.view());
+    assert_eq!(copy(before.clone()).unwrap(), "1");
+    let filtered = second(&arrange(&result, Wish::Filter(text("apple"))));
+    assert_eq!(copy(before), Err(ServiceError::Rearranged));
+    assert_eq!(copy(filtered.clone()).unwrap(), "5");
+    let writer = Writer::new(&result, Selection::all(&result)).unwrap();
+    sort(&result, Some(SortBy { column: 0, descending: true }));
+    assert_eq!(copy(filtered), Err(ServiceError::Rearranged));
+    assert_eq!(copy(second(&result.view())).unwrap(), "3");
+    // A copy that has begun goes on with what was shown then.
+    let mut out = Vec::new();
+    let count = writer.write(CopyFormat::Csv, false, &MySql::default(), &mut out, NEVER).unwrap();
+    assert_eq!((count, writer.hidden()), (2, 3));
+    assert_eq!(out, b"3,apple\n5,Pineapple 1\n");
+}
+
+#[test]
+fn rows_that_arrive_later_are_searched_too() {
+    let results = Results::new(u64::MAX);
+    let kinds = [ValueKind::Integer, ValueKind::Text, ValueKind::Text];
+    let columns = kinds.iter().map(|kind| column("a", *kind)).collect();
+    let (_, result) = results.open(columns);
+    let is_match = |row: u64| row.is_multiple_of(7) || row.is_multiple_of(64);
+    let push = |from: u64, to: u64| {
+        let mut rows = RowBatch::new(3);
+        for row in from..to {
+            let (number, hit) = (row.to_string(), if is_match(row) { "a HIT" } else { "a miss" });
+            rows.push([Some(number.as_bytes()), None, Some(hit.as_bytes())]);
+        }
+        results.push(&result, rows)
+    };
+    push(0, 100);
+    sort(&result, Some(SortBy { column: 0, descending: true }));
+    look(&result, text("hit"));
+    let view = arrange(&result, Wish::Filter(text("hit")));
+    let mut expected: Vec<u64> = (0..100).rev().filter(|row| is_match(*row)).collect();
+    let mut from = 100;
+    // Sizes that end inside a word of bits, at one, and in later blocks.
+    for size in [1, 27, 64, 3, 125, 1000, 1, 5000, 90_000, 63] {
+        let place = view.row(3);
+        push(from, from + size);
+        expected.extend((from..from + size).filter(|row| is_match(*row)));
+        from += size;
+        assert_eq!((view.row(3), view.len(&result)), (place, expected.len() as u64));
+        let (search, wrong) = (result.search().unwrap(), from + 1);
+        assert!((0..wrong).all(|row| search.contains(row, 2) == (row < from && is_match(row))));
+        assert_eq!(
+            view.tally(&search),
+            Tally { cells: view.len(&result), rows: view.len(&result) }
+        );
+    }
+    let shown: Vec<u64> = (0..view.len(&result)).filter_map(|at| view.row(at)).collect();
+    assert_eq!(shown, expected);
+    // Sorting again takes the later ones along.
+    sort(&result, Some(SortBy { column: 0, descending: true }));
+    let shown = first(&result);
+    assert_eq!(shown.len(), expected.len());
+    assert!(shown.is_sorted_by_key(|text| std::cmp::Reverse(text.parse::<u64>().unwrap())));
+}
+
+#[test]
+fn the_next_match_follows_what_is_shown() {
+    let rows: [Row<'_>; 4] = [
+        &[Some(b"a1"), Some(b"a2"), None],
+        &[Some(b"b"), None, Some(b"b")],
+        &[Some(b"b"), Some(b"a3"), None],
+        &[None, None, Some(b"a4")],
+    ];
+    let result = result(&[ValueKind::Text; 3], &rows);
+    look(&result, text("a"));
+    let next = |from, forward, here| {
+        let (view, search) = (result.view(), result.search().unwrap());
+        result.next_match(&view, &search, from, forward, here)
+    };
+    let walk = |forward: bool| {
+        let mut at = None;
+        let mut step = || {
+            at = next(at, forward, false);
+            at.unwrap()
+        };
+        [step(), step(), step(), step(), step()]
+    };
+    assert_eq!(walk(true), [(0, 0), (0, 1), (2, 1), (3, 2), (0, 0)]);
+    assert_eq!(walk(false), [(3, 2), (2, 1), (0, 1), (0, 0), (3, 2)]);
+    assert_eq!(next(Some((2, 1)), true, true), Some((2, 1)));
+    assert_eq!(next(Some((2, 1)), false, true), Some((2, 1)));
+    assert_eq!(next(Some((9, 1)), true, false), Some((0, 0)), "beyond the end");
+    sort(&result, Some(SortBy { column: 0, descending: true }));
+    assert_eq!(walk(true), [(1, 1), (2, 0), (2, 1), (3, 2), (1, 1)]);
+    arrange(&result, Wish::Filter(text("a4")));
+    assert_eq!(walk(true), [(0, 2); 5]);
+    arrange(&result, Wish::Filter(text("b")));
+    look(&result, text("a4"));
+    assert_eq!(next(None, true, false), None);
+}
+
+#[test]
+fn work_that_is_out_of_date_changes_nothing() {
+    let result = fruit();
+    let by = |column| Some(SortBy { column, descending: false });
+    let ask = |job, wish| {
+        let stop = Stop::default();
+        result.ask(wish, JobId(job), stop.clone());
+        stop
+    };
+    let first_stop = ask(1, Wish::Filter(text("apple")));
+    let second_stop = ask(2, Wish::Sort(by(0)));
+    assert!(first_stop.is_set() && !second_stop.is_set());
+    // In the wrong order, as two threads may have it.
+    result.arrange(JobId(2), &second_stop).unwrap();
+    assert_eq!(result.arrange(JobId(1), &first_stop).err(), Some(CANCELLED));
+    assert_eq!(first(&result), ["3", "5"], "the last one does both");
+    // One that the user stops leaves nothing for the next.
+    let stop = ask(3, Wish::Filter(text("pear")));
+    stop.set();
+    assert_eq!(result.arrange(JobId(3), &stop).err(), Some(CANCELLED));
+    let stop = ask(4, Wish::Sort(None));
+    result.arrange(JobId(4), &stop).unwrap();
+    assert_eq!(first(&result), ["3", "5"]);
+    // A search is no reason to stop a filter.
+    let (filter, search) = (ask(5, Wish::Filter(None)), ask(6, Wish::Search(text("1"))));
+    let later = ask(7, Wish::Search(text("5")));
+    assert!(!filter.is_set() && search.is_set() && !later.is_set());
+    assert_eq!(result.look(JobId(6), &search).err(), Some(CANCELLED));
+    assert_eq!(result.look(JobId(7), &later), Ok(Tally { cells: 1, rows: 1 }));
+}
+
+#[test]
+fn a_stopped_search_keeps_nothing_and_can_begin_again() {
+    let result = large(&Results::new(u64::MAX));
+    let kinds = result.columns().iter().map(|column| column.kind).collect();
+    let find = Find::Text("number 7".into());
+    let matches = Matches::new(find, &result.snapshot(), kinds).unwrap();
+    let asked = AtomicU64::new(0);
+    let soon = || asked.fetch_add(1, Ordering::Relaxed) > 40;
+    assert!(!matches.search(|| result.snapshot(), &soon));
+    assert!(asked.load(Ordering::Relaxed) < 100, "it stops at once");
+    assert_eq!((matches.searched(), matches.tally()), (0, Tally::default()));
+    assert!(matches.search(|| result.snapshot(), &|| false));
+    assert_eq!(matches.searched(), 100_000);
+    assert!(matches.tally().rows > 10_000 && matches.tally().cells == 2 * matches.tally().rows);
 }

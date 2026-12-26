@@ -4,6 +4,7 @@
 mod grid;
 mod marks;
 mod plan;
+mod search;
 mod viewer;
 mod words;
 
@@ -27,21 +28,23 @@ use raptor_app::{
 use crate::{
     actions::{
         CancelQuery, ChooseLimit, CloseResult, CopyAllAs, CopyCsv, CopyInsert, ExportCsv,
-        FocusEditor, LoadAllRows, NextResult, PreviousResult, Run, ShowPlanText, ShowValue,
-        SortColumn,
+        FilterByValue, FilterResults, Find, FindInResults, FindNext, FindPrevious, FocusEditor,
+        LoadAllRows, NextResult, PreviousResult, Run, ShowPlanText, ShowValue, SortColumn,
     },
     backend::Backend,
     controls::{TextButton, empty_state},
     theme::ActiveLook as _,
 };
 
-pub use grid::{Grid, GridEvent};
+pub use grid::{Cell, Grid, GridEvent};
 pub use marks::Place;
 pub use plan::PlanView;
+pub use search::{Filter, SearchBar};
 pub use viewer::{Value, ValueEvent};
 pub use words::{counted, grouped, lasted, sized, start_of};
 
-use words::{changed, held};
+use search::LeaveSearch;
+use words::{changed, held, shown_of};
 
 /// Messages that are drawn. A file may have thousands of statements.
 const MESSAGES: usize = 200;
@@ -51,6 +54,7 @@ const BAR: Pixels = px(36.);
 pub fn init(cx: &mut App) {
     grid::init(cx);
     plan::init(cx);
+    search::init(cx);
     viewer::init(cx);
 }
 
@@ -102,6 +106,8 @@ struct Running {
 /// One result set.
 struct Page {
     grid: Entity<Grid>,
+    /// The bar to find and filter, if it is open.
+    search: Option<Entity<SearchBar>>,
     /// The statement that returned it.
     span: Span,
     /// The same with its values, if it has any.
@@ -230,6 +236,11 @@ impl ResultsPane {
         self.page().map(|page| &page.grid)
     }
 
+    /// The bar to find and filter in the grid in front.
+    pub fn search(&self) -> Option<&Entity<SearchBar>> {
+        self.page()?.search.as_ref()
+    }
+
     /// The plan in front.
     pub fn plan(&self) -> Option<&Entity<PlanView>> {
         self.outcome()?.plan.as_ref()
@@ -308,14 +319,18 @@ impl ResultsPane {
             let now = cx.background_executor().now();
             let seconds = now.saturating_duration_since(running.since).as_secs();
             let verb = if running.stopping { "Cancelling" } else { "Running" };
-            let rows = page.map(|page| counted(page.grid.read(cx).rows(cx) as u64, "row"));
+            let rows = page.map(|page| {
+                let (shown, rows) = seen(&page.grid, cx);
+                shown_of(shown, rows)
+            });
             return match rows {
                 Some(rows) => format!("{verb}… {rows}, {seconds} s").into(),
                 None => format!("{verb}… {seconds} s").into(),
             };
         }
         if let Some(Page { grid, end, summary, .. }) = page {
-            let held = held(grid.read(cx).rows(cx) as u64, *end);
+            let (shown, rows) = seen(grid, cx);
+            let held = held(shown, rows, *end);
             return match summary {
                 Some(summary) => format!("{held}, {}", lasted(summary.elapsed)).into(),
                 None => held.into(),
@@ -425,7 +440,7 @@ impl ResultsPane {
                 .detach();
                 if let Some(outcome) = self.outcome_of(job, sent, cx) {
                     let (span, filled) = (outcome.started, outcome.filled.clone());
-                    let page = Page { grid, span, filled, end: None, summary: None };
+                    let page = Page { grid, search: None, span, filled, end: None, summary: None };
                     outcome.pages.push(page);
                     if !outcome.chosen && outcome.front.is_none() {
                         outcome.front = Some(outcome.pages.len() - 1);
@@ -521,7 +536,7 @@ impl ResultsPane {
                 break;
             }
             page.summary = Some(summary.clone());
-            rows.push(held(page.grid.read(cx).result().len(), page.end));
+            rows.push(held(None, page.grid.read(cx).result().len(), page.end));
         }
         rows.reverse();
         let text = match rows.is_empty() {
@@ -606,11 +621,14 @@ impl ResultsPane {
         }
         match event {
             GridEvent::Moved => {
-                if let Some(value) = &self.value
-                    && let Some(place) = grid.read(cx).place(cx)
-                {
-                    let result = grid.read(cx).result().clone();
-                    value.update(cx, |value, cx| value.show(result, place, cx));
+                let result = grid.read(cx).result().clone();
+                match (&self.value, grid.read(cx).cell(cx)) {
+                    (Some(value), Some(cell)) => {
+                        value.update(cx, |value, cx| value.show(result, cell, cx));
+                    }
+                    // The filter has left no row.
+                    (Some(_), None) => self.toggle_value(window, cx),
+                    (None, _) => {}
                 }
             }
             GridEvent::Open => {
@@ -622,10 +640,14 @@ impl ResultsPane {
             GridEvent::Leave => {
                 if self.value.is_some() {
                     self.toggle_value(window, cx);
+                } else if self.search().is_some() {
+                    self.close_search(window, cx);
                 } else {
                     window.dispatch_action(Box::new(FocusEditor), cx);
                 }
             }
+            // The sentence about the rows is drawn anew.
+            GridEvent::Arranged | GridEvent::Grown => {}
         }
         cx.notify();
     }
@@ -644,25 +666,23 @@ impl ResultsPane {
             return;
         }
         let Some(grid) = self.grid().map(|grid| grid.read(cx)) else { return };
-        let Some(place) = grid.place(cx) else {
+        let Some(cell) = grid.cell(cx) else {
             return cx.emit(ResultsEvent::Tell("Select a cell first.".into()));
         };
         let result = grid.result().clone();
-        let value = cx.new(|cx| Value::new(result, place, cx));
+        let value = cx.new(|cx| Value::new(result, cell, cx));
         cx.subscribe_in(&value, window, |this, _, event, window, cx| match event {
             ValueEvent::Close => {
                 this.focus_handle(cx).focus(window, cx);
                 this.toggle_value(window, cx);
             }
             ValueEvent::Copy => {
-                let place = this.grid().and_then(|grid| grid.read(cx).place(cx));
-                if let Some(Place { row, column }) = place {
+                let Some(grid) = this.grid().map(|grid| grid.read(cx)) else { return };
+                if let Some(Place { row, column }) = grid.place(cx) {
                     let row = row as u64..row as u64 + 1;
-                    let one = Selection { rows: vec![row], columns: vec![column], view: None };
-                    let result = this.grid().map(|grid| grid.read(cx).handle());
-                    if let Some(result) = result {
-                        this.copy_cells(result, Some(one), CopyFormat::Tabs, false, cx);
-                    }
+                    let view = Some(grid.view(cx).number());
+                    let one = Selection { rows: vec![row], columns: vec![column], view };
+                    this.copy_cells(grid.handle(), one, CopyFormat::Tabs, false, None, cx);
                 }
             }
         })
@@ -674,14 +694,80 @@ impl ResultsPane {
     fn sort(&mut self, by: Option<SortBy>, cx: &mut Context<Self>) {
         let Some(grid) = self.grid().cloned() else { return };
         let result = grid.read(cx).handle();
-        let this = cx.weak_entity();
-        Backend::send(cx, Command::SortResult { result, by }, move |event, cx| match event {
-            EventKind::Finished { .. } => grid.update(cx, |grid, cx| grid.set_sort(by, cx)),
-            // A later one makes it fail, or the result is closed.
-            EventKind::Failed(ServiceError::Cancelled) => {}
-            EventKind::Failed(error) => tell(&this, error.to_string(), cx),
-            _ => {}
+        search::arrange(&grid, Command::SortResult { result, by }, cx.weak_entity(), cx);
+    }
+
+    /// Opens the bar to find and filter, and returns it.
+    fn open_search(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<SearchBar>> {
+        let Some(page) = self.page() else {
+            let text = match self.plan() {
+                Some(_) => "This is a plan. Only rows can be searched.",
+                None => "There are no rows to search.",
+            };
+            cx.emit(ResultsEvent::Tell(text.into()));
+            return None;
+        };
+        if let Some(bar) = &page.search {
+            return Some(bar.clone());
+        }
+        let (grid, this) = (page.grid.clone(), cx.weak_entity());
+        let result = grid.read(cx).handle();
+        let bar = cx.new(|cx| SearchBar::new(this, grid, window, cx));
+        let page = self.tab.and_then(|tab| self.page_of(tab, result, cx))?;
+        page.search = Some(bar.clone());
+        cx.notify();
+        Some(bar)
+    }
+
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(bar) = self.open_search(window, cx) {
+            bar.update(cx, |bar, cx| bar.focus(window, cx));
+        }
+    }
+
+    fn find_next(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match self.search().cloned() {
+            Some(bar) => bar.update(cx, |bar, cx| bar.step(forward, cx)),
+            None => self.find(window, cx),
+        }
+    }
+
+    /// Hides the rows without a match, or shows every row again.
+    fn switch_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_open = self.search().is_some();
+        let Some(bar) = self.open_search(window, cx) else { return };
+        bar.update(cx, |bar, cx| {
+            let filter = if *bar.filter() == Filter::Off { Filter::Text } else { Filter::Off };
+            bar.set_filter(filter, cx);
+            if !was_open {
+                bar.focus(window, cx);
+            }
         });
+    }
+
+    fn filter_by_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cell = self.grid().map(|grid| grid.read(cx).cell(cx));
+        if cell == Some(None) {
+            return cx.emit(ResultsEvent::Tell("Select a cell first.".into()));
+        }
+        let bar = self.open_search(window, cx);
+        if let (Some(bar), Some(Some(Cell { row, column }))) = (bar, cell) {
+            bar.update(cx, |bar, cx| bar.set_filter(Filter::Same { row, column }, cx));
+        }
+    }
+
+    /// Closes the bar, and shows every row again.
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(result) = self.grid().map(|grid| grid.read(cx).handle()) else { return };
+        let page = self.tab.and_then(|tab| self.page_of(tab, result, cx));
+        let Some(bar) = page.and_then(|page| page.search.take()) else { return };
+        bar.update(cx, |bar, cx| bar.end(cx));
+        self.focus_handle(cx).focus(window, cx);
+        cx.notify();
     }
 
     fn copy(&mut self, format: CopyFormat, cx: &mut Context<Self>) {
@@ -698,79 +784,108 @@ impl ResultsPane {
         if selection.is_none() && format == CopyFormat::Tabs {
             return cx.emit(ResultsEvent::Tell("Select cells first.".into()));
         }
-        let result = grid.read(cx).handle();
-        self.copy_cells(result, selection, format, format != CopyFormat::Tabs, cx);
+        self.copy_from(&grid.clone(), selection, format, format != CopyFormat::Tabs, cx);
     }
 
-    /// Copies cells, or everything, in a format that the user has chosen.
+    /// Copies cells, or everything that is shown, in a format that the user has
+    /// chosen.
     pub fn copy_as(
         &mut self,
-        result: ResultHandle,
+        grid: &Entity<Grid>,
         selection: Option<Selection>,
         format: CopyFormat,
         names: bool,
         cx: &mut Context<Self>,
     ) {
         self.last_copy = Some((format, names));
-        let page = self.page().filter(|page| page.grid.read(cx).handle() == result);
-        let end = page.and_then(|page| page.end);
-        if selection.is_none() && end != Some(End::Done(StopReason::Complete)) {
-            let text = "Copied the rows that are loaded. The statement may return more than these.";
-            cx.emit(ResultsEvent::Tell(text.into()));
-        }
-        self.copy_cells(result, selection, format, names, cx);
+        self.copy_from(grid, selection, format, names, cx);
     }
 
-    fn copy_cells(
+    fn copy_from(
         &self,
-        result: ResultHandle,
+        grid: &Entity<Grid>,
         selection: Option<Selection>,
         format: CopyFormat,
         names: bool,
         cx: &mut Context<Self>,
     ) {
+        let (shown, rows) = seen(grid, cx);
+        let grid = grid.read(cx);
+        // Selecting every row is asking for everything, too.
+        let every = 0..grid.rows(cx) as u64;
+        let all = selection.as_ref().is_none_or(|some| some.rows.contains(&every));
+        let mut note = Vec::new();
+        if let Some(shown) = shown.filter(|_| all) {
+            let hidden = grouped(rows.saturating_sub(shown));
+            note.push(format!("Copied the rows that are shown. The filter hides {hidden}."));
+        }
+        if selection.is_none() && !grid.result().is_complete() {
+            if note.is_empty() {
+                note.push("Copied the rows that are loaded.".into());
+            }
+            note.push("The statement may return more than these.".into());
+        }
+        let note = (!note.is_empty()).then(|| note.join(" "));
+        let selection = selection.unwrap_or_else(|| grid.everything(cx));
+        self.copy_cells(grid.handle(), selection, format, names, note, cx);
+    }
+
+    fn copy_cells(
+        &self,
+        result: ResultHandle,
+        selection: Selection,
+        format: CopyFormat,
+        names: bool,
+        note: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let this = cx.weak_entity();
+        let selection = Some(selection);
         let command = Command::CopyResult { result, selection, format, names };
         Backend::send(cx, command, move |event, cx| match event {
-            EventKind::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            EventKind::Copied(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                if let Some(note) = note.clone() {
+                    tell(&this, note, cx);
+                }
+            }
             EventKind::Failed(error) => tell(&this, error.to_string(), cx),
             _ => {}
         });
     }
 
     fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(result) = self.grid().map(|grid| grid.read(cx).handle()) else { return };
+        let Some(grid) = self.grid().cloned() else { return };
         let folder = std::env::home_dir().unwrap_or_default().join("Downloads");
         let answer = cx.prompt_for_new_path(&folder, Some("result.csv"));
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = answer.await.ok().and_then(Result::ok).flatten() else { return };
-            let _ = this.update(cx, |this, cx| this.export_to(result, path, cx));
+            let _ = this.update(cx, |this, cx| this.export_to(&grid, path, cx));
         })
         .detach();
     }
 
-    fn export_to(
-        &mut self,
-        result: ResultHandle,
-        path: std::path::PathBuf,
-        cx: &mut Context<Self>,
-    ) {
+    fn export_to(&mut self, grid: &Entity<Grid>, path: std::path::PathBuf, cx: &mut Context<Self>) {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let this = cx.weak_entity();
-        Backend::send(cx, Command::ExportResult { result, path, view: None }, move |event, cx| {
-            match event {
-                EventKind::Exported { rows, complete, .. } => {
-                    let rows = counted(rows, "row");
-                    let more = if complete {
-                        ""
-                    } else {
-                        " The result is incomplete, so the statement returns more rows than these."
-                    };
-                    tell(&this, format!("{rows} written to {name}.{more}"), cx);
+        let (this, grid) = (cx.weak_entity(), grid.read(cx));
+        // The rows that the user sees, or none if that changes before.
+        let (result, view) = (grid.handle(), Some(grid.view(cx).number()));
+        let command = Command::ExportResult { result, path, view };
+        Backend::send(cx, command, move |event, cx| match event {
+            EventKind::Exported { rows, hidden, complete } => {
+                let mut text = format!("{} written to {name}.", counted(rows, "row"));
+                if hidden > 0 {
+                    text.push_str(&format!(" The filter hides {} more.", grouped(hidden)));
                 }
-                EventKind::Failed(error) => tell(&this, error.to_string(), cx),
-                _ => {}
+                if !complete {
+                    text.push_str(
+                        " The result is incomplete, so the statement returns more rows than these.",
+                    );
+                }
+                tell(&this, text, cx);
             }
+            EventKind::Failed(error) => tell(&this, error.to_string(), cx),
+            _ => {}
         });
     }
 
@@ -827,6 +942,21 @@ impl ResultsPane {
             if let Some(grid) = this.grid().cloned() {
                 grid.update(cx, |grid, cx| grid.sort_here(cx));
             }
+        }))
+        .on_action(window.listener_for(this, |this, _: &FindInResults, window, cx| {
+            this.find(window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &FindNext, window, cx| {
+            this.find_next(true, window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &FindPrevious, window, cx| {
+            this.find_next(false, window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &FilterResults, window, cx| {
+            this.switch_filter(window, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &FilterByValue, window, cx| {
+            this.filter_by_value(window, cx);
         }))
         .on_action(window.listener_for(this, |this, _: &CopyCsv, _, cx| {
             this.copy(CopyFormat::Csv, cx);
@@ -1017,6 +1147,13 @@ impl ResultsPane {
     }
 }
 
+/// How many rows are shown, if a filter hides some, and how many are loaded.
+fn seen(grid: &Entity<Grid>, cx: &App) -> (Option<u64>, u64) {
+    let grid = grid.read(cx);
+    let rows = grid.rows(cx) as u64;
+    if grid.is_filtered(cx) { (Some(rows), grid.result().len()) } else { (None, rows) }
+}
+
 impl Outcome {
     /// Whether the messages say more than the results do.
     fn has_messages(&self) -> bool {
@@ -1074,7 +1211,12 @@ impl Render for ResultsPane {
             .border_color(if self.focus.is_focused(window) { colors.accent } else { colors.line })
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(CopyFormat::Tabs, cx)))
             .on_action(cx.listener(|_, _: &SelectAll, _, _| {}))
+            .on_action(cx.listener(|this, _: &Find, window, cx| this.find(window, cx)))
+            .on_action(cx.listener(|this, _: &LeaveSearch, window, cx| {
+                this.close_search(window, cx);
+            }))
             .child(self.bar(cx))
+            .children(self.search().cloned())
             .child(div().flex_1().min_h_0().child(content))
     }
 }

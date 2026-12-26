@@ -8,6 +8,7 @@ mod copy;
 mod find;
 mod order;
 mod value;
+mod view;
 
 use std::{
     collections::HashMap,
@@ -18,15 +19,19 @@ use std::{
     },
 };
 
-use raptor_db::{ColumnMeta, RowBatch, StopReason};
+use raptor_db::{ColumnMeta, RowBatch, StopReason, ValueKind};
 use serde::{Deserialize, Serialize};
 
-use crate::{CellValue, ResultHandle, jobs::lock};
+use crate::{
+    CellValue, JobId, ResultHandle, ServiceError,
+    jobs::{Stop, lock},
+};
 
 pub use copy::{CopyFormat, Selection};
-pub use find::Find;
+pub use find::{Find, Matches, Tally};
 pub use order::SortBy;
 pub use value::{Shown, indent_json};
+pub use view::View;
 
 pub(crate) use copy::{Writer, export};
 
@@ -44,7 +49,6 @@ struct Rows {
     total: u64,
     bytes: u64,
     end: Option<End>,
-    order: Option<Arc<order::Order>>,
 }
 
 /// How a result ended.
@@ -57,13 +61,6 @@ pub enum End {
 }
 
 impl Rows {
-    /// The row that is shown at a position.
-    fn row_at(&self, position: u64) -> u64 {
-        // Rows that came after sorting stand behind the sorted ones.
-        let sorted = self.order.as_ref().and_then(|order| order.row(position));
-        sorted.unwrap_or(position)
-    }
-
     /// The bytes of a value, by its row as the server sent it.
     fn bytes(&self, row: u64, column: usize) -> Option<&[u8]> {
         if row >= self.total {
@@ -71,11 +68,6 @@ impl Rows {
         }
         let block = self.starts.partition_point(|start| *start <= row).checked_sub(1)?;
         self.blocks[block].value((row - self.starts[block]) as usize, column)
-    }
-
-    /// The same, by the position where it is shown.
-    fn shown(&self, position: u64, column: usize) -> Option<&[u8]> {
-        self.bytes(self.row_at(position), column)
     }
 
     fn push(&mut self, mut batch: RowBatch) {
@@ -106,13 +98,52 @@ impl Rows {
 pub struct StoredResult {
     columns: Vec<ColumnMeta>,
     rows: RwLock<Rows>,
-    /// Counts the times somebody asked for an order. Only the last one counts.
-    sorts: AtomicU64,
+    view: RwLock<Arc<View>>,
+    search: RwLock<Option<Arc<Matches>>>,
+    asked: Mutex<Asked>,
+}
+
+/// What front ends want to see. Work for something else is out of date.
+#[derive(Default)]
+struct Asked {
+    sort: Option<SortBy>,
+    /// Sort again, although the order has the same name: there may be new rows.
+    sort_anew: bool,
+    filter: Option<Find>,
+    find: Option<Find>,
+    /// Who works on the order and filter.
+    arranging: Option<(JobId, Stop)>,
+    /// Who works on the search.
+    searching: Option<(JobId, Stop)>,
+}
+
+/// A wish for what is shown.
+pub(crate) enum Wish {
+    /// Another order.
+    Sort(Option<SortBy>),
+    /// Another filter.
+    Filter(Option<Find>),
+    /// Another search.
+    Search(Option<Find>),
+}
+
+fn get<T: Clone>(lock: &RwLock<T>) -> T {
+    lock.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+fn set<T>(lock: &RwLock<T>, new: T) {
+    *lock.write().unwrap_or_else(std::sync::PoisonError::into_inner) = new;
 }
 
 impl StoredResult {
     fn new(columns: Vec<ColumnMeta>) -> Self {
-        Self { columns, rows: RwLock::default(), sorts: AtomicU64::new(0) }
+        Self {
+            columns,
+            rows: RwLock::default(),
+            view: RwLock::default(),
+            search: RwLock::default(),
+            asked: Mutex::default(),
+        }
     }
 
     fn read<T>(&self, read: impl FnOnce(&Rows) -> T) -> T {
@@ -150,45 +181,89 @@ impl StoredResult {
 
     /// The memory it takes, in bytes.
     pub fn memory(&self) -> u64 {
-        let order = |rows: &Rows| rows.order.as_ref().map_or(0, |order| order.memory());
-        self.read(|rows| rows.bytes + order(rows))
+        let (view, search) = (self.view(), self.search());
+        let filter = view.filter.as_ref().map(|filter| &filter.matches);
+        let searches = search.iter().chain(filter.filter(|f| !same(Some(f), search.as_ref())));
+        self.read(|rows| rows.bytes)
+            + view.memory()
+            + searches.map(|matches| matches.memory()).sum::<u64>()
     }
 
-    /// How it is sorted. `None` for the server's order.
-    pub fn sorted_by(&self) -> Option<SortBy> {
-        self.read(|rows| rows.order.as_ref().map(|order| order.by))
+    /// Which rows are shown now, and in which order.
+    pub fn view(&self) -> Arc<View> {
+        get(&self.view)
     }
 
-    /// A value as it is, by the position where it is shown. `None` outside the
+    /// What the search has found, if there is one.
+    pub fn search(&self) -> Option<Arc<Matches>> {
+        get(&self.search)
+    }
+
+    /// A value as it is, by its row as the server sent it. `None` outside the
     /// result.
-    pub fn value(&self, position: u64, column: usize) -> Option<CellValue> {
+    pub fn value(&self, row: u64, column: usize) -> Option<CellValue> {
         let meta = self.columns.get(column)?;
         self.read(|rows| {
-            (position < rows.total)
-                .then(|| value::cell_value(rows.shown(position, column), meta.kind))
+            (row < rows.total).then(|| value::cell_value(rows.bytes(row, column), meta.kind))
         })
     }
 
     /// The start of a value for showing in one line, with at most `letters`
-    /// letters.
-    pub fn shown(&self, position: u64, column: usize, letters: usize) -> Option<Shown> {
+    /// letters. By its row as the server sent it.
+    pub fn shown(&self, row: u64, column: usize, letters: usize) -> Option<Shown> {
         let meta = self.columns.get(column)?;
         self.read(|rows| {
-            (position < rows.total)
-                .then(|| value::shown(rows.shown(position, column), meta.kind, letters))
+            (row < rows.total).then(|| value::shown(rows.bytes(row, column), meta.kind, letters))
         })
     }
 
-    /// Rows as plain data, by the positions where they are shown.
+    /// Rows as plain data, by the positions where they are shown now.
     pub fn rows(&self, range: Range<u64>) -> Vec<Vec<CellValue>> {
+        let view = self.view();
+        let end = range.end.min(view.len(self));
+        // After the view, which knows only rows that are there.
         let rows = self.snapshot();
         let row = |position| {
+            let row = view.row(position).unwrap_or(u64::MAX);
             let value = |(column, meta): (usize, &ColumnMeta)| {
-                value::cell_value(rows.shown(position, column), meta.kind)
+                value::cell_value(rows.bytes(row, column), meta.kind)
             };
             self.columns.iter().enumerate().map(value).collect()
         };
-        (range.start..range.end.min(rows.total)).map(row).collect()
+        (range.start..end).map(row).collect()
+    }
+
+    /// The next value that a search has found, or the one before. `from` is a
+    /// position and a column, and counts itself only if `here`. Goes on at the
+    /// other end. May look at every row, so not for a main thread.
+    pub fn next_match(
+        &self,
+        view: &View,
+        matches: &Matches,
+        from: Option<(u64, usize)>,
+        forward: bool,
+        here: bool,
+    ) -> Option<(u64, usize)> {
+        let (rows, columns) = (view.len(self), self.columns.len());
+        let find = |position: u64, columns: Range<usize>| {
+            let row = view.row(position)?;
+            Some((position, matches.in_row(row, columns, forward)?))
+        };
+        let Some((row, column)) = from.filter(|(row, _)| *row < rows) else {
+            let mut all = 0..rows;
+            let mut find = |position| find(position, 0..columns);
+            return if forward { all.find_map(find) } else { all.rev().find_map(&mut find) };
+        };
+        let first = if forward {
+            find(row, column + usize::from(!here)..columns)
+        } else {
+            find(row, 0..column + usize::from(here))
+        };
+        let mut others = (1..=rows).map(|step| match forward {
+            true => (row + step) % rows,
+            false => (row + rows - step) % rows,
+        });
+        first.or_else(|| others.find_map(|position| find(position, 0..columns)))
     }
 
     /// The rows of this moment. Takes no memory worth counting.
@@ -196,19 +271,125 @@ impl StoredResult {
         self.read(Rows::clone)
     }
 
-    /// Sorts the rows of this moment, or goes back to the server's order. Takes a
-    /// while: never call it on a main thread. A later call wins.
-    pub(crate) fn sort(&self, by: Option<SortBy>) {
-        let ticket = self.sorts.fetch_add(1, Ordering::Relaxed) + 1;
-        let order = by.filter(|by| by.column < self.columns.len()).map(|by| {
-            Arc::new(order::Order::new(&self.snapshot(), by, self.columns[by.column].kind))
-        });
-        self.change(|rows| {
-            if self.sorts.load(Ordering::Relaxed) == ticket {
-                rows.order = order;
+    /// Notes what somebody wants to see, and stops work for something else. Quick,
+    /// and to be called in the order in which the user asks. The job then calls
+    /// [`arrange`](Self::arrange) or [`look`](Self::look).
+    pub(crate) fn ask(&self, wish: Wish, job: JobId, stop: Stop) {
+        let mut asked = lock(&self.asked);
+        let work = match &wish {
+            Wish::Search(_) => &mut asked.searching,
+            _ => &mut asked.arranging,
+        };
+        if let Some((_, older)) = work.replace((job, stop)) {
+            older.set();
+        }
+        match wish {
+            Wish::Sort(by) => {
+                asked.sort = by.filter(|by| by.column < self.columns.len());
+                asked.sort_anew = true;
             }
-        });
+            Wish::Filter(find) => asked.filter = find.filter(is_something),
+            Wish::Search(find) => asked.find = find.filter(is_something),
+        }
     }
+
+    /// Makes the view that was asked for. Takes a while: never call it on a main
+    /// thread. Fails if something else is wanted by now.
+    pub(crate) fn arrange(&self, job: JobId, stop: &Stop) -> Result<Arc<View>, ServiceError> {
+        let made = self.arranged(stop);
+        let mut asked = lock(&self.asked);
+        let view = made.and_then(|view| if stop.is_set() { Err(CANCELLED) } else { Ok(view) });
+        if !asked.arranging.as_ref().is_some_and(|(last, _)| *last == job) {
+            return Err(CANCELLED);
+        }
+        asked.arranging = None;
+        asked.sort_anew = false;
+        match &view {
+            Ok(view) => set(&self.view, view.clone()),
+            Err(_) => {
+                // The next job must not do what this one did not.
+                let now = self.view();
+                asked.sort = now.sorted_by();
+                asked.filter = now.filter.as_ref().map(|filter| filter.matches.find.clone());
+            }
+        }
+        drop(asked);
+        self.catch_up();
+        view
+    }
+
+    fn arranged(&self, stop: &Stop) -> Result<Arc<View>, ServiceError> {
+        let (sort, anew, filter) = {
+            let asked = lock(&self.asked);
+            (asked.sort, asked.sort_anew, asked.filter.clone())
+        };
+        if stop.is_set() {
+            return Err(CANCELLED);
+        }
+        let now = self.view();
+        let old = now.sorted.clone().filter(|order| !anew && Some(order.by) == sort);
+        let sorted = old.or_else(|| {
+            let by = sort?;
+            let kind = self.columns[by.column].kind;
+            Some(Arc::new(order::Order::new(&self.snapshot(), by, kind)))
+        });
+        let matches = filter.map(|find| self.matches(find, stop)).transpose()?;
+        Ok(Arc::new(View::new(now.number + 1, sorted, matches)))
+    }
+
+    /// Searches as it was asked for. The same rules as for
+    /// [`arrange`](Self::arrange).
+    pub(crate) fn look(&self, job: JobId, stop: &Stop) -> Result<Tally, ServiceError> {
+        let find = lock(&self.asked).find.clone();
+        let made = find.map(|find| self.matches(find, stop)).transpose();
+        let mut asked = lock(&self.asked);
+        let made = made.and_then(|made| if stop.is_set() { Err(CANCELLED) } else { Ok(made) });
+        if asked.searching.take_if(|(last, _)| *last == job).is_none() {
+            return Err(CANCELLED);
+        }
+        let matches = made?;
+        set(&self.search, matches.clone());
+        drop(asked);
+        self.catch_up();
+        Ok(matches.map(|matches| self.view().tally(&matches)).unwrap_or_default())
+    }
+
+    /// What matches in the rows of now. Nothing is searched twice for the same.
+    fn matches(&self, find: Find, stop: &Stop) -> Result<Arc<Matches>, ServiceError> {
+        let filter = self.view().filter.as_ref().map(|filter| filter.matches.clone());
+        let known = self.search().into_iter().chain(filter).find(|known| known.find == find);
+        let matches = match known {
+            Some(known) => known,
+            None => {
+                let kinds: Vec<ValueKind> = self.columns.iter().map(|column| column.kind).collect();
+                let new = Matches::new(find, &self.snapshot(), kinds);
+                Arc::new(new.ok_or(ServiceError::NotFound)?)
+            }
+        };
+        let done = matches.search(|| self.snapshot(), &|| stop.is_set());
+        done.then_some(matches).ok_or(CANCELLED)
+    }
+
+    /// Searches the rows that are new (FND-3).
+    fn catch_up(&self) {
+        let (view, search) = (self.view(), self.search());
+        let filter = view.filter.as_ref().map(|filter| &filter.matches);
+        for matches in search.iter().chain(filter) {
+            matches.search(|| self.snapshot(), &|| false);
+        }
+        view.catch_up();
+    }
+}
+
+const CANCELLED: ServiceError = ServiceError::Cancelled;
+
+/// An empty text would find everything, which is no search.
+fn is_something(find: &Find) -> bool {
+    !matches!(find, Find::Text(text) if text.is_empty())
+}
+
+fn same(a: Option<&Arc<Matches>>, b: Option<&Arc<Matches>>) -> bool {
+    a.zip(b).is_some_and(|(a, b)| Arc::ptr_eq(a, b))
 }
 
 /// Every open result.
@@ -243,10 +424,13 @@ impl Results {
 
     /// Adds rows.
     pub fn push(&self, result: &StoredResult, batch: RowBatch) -> u64 {
-        result.change(|rows| {
+        let total = result.change(|rows| {
             rows.push(batch);
             rows.total
-        })
+        });
+        // Before anybody hears of the new rows.
+        result.catch_up();
+        total
     }
 
     /// Notes how a result ended.

@@ -207,6 +207,17 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 167. **The most expensive step is the one with the largest share of its own**: its time in all loops, or its cost, without the steps below. With one step nothing is marked. A full scan is marked only for a table, not for a result inside the statement.
 168. **A plan is for one statement.** With several selected, Raptor asks for one.
 
+### Find and filter
+
+169. **A row is named by its number as the server sent it.** Reading a value takes that number, and only a `View` turns a position into one. A view never moves a row; sorting and filtering make a new view with a new number. The window draws, selects and copies from the view that it holds. If the service has another one by the time a copy or export begins, that fails with a sentence instead of taking other rows.
+170. **Cells that match are kept as one bit each.** So counting, marking and going to the next match read no values, sorting does not change them, and 100,000 rows of 12 columns take about 0.2 MB.
+171. **The last wish counts, in the order in which the user had it.** `submit` notes the order and filter that are wanted and stops the job before it. The last job does the work of both. A search is separate and stops only an earlier search.
+172. **There is one filter at a time**, by the text of the search or by a value. A search inside a filter by a value counts and visits only the rows that are shown.
+173. **A search looks at the text of a value, or at `0x` and its hex digits for bytes.** The size that the grid writes behind bytes is not searched, nor are signs such as `␊`. Text that is not valid UTF-8 is found by its hex digits and by its ASCII letters. Case is ignored letter by letter, so `ß` does not find `SS`, and the Greek `ς` is the same as `σ`.
+174. **With another filter, the user stays at the same cell if it is still shown, and a larger selection ends.** In another order, the selection stays at its place on the screen, as before.
+175. **Closing the search also ends the filter**, so that no rows stay hidden without a sign of it. Escape in the grid does that before it leads to the editor. Cmd+G and Cmd+Shift+G go to the next and previous match from anywhere, because only the results use them.
+176. **The command-line tool has no search in results** (CTR-3). It writes everything to the standard output, where other tools search.
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.
