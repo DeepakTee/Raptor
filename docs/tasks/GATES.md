@@ -97,10 +97,10 @@ The checks for M6 to M14 are the "Done when" lists in the [PRD for phase 2](../P
 ### M6: daily writing
 - [x] Every rule of the PRD has a test, on both databases where a server is involved
 - [x] A placeholder can never change the structure of a statement, shown by fuzzing
-- [ ] Explain never runs a write, shown for every statement kind
+- [x] Explain never runs a write, shown for every statement kind. One gap is accepted by the owner, below
 - [x] Filtering 100,000 loaded rows takes 200 ms or less and does not block typing
 
-**Result: open, 26 Dec 2026**, on the owner's M3 Pro, checked by the agent that built M6-5. One thing is missing: **on MySQL, plain Explain can change a temporary table.** `scripts/check.sh` passes, and so do the 119 lab tests in five suites, on MySQL 8.0, 8.4 and 9.7 and PostgreSQL 9.0, 9.6, 14 and 18.
+**Result: passed, 26 Dec 2026**, on the owner's M3 Pro, checked by the agent that built M6-5, with one limit that the owner accepts: **on MySQL, plain Explain can change a temporary table.** `scripts/check.sh` passes, and so do the 119 lab tests in five suites, on MySQL 8.0, 8.4 and 9.7 and PostgreSQL 9.0, 9.6, 14 and 18.
 
 - Rules, in the lab and through the window:
   - Placeholders: `values_arrive_as_they_are_on_every_server`, `a_filled_statement_passes_the_same_gate`, and `crates/ui/tests/window/values.rs`. The gate added a missing one: values are forgotten with their tab, and only the history has them on disk.
@@ -111,7 +111,7 @@ The checks for M6 to M14 are the "Done when" lists in the [PRD for phase 2](../P
   - One rule is met only in part: after `BETWEEN` and `LIKE`, the form for values does not know the column and suggests text ([M6-2](M6-2-parameters.md)).
 - Fuzzing: all six targets at the same time, 61 seconds each, without a find: `lexer` 2,339,739 inputs, `splitter` 2,335,924, `classifier` 551,035, `placeholders` 989,330, `completion` 169,205 and `uri` 899,117. A minute is short; the nightly job runs longer.
 - Explain: `plain_explain_changes_nothing_whatever_the_statement` goes through the statement kinds on every server, and tables stay as they are. **The gap:** a view can call a function that writes to a temporary table. MySQL runs it while it plans, and a transaction that only reads allows it. With the statements that Raptor sends, typed into the lab's MySQL 8.0, 8.4 and 9.7, one row appeared in the temporary table each time. PostgreSQL takes such a change back with the transaction. The question about unknown functions (`DECISIONS.md` entry 183) does not help, because the text names only the view.
-- **To close it,** the owner accepts the gap here in writing, or Raptor asks or refuses when a view that a statement names calls a function.
+- **Accepted by the owner on 26 Dec 2026**, in these words: "accept limits and go ahead with next ones" (`DECISIONS.md` entry 185).
 - Filtering: worst 8.5 ms for short values and 62.7 ms for texts of 500 letters. Searching: worst 6.0 ms and 105.9 ms. A key in the bar over 100,000 rows takes 5.5 ms at the 95th percentile and 6.9 ms at worst, and with the filter on 4.8 ms and **15.8 ms at worst**.
 
 The budgets of version 1 that need no visible window, compared with commit `0f9ed05`, the last one before phase 2, on the same evening. Two runs each. The Mac was not quiet:

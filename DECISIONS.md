@@ -225,10 +225,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 182. **The command-line tool has `define`** (CTR-3), with the options of `complete`.
 183. **Explain asks before a statement that calls functions which Raptor does not know, instead of refusing it** (owner, 26 Dec 2026). The owner's words: "a dialog box explaining the situation would be great. then user is allowed to choose whether he still wants to run it." This replaces entry 161 for such functions. Cancel is the default, nothing is sent before the answer, and a yes holds one exact text with its values, for one plain Explain. The command-line tool asks for `yes`.
 184. **Where the server cannot be kept from writing, Explain still refuses.** The owner has not spelled this out; it is how entry 183 was read. It concerns, on MySQL, the plan of a write and everything in an open transaction (entry 163). A read-only profile refuses too (EXP-4), and so does every profile for a variable assignment and for a function that is known to write, such as `nextval`.
+185. **Plain Explain on MySQL may change a temporary table, if a view hides a function that writes to it** (owner, 26 Dec 2026). The owner accepts this limit, and the README names it. Other tables stay protected (entries 162 and 163). This closes the M6 gate.
 
 ## Open for the owner
 
-- Plain Explain on MySQL can change a temporary table, if a view hides a function that writes to it. Accept this in writing, or let Raptor ask, as it does for functions that the statement names (entry 183), or refuse. The M6 gate waits for it ([GATES.md](docs/tasks/GATES.md)).
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.
 - How a paid license is sold, its terms and its price. A lawyer should read both licenses first.
 - Whether the owner's employer has a claim to side projects. Settle it in writing before selling.

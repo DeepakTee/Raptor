@@ -60,7 +60,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 - **EXP-3:** Unknown parts of a plan are kept as text. If the plan cannot be read at all, show the server's answer. This is never an error.
 - **EXP-4:** Plain Explain passes the gate as a request of its own, which allows any statement that the server can explain without running it. The classifier calls the plan of a write `Unknown` (MySQL) because stored functions in derived tables may run. So on a read-only profile, a plan is allowed only for reads.
 - **EXP-4a:** The text alone does not show what a server runs while it plans. So the gate asks about functions that `sql` does not know, with `MayRunFunctions` (`DECISIONS.md` entries 183 and 184), and `Session::plan` makes sure that the server cannot write (`DECISIONS.md` entries 161 to 163). Never send a plan with `Session::run` unless the statement may run.
-- **EXP-4b:** **Known gap:** on MySQL, a function that a view hides can still change a temporary table while the server plans, because a transaction that only reads allows that. The owner decides ([GATES.md](tasks/GATES.md)).
+- **EXP-4b:** **Known gap:** on MySQL, a function that a view hides can still change a temporary table while the server plans, because a transaction that only reads allows that. The owner accepts it (`DECISIONS.md` entry 185).
 - **EXP-5:** Explain and Run is judged as the statement itself, including the question about a missing `WHERE`.
 - **EXP-6:** It runs in the tab's session, so temporary tables are visible, and without a row limit (`DECISIONS.md` entry 89). Plans are not in the history. Explain and Run is.
 
