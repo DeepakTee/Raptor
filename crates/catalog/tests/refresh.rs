@@ -185,3 +185,17 @@ fn a_schema_can_ignore_case_on_its_own() {
     assert!(catalog.schema("SHOP").is_none());
     assert!(catalog.schema("shop").unwrap().relation("tables").is_none());
 }
+
+#[test]
+fn a_column_is_found_by_the_names_that_a_server_sends() {
+    let two = |name: &str| table(name, &[("id", "int"), ("ID", "int"), ("Note", "text")]);
+    let shop = SchemaDef { name: "shop".into(), objects: vec![two("t")], ..Default::default() };
+    let catalog = CatalogSnapshot::default().apply(one(SchemaChange::Structure(shop)));
+    let name = |column| catalog.column("shop", "t", column).map(|c| c.name());
+    assert_eq!((name("id"), name("ID")), (Some("id"), Some("ID")));
+    assert_eq!(name("note"), Some("Note"));
+    assert_eq!(name("Id"), None, "two fit");
+    assert_eq!(name("nothing"), None);
+    assert!(catalog.column("shop", "u", "id").is_none());
+    assert!(catalog.column("other", "t", "id").is_none());
+}

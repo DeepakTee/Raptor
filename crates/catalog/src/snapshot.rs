@@ -71,6 +71,19 @@ impl CatalogSnapshot {
         self.object_by_id(id.object)?.columns().nth(id.index as usize)
     }
 
+    /// The column that a server means by these names. `None` if it is not known, or
+    /// if several fit.
+    pub fn column(&self, schema: &str, table: &str, column: &str) -> Option<ColumnView<'_>> {
+        let table = self.schema(schema)?.relation(table)?;
+        if let Some(exact) = table.columns().find(|c| c.name() == column) {
+            return Some(exact);
+        }
+        // Only MySQL ignores case here, and there no two columns differ just by it.
+        let folded = fold(column);
+        let mut found = table.columns().filter(|c| fold(c.name()) == folded);
+        found.next().filter(|_| found.next().is_none())
+    }
+
     /// The next snapshot, with `delta` applied. Schemas that do not change are
     /// shared with this one, not copied.
     pub fn apply(&self, delta: CatalogDelta) -> Self {

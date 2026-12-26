@@ -5,6 +5,7 @@ mod complete;
 mod define;
 mod diagnose;
 mod parser;
+mod rows;
 mod scope;
 
 use std::borrow::Cow;
@@ -14,6 +15,7 @@ use raptor_catalog::CatalogSnapshot;
 pub(crate) use complete::{complete, keywords::Keywords, value_hint};
 pub(crate) use define::define;
 pub(crate) use diagnose::diagnose;
+pub(crate) use rows::row_source;
 pub(crate) use scope::describe;
 
 use crate::Language;

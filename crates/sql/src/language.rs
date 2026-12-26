@@ -2,8 +2,8 @@ use raptor_catalog::CatalogSnapshot;
 
 use crate::{
     CompletionList, CompletionRequest, Definition, Diagnostic, Explainable, Filled, Literal,
-    NoPlan, Placeholder, Span, StatementFacts, StatementKind, StatementSpan, Token, ValueHint,
-    ValueProblem, placeholder,
+    NoPlan, Placeholder, RowSource, Span, StatementFacts, StatementKind, StatementSpan, Token,
+    ValueHint, ValueProblem, placeholder,
 };
 
 /// A query language. Every method is a pure function that accepts any text.
@@ -71,6 +71,14 @@ pub trait Language: Send + Sync {
         _catalog: &CatalogSnapshot,
     ) -> Option<Definition> {
         None
+    }
+
+    /// How much the text confirms of what a server says about a result column
+    /// (ORG-3): that it comes from `table`, which the query calls `alias`, if the
+    /// server says that too. `Several` is the least to expect without an alias, and
+    /// `Unknown` with one.
+    fn row_source(&self, _statement: &str, _table: &str, _alias: Option<&str>) -> RowSource {
+        RowSource::Unknown
     }
 
     /// Finds names that certainly do not exist.

@@ -11,8 +11,8 @@ mod words;
 use raptor_catalog::{CatalogSnapshot, ServerSettings, ServerVersion};
 
 use crate::{
-    CompletionList, CompletionRequest, Definition, Diagnostic, Explainable, Language, NoPlan, Span,
-    StatementFacts, StatementSpan, Token, ValueHint,
+    CompletionList, CompletionRequest, Definition, Diagnostic, Explainable, Language, NoPlan,
+    RowSource, Span, StatementFacts, StatementSpan, Token, ValueHint,
     query::{self, Dialect, Function, Grammar, Keywords},
 };
 
@@ -106,6 +106,10 @@ impl Language for MySql {
         catalog: &CatalogSnapshot,
     ) -> Option<Definition> {
         query::define(text, cursor, current_schema, catalog, self)
+    }
+
+    fn row_source(&self, statement: &str, table: &str, alias: Option<&str>) -> RowSource {
+        query::row_source(statement, table, alias, self)
     }
 
     fn value_hint(
