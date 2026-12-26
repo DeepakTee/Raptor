@@ -22,7 +22,7 @@ use super::{
 use crate::{
     actions::{
         CopyAllAs, CopyAs, CopyCsv, CopyInsert, ExportAs, FilterByValue, FindInResults,
-        FocusEditor, PinResult, ShowValue, SortColumn,
+        FocusEditor, GoToReferenced, PinResult, ShowReferencing, ShowValue, SortColumn,
     },
     controls::{TextButton, empty_state},
     theme::{ActiveLook as _, ROW},
@@ -690,6 +690,9 @@ impl TableDelegate for Cells {
             .menu("Sort by Column", Box::new(SortColumn))
             .menu("Filter by This Value", Box::new(FilterByValue))
             .menu("Find in Results…", Box::new(FindInResults))
+            .separator()
+            .menu("Go to Referenced Row", Box::new(GoToReferenced))
+            .menu("Show Referencing Rows…", Box::new(ShowReferencing))
             .separator()
             .menu("Export As…", Box::new(ExportAs))
             .menu("Pin or Unpin Result", Box::new(PinResult))

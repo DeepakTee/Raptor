@@ -31,7 +31,7 @@ Version 1 covers connecting, browsing the schema, writing SQL and reading result
 | Connection | Connection form, optional JDBC URI, TLS, SSH tunnel, saved profiles | Cloud IAM login, SSH one-time codes, multi-host JDBC URIs |
 | Schema | Tables, views, columns, keys, indexes, routines, triggers | Visual table designer, ER diagrams |
 | Editor | Tabs, highlighting, autocomplete, find and replace | SQL formatter, refactoring, AI features |
-| Results | Virtualized grid, copy in several formats, sort of loaded rows, export in the same formats, pinned results, query history, favorite queries | Editing cells, charts |
+| Results | Virtualized grid, copy in several formats, sort of loaded rows, export in the same formats, pinned results, following foreign keys, query history, favorite queries | Editing cells, charts |
 | App | Light and dark themes, well-known themes, a choice of font, user theme files, session restore | Windows, Linux, Intel Macs, plugins, sync, accounts, telemetry |
 
 Do not build anything in the right-hand column, even if it looks quick. Record the idea in the repository’s `LATER.md` instead.
@@ -356,6 +356,7 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - Clicking a header sorts the loaded rows only. Label it that way when the result is limited.
 - **Find:** Cmd+F in the results searches the loaded rows as one types, without regard to case and in the whole of each value. It shows how many values match, marks them, and goes to the next with Enter and to the one before with Shift+Enter. When the result is limited, the count says that these are the matches in the loaded rows.
 - **Filter** hides the rows without a match, and **Filter by This Value** those with another value than the selected cell. Sorting and a filter work together, and rows that arrive later pass both. Copying and exporting take the rows that are shown, and say how many the filter hides. Closing the search shows every row again.
+- **Foreign keys:** **Go to Referenced Row** reads the row that the selected value points to, and **Show Referencing Rows** those that point to its row. If several keys fit, a list asks which one. The rows are a further result of the same tab, read in its session, with the query above them. The other results stay. Where the origin of a column is not certain, a value is `NULL` or a part of the key is missing, a sentence says why there is nothing to follow.
 - Errors show MySQL’s code and message, and underline the position in the editor when the server gives one.
 
 ## User interface

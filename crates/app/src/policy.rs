@@ -85,6 +85,9 @@ pub(crate) fn check(
             let Circumstances { read_only, plans, planned } = look_up(asked);
             check_plan(text, &planned?, read_only, plans, *measured, approved)
         }
+        // Its statement is made only once the session is open, and passes
+        // `check_statements` then (NAV-1).
+        Command::FollowKey { .. } => Ok(()),
         // The rest reads, stops work, or changes only the app's own settings and
         // files that the user has chosen.
         _ => Ok(()),

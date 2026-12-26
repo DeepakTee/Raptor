@@ -35,6 +35,8 @@ pub(super) struct PostgresSession {
     /// For whoever stops a statement. Also keeps the route open.
     control: Arc<Control>,
     settings: Settings,
+    /// There is a savepoint of ours.
+    shielded: bool,
 }
 
 impl PostgresSession {
@@ -56,7 +58,7 @@ impl PostgresSession {
             let killer = CancelRequest { route: route.clone(), tls: spec.tls.clone(), key };
             let control = Control::new(Box::new(killer), spec.timeout, route);
             let settings = Settings { in_transaction: false, types };
-            Ok(Self { wire: Some(wire), server, control, settings })
+            Ok(Self { wire: Some(wire), server, control, settings, shielded: false })
         };
         crate::timeout(spec.timeout, work).await.unwrap_or_else(|| {
             Err(DbError::new(Stage::DatabaseReach, "The server did not answer in time.")
@@ -299,6 +301,29 @@ impl Session for PostgresSession {
             numbers => found.get(numbers).cloned(),
         };
         Ok(origins.iter().map(name).collect())
+    }
+
+    /// Any error ends a transaction here, unless there is a savepoint to go back to.
+    async fn shield(&mut self) -> Result<(), DbError> {
+        if self.in_transaction() {
+            self.query("SAVEPOINT raptor_shield").await?;
+            self.shielded = true;
+        }
+        Ok(())
+    }
+
+    async fn unshield(&mut self, failed: bool) -> Result<(), DbError> {
+        if !std::mem::take(&mut self.shielded) {
+            return Ok(());
+        }
+        let release = "RELEASE SAVEPOINT raptor_shield";
+        let back = format!("ROLLBACK TO SAVEPOINT raptor_shield; {release}");
+        let text = if failed { &back } else { release };
+        if self.query(text).await.is_err() {
+            self.wire = None;
+            return Err(error::lost());
+        }
+        Ok(())
     }
 
     fn in_transaction(&self) -> bool {

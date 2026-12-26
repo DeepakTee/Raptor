@@ -37,4 +37,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     if let Some(Definition::Place(place)) = dialect.define(text, cursor, Some("shop"), &SHOP) {
         assert!(text.get(place.range()).is_some_and(|name| !name.is_empty()));
     }
+    for alias in [None, Some("o"), Some("orders")] {
+        let _ = dialect.row_source(text, "orders", alias);
+    }
 });

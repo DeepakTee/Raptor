@@ -6,7 +6,7 @@ use raptor_sql::{CompletionTrigger, Literal, Span};
 use raptor_store::{Favorite, Profile, SecretKind};
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, CopyFormat, FileCommand, Find, Secret, Selection, SortBy};
+use crate::{Answer, CopyFormat, FileCommand, Find, KeyName, KeyWay, Secret, Selection, SortBy};
 
 /// Who is asking. The policy gate reads this (MCP-2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -233,6 +233,23 @@ pub enum Command {
         /// [`Refusal::MayRunFunctions`](crate::Refusal).
         approved: Vec<String>,
     },
+    /// Read the row that a value points to, or the rows that point to its row, in
+    /// the session of the tab that the result is from. A result comes as for
+    /// [`Run`](Self::Run), and the others stay. If several keys fit, nothing is read,
+    /// and the answer is `Keys`. If none does, it fails with
+    /// [`NoKey`](crate::ServiceError).
+    FollowKey {
+        /// The result.
+        result: ResultHandle,
+        /// The row, as the server sent it.
+        row: u64,
+        /// The column of the value.
+        column: usize,
+        /// Which way.
+        way: KeyWay,
+        /// The key, if the user has chosen one.
+        key: Option<KeyName>,
+    },
     /// End a tab's session, and whatever runs in it. An open transaction is
     /// rolled back, so ask the user first.
     CloseSession {
@@ -375,6 +392,7 @@ impl fmt::Debug for Command {
             Self::Inspect { .. } => "Inspect",
             Self::Run { .. } => "Run",
             Self::Explain { .. } => "Explain",
+            Self::FollowKey { .. } => "FollowKey",
             Self::CloseSession { .. } => "CloseSession",
             Self::Cancel { .. } => "Cancel",
             Self::ListHistory => "ListHistory",

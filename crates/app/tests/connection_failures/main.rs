@@ -8,6 +8,7 @@ mod lab;
 
 mod drops;
 mod explain;
+mod keys;
 mod privacy;
 mod proxy;
 mod refusals;

@@ -10,7 +10,8 @@ use raptor_store::{Favorite, PastRun, Profile};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    End, FavoriteProblem, FileEvent, JobId, ProfileId, Question, ResultHandle, Secret, TabId,
+    End, FavoriteProblem, FileEvent, JobId, KeyOffer, NoKey, ProfileId, Question, ResultHandle,
+    Secret, TabId,
 };
 
 /// Something that happened while doing a job.
@@ -152,6 +153,14 @@ pub enum EventKind {
         /// How.
         end: End,
     },
+    /// The answer to `FollowKey` if the user has to choose. Send it again with one
+    /// of these.
+    Keys(Vec<KeyOffer>),
+    /// The structure of schemas is read first, which can take a while.
+    ReadingStructure {
+        /// How many.
+        schemas: usize,
+    },
     /// The answer to `ListHistory`, latest first.
     History(Vec<PastRun>),
     /// Every favorite query, now or after a change.
@@ -229,6 +238,8 @@ impl fmt::Debug for EventKind {
             Self::SessionChanged { .. } => f.write_str("SessionChanged"),
             Self::Reconnected { .. } => f.write_str("Reconnected"),
             Self::ResultEnded { .. } => f.write_str("ResultEnded"),
+            Self::Keys(_) => f.write_str("Keys"),
+            Self::ReadingStructure { .. } => f.write_str("ReadingStructure"),
             Self::History(_) => f.write_str("History"),
             Self::Favorites(_) => f.write_str("Favorites"),
             Self::Copied(_) => f.write_str("Copied"),
@@ -306,6 +317,8 @@ pub enum ServiceError {
     /// The rows were sorted or filtered since the positions in the command were
     /// taken, so these may mean other rows now.
     Rearranged,
+    /// No foreign key can be followed from there, and why.
+    NoKey(NoKey),
     /// The tab runs something already.
     Busy,
     /// The tab's connection was lost, and with it what the session held. There is
@@ -339,6 +352,7 @@ impl fmt::Debug for ServiceError {
             Self::Cancelled => f.write_str("Cancelled"),
             Self::NothingToRun => f.write_str("NothingToRun"),
             Self::Rearranged => f.write_str("Rearranged"),
+            Self::NoKey(why) => f.debug_tuple("NoKey").field(why).finish(),
             Self::Busy => f.write_str("Busy"),
             Self::SessionLost { .. } => f.write_str("SessionLost"),
             Self::MeaningChanged => f.write_str("MeaningChanged"),
@@ -381,6 +395,7 @@ impl fmt::Display for ServiceError {
             Self::NotConnected => f.write_str("The profile is not connected."),
             Self::Cancelled => f.write_str("Cancelled."),
             Self::NothingToRun => f.write_str("There is no statement here."),
+            Self::NoKey(why) => why.fmt(f),
             Self::Busy => f.write_str("The tab is still running something."),
             Self::SessionLost { transaction } => {
                 let more = if *transaction { "The open transaction was rolled back. " } else { "" };

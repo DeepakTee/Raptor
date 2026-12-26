@@ -21,10 +21,11 @@ use std::{
 
 use raptor_db::{ColumnMeta, RowBatch, StopReason, ValueKind};
 use raptor_sql::Language;
+use raptor_store::Profile;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CellValue, JobId, ResultHandle, ServiceError,
+    CellValue, JobId, ProfileId, ResultHandle, ServiceError, TabId,
     jobs::{Stop, lock},
 };
 
@@ -98,6 +99,14 @@ impl Rows {
 /// What a result is the answer to.
 #[derive(Clone)]
 pub(crate) struct Made {
+    /// The tab whose session has read it.
+    pub tab: TabId,
+    pub profile: ProfileId,
+    /// The profile as it was.
+    pub place: Arc<Profile>,
+    /// Names that session, and whether it held something that a new one lacks.
+    pub session: u64,
+    pub kept: bool,
     /// How that server read the statement.
     pub language: Arc<dyn Language>,
     /// The statement as it was sent.

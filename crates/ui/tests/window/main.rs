@@ -2,6 +2,7 @@
 mod connections;
 mod editor;
 mod favorites;
+mod keys;
 mod plan;
 mod results;
 mod search;

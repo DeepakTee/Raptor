@@ -14,7 +14,15 @@ fn column(name: &str, kind: ValueKind) -> ColumnMeta {
 }
 
 fn made() -> Made {
-    Made { language: Arc::new(MySql::default()), statement: "SELECT * FROM t".into() }
+    Made {
+        tab: TabId(1),
+        profile: ProfileId("p".into()),
+        place: Arc::new(Profile::new("p", "mysql", "localhost", 3306)),
+        session: 1,
+        kept: false,
+        language: Arc::new(MySql::default()),
+        statement: "SELECT * FROM t".into(),
+    }
 }
 
 fn batch(rows: &[Row<'_>]) -> RowBatch {

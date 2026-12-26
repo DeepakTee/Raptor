@@ -4,14 +4,14 @@
 use std::{cell::Cell, rc::Rc};
 
 use raptor_app::{
-    CopyFormat, DbError, Limits, NeededValue, Refusal, RunPart, ServiceError, Span, TabId,
-    TabSession,
+    CopyFormat, DbError, KeyOffer, Limits, NeededValue, NoKey, Refusal, RunPart, ServiceError,
+    Span, TabId, TabSession,
 };
 
 use super::*;
 use crate::{
     connections::ConnectionsEvent,
-    results::{ResultsEvent, Sent, Wants, counted, grouped, start_of},
+    results::{Follow, ResultsEvent, Sent, Wants, counted, grouped, start_of},
     status::Link,
     values::{ValuesEvent, ValuesForm},
 };
@@ -42,6 +42,13 @@ impl Workspace {
             cx.observe(results, |this, _, cx| this.show_run(cx)),
             cx.subscribe_in(results, window, |this, _, event, window, cx| match event {
                 ResultsEvent::Tell(text) => this.tell(text.clone(), cx),
+                ResultsEvent::Send(sent) => {
+                    // The app knows only what the tab has run, not what it will use.
+                    if this.front_profile(cx).as_ref() != Some(&sent.profile) {
+                        return this.tell(NoKey::OtherConnection.to_string(), cx);
+                    }
+                    this.send_run(Sent::clone(sent), window, cx);
+                }
                 ResultsEvent::Open { text, profile, schema } => {
                     this.open_on(text.to_string(), profile, schema.clone(), window, cx);
                 }
@@ -150,6 +157,7 @@ impl Workspace {
             values: Vec::new(),
             approved: Vec::new(),
             version: Some(editor.version()),
+            follow: None,
         };
         self.send_run(sent, window, cx);
     }
@@ -164,6 +172,10 @@ impl Workspace {
         let (text, part) = (sent.text.to_string(), sent.part);
         let (values, approved) = (sent.values.clone(), sent.approved.clone());
         let command = match sent.wants {
+            _ if let Some(follow) = &sent.follow => {
+                let Follow { result, cell, way, key } = follow.clone();
+                Command::FollowKey { result, row: cell.row, column: cell.column, way, key }
+            }
             Wants::Results => {
                 Command::Run { tab, profile, current_schema, text, part, values, approved }
             }
@@ -209,6 +221,10 @@ impl Workspace {
         let editor = editor.filter(|editor| Some(editor.read(cx).version()) == sent.version);
         match &event {
             EventKind::StatementStarted { span, .. } => {
+                if sent.follow.is_some() {
+                    // That the structure is read first is over.
+                    self.notice = None;
+                }
                 if let Some(editor) = &editor {
                     editor.update(cx, |editor, cx| editor.mark(*span, cx));
                 }
@@ -228,6 +244,11 @@ impl Workspace {
                 });
                 self.ask_to_give_up(job, sent.tab, why, window, cx);
             }
+            EventKind::ReadingStructure { schemas } => {
+                let schemas = counted(*schemas as u64, "schema");
+                self.tell(format!("Reading the structure of {schemas} first…"), cx);
+            }
+            EventKind::Keys(offers) => self.choose_key(sent.clone(), offers, window, cx),
             EventKind::Reconnected { .. } => {
                 self.tell("The connection was lost while nothing ran. This is a new one.", cx);
             }
@@ -574,6 +595,28 @@ impl Workspace {
             None => "Copy the whole result as",
         };
         self.pick(hint, "There is no such format.", items.collect(), window, cx);
+    }
+
+    /// Lists the keys that lead away from a cell, and follows the chosen one.
+    fn choose_key(
+        &mut self,
+        sent: Sent,
+        offers: &[KeyOffer],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.weak_entity();
+        let items = offers.iter().map(|KeyOffer { key, table: (schema, table), columns }| {
+            let detail = format!("{} · {schema} · {}", columns.join(", "), key.name);
+            let follow = sent.follow.clone();
+            let follow = follow.map(|follow| Follow { key: Some(key.clone()), ..follow });
+            let (this, sent) = (this.clone(), Sent { follow, ..sent.clone() });
+            Item::new(table.clone(), detail, move |window, cx| {
+                let _ = this.update(cx, |this, cx| this.send_run(sent.clone(), window, cx));
+            })
+        });
+        let items = items.collect();
+        self.pick("Follow which foreign key?", "There is no such key.", items, window, cx);
     }
 
     /// Asks for a format, and then for the file.

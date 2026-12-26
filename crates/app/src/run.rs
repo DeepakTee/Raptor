@@ -17,11 +17,12 @@ use raptor_sql::{
 use raptor_store::{PastEnd, PastRun, Profile};
 
 use crate::{
-    Answer, End, EventKind, JobId, NeededValue, ProfileId, Question, Refusal, RunPart,
+    Answer, End, EventKind, JobId, NeededValue, NoKey, ProfileId, Question, Refusal, RunPart,
     ServiceError, TabId, TabSession,
     connection::Connection,
     core::Core,
     jobs::{Progress, Stop, lock, panicked},
+    keys::{self, Follow, Found},
     policy::{self, Plans, Purpose},
     results::Made,
 };
@@ -48,6 +49,8 @@ pub(crate) struct Run {
     pub approved: Vec<String>,
     pub limits: Limits,
     pub purpose: Purpose,
+    /// The text is still to be made, from a key that the user follows.
+    pub follow: Option<Follow>,
 }
 
 /// A statement that is to run.
@@ -231,6 +234,8 @@ struct Lost {
 struct Open {
     session: Box<dyn Session>,
     connection: Arc<Connection>,
+    /// Names this session.
+    number: u64,
     language: Arc<dyn Language>,
     settings: ServerSettings,
     schema: Option<String>,
@@ -261,7 +266,7 @@ impl Core {
         let core = self.clone();
         spawn(async move {
             let result = work.await.unwrap_or_else(|_| Err(panicked()));
-            core.jobs.end(job, result.map(Some));
+            core.jobs.end(job, result);
         });
         Ok(Progress::HandedOver)
     }
@@ -350,8 +355,14 @@ struct Work {
 }
 
 impl Work {
-    async fn perform(&mut self) -> Result<RunSummary, ServiceError> {
+    async fn perform(&mut self) -> Result<Option<RunSummary>, ServiceError> {
+        if let Some(follow) = &self.run.follow {
+            self.is_same_place(&follow.result.made)?;
+        }
         self.prepare().await?;
+        if let Some(follow) = self.run.follow.take() {
+            return self.follow_key(&follow).await;
+        }
         let mut language = self.open()?.language.clone();
         // This session may read SQL in another way than the schema's settings
         // say, so everything is looked at again.
@@ -362,7 +373,7 @@ impl Work {
             if self.stop.is_set() {
                 return Err(ServiceError::Cancelled);
             }
-            last = self.statement(&next).await?;
+            last = self.statement(&next, false).await?;
             at += 1;
             let now = self.open()?.language.clone();
             if !Arc::ptr_eq(&now, &language) && at < planned.len() {
@@ -385,7 +396,81 @@ impl Work {
             }
             language = now;
         }
-        Ok(last)
+        Ok(Some(last))
+    }
+
+    /// Fails if the tab, or its profile, has moved to another server since a result
+    /// was read. Ends no session for that.
+    fn is_same_place(&self, made: &Made) -> Result<(), NoKey> {
+        let elsewhere = |open: &Open| open.connection.id != made.profile;
+        if self.state.open.as_ref().is_some_and(elsewhere)
+            || !keys::same_place(&self.connection.profile, &made.place)
+        {
+            return Err(NoKey::OtherConnection);
+        }
+        Ok(())
+    }
+
+    /// Reads what a key leads to, once it is known which one. The user has not
+    /// written this statement, so it must not end their transaction.
+    async fn follow_key(&mut self, follow: &Follow) -> Result<Option<RunSummary>, ServiceError> {
+        let transaction = self.open()?.session.in_transaction();
+        self.open()?.session.shield().await.map_err(ServiceError::Database)?;
+        let result = self.follow_shielded(follow).await;
+        if let Some(open) = &mut self.state.open
+            && let Err(error) = open.session.unshield(result.is_err()).await
+        {
+            self.lose(transaction);
+            return Err(ServiceError::Database(error));
+        }
+        result
+    }
+
+    async fn follow_shielded(
+        &mut self,
+        follow: &Follow,
+    ) -> Result<Option<RunSummary>, ServiceError> {
+        self.run.text = match self.find_key(follow).await? {
+            Found::One(text) => text,
+            Found::Several(keys) => {
+                self.core.jobs.emit(self.job, EventKind::Keys(keys));
+                return Ok(None);
+            }
+        };
+        if self.stop.is_set() {
+            return Err(ServiceError::Cancelled);
+        }
+        // The gate judges it like any other.
+        let language = self.open()?.language.clone();
+        let planned = self.plan(&*language, RunPart::All)?;
+        match &planned[..] {
+            [one] if one.facts.kind == StatementKind::Read => {
+                let one = one.clone();
+                self.statement(&one, true).await.map(Some)
+            }
+            _ => Err(ServiceError::Internal("The query for a key is not a single read.".into())),
+        }
+    }
+
+    /// Finds the key that the user follows, and makes the query for it.
+    async fn find_key(&mut self, follow: &Follow) -> Result<Found, ServiceError> {
+        let (core, job, stop, tab) =
+            (self.core.clone(), self.job, self.stop.clone(), self.tab.clone());
+        let made = &follow.result.made;
+        let open = self.open()?;
+        if made.kept && open.number != made.session {
+            return Err(NoKey::OtherSession.into());
+        }
+        let (transaction, language) = (open.session.in_transaction(), open.language.clone());
+        let work = follow.find(&core, job, &stop, &mut *open.session, &*language);
+        // Not stopped halfway: the session has to be able to go on.
+        let found = tab.abort.or(work).await?;
+        if let Err(ServiceError::Database(error)) = &found
+            && error.kind == ErrorKind::ConnectionLost
+        {
+            self.lose(transaction);
+        }
+        found
     }
 
     fn open(&mut self) -> Result<&mut Open, ServiceError> {
@@ -479,6 +564,7 @@ impl Work {
         let settings = session.server().settings.clone();
         self.state.open = Some(Open {
             session,
+            number: self.core.next_run(),
             connection: self.connection.clone(),
             language: self.connection.language(&settings),
             settings,
@@ -541,10 +627,15 @@ impl Work {
     }
 
     /// Runs one statement, and follows what it changes.
-    async fn statement(&mut self, planned: &Planned) -> Result<RunSummary, ServiceError> {
+    /// `ours` is a text that front ends have not seen.
+    async fn statement(
+        &mut self,
+        planned: &Planned,
+        ours: bool,
+    ) -> Result<RunSummary, ServiceError> {
         let Planned { span, mut facts, .. } = *planned;
         let own = planned.text(&self.run.text).to_owned();
-        let filled = planned.filled.is_some().then(|| own.clone());
+        let filled = (ours || planned.filled.is_some()).then(|| own.clone());
         let sending = self.sending(planned, &own)?;
         let plans_only = self.run.purpose == Purpose::Explain;
         if plans_only {
@@ -698,8 +789,17 @@ impl Work {
         let (sender, parts) = async_channel::bounded(WAITING_GROUPS);
         let (core, job) = (self.core.clone(), self.job);
         let storing = if self.run.purpose == Purpose::Run {
-            let language = self.open()?.language.clone();
-            let made = Made { language, statement: statement.text.as_str().into() };
+            let (tab, profile) = (self.run.tab, self.run.profile.clone());
+            let open = self.open()?;
+            let made = Made {
+                tab,
+                profile,
+                place: Arc::new(open.connection.profile.clone()),
+                session: open.number,
+                kept: open.keeps_state,
+                language: open.language.clone(),
+                statement: statement.text.as_str().into(),
+            };
             spawn(store(core, job, self.stop.clone(), made, parts))
         } else {
             let engine = self.open()?.connection.kind.engine.clone();

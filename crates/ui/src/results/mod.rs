@@ -22,16 +22,17 @@ use gpui_kit::{
 };
 use jiff::ZonedDateTime;
 use raptor_app::{
-    Command, CopyFormat, End, ErrorKind, EventKind, JobId, Literal, ProfileId, ResultHandle,
-    RunPart, RunSummary, Selection, ServiceError, SortBy, Span, StopReason, TabId, Warning,
+    Command, CopyFormat, End, ErrorKind, EventKind, JobId, KeyName, KeyWay, Literal, ProfileId,
+    ResultHandle, RunPart, RunSummary, Selection, ServiceError, SortBy, Span, StopReason, TabId,
+    Warning,
 };
 
 use crate::{
     actions::{
         CancelQuery, ChooseLimit, CloseResult, CopyAllAs, CopyCsv, CopyInsert, FilterByValue,
-        FilterResults, Find, FindInResults, FindNext, FindPrevious, FocusEditor, LoadAllRows,
-        NextResult, OpenStatement, PinResult, PreviousResult, Run, ShowPlanText, ShowValue,
-        SortColumn,
+        FilterResults, Find, FindInResults, FindNext, FindPrevious, FocusEditor, GoToReferenced,
+        LoadAllRows, NextResult, OpenStatement, PinResult, PreviousResult, Run, ShowPlanText,
+        ShowReferencing, ShowValue, SortColumn,
     },
     backend::Backend,
     controls::{TextButton, empty_state},
@@ -94,6 +95,21 @@ pub struct Sent {
     pub approved: Vec<String>,
     /// Which text of the editor it was, if it was one.
     pub version: Option<u64>,
+    /// The key to follow, instead of all this text.
+    pub follow: Option<Follow>,
+}
+
+/// A foreign key that the user follows from a cell.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Follow {
+    /// The result with the cell.
+    pub result: ResultHandle,
+    /// The cell.
+    pub cell: Cell,
+    /// Which way.
+    pub way: KeyWay,
+    /// The key, if the user has chosen one.
+    pub key: Option<KeyName>,
 }
 
 /// A run that has not ended.
@@ -128,8 +144,9 @@ struct Message {
     statement: SharedString,
     text: SharedString,
     warnings: Vec<Warning>,
-    /// Where it failed, in the text that was sent.
-    failed: Option<usize>,
+    failed: bool,
+    /// Where it failed, and in which version of the editor's text.
+    place: Option<(usize, u64)>,
 }
 
 /// What a run has brought.
@@ -175,7 +192,7 @@ struct Slot {
 }
 
 /// What others have to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub enum ResultsEvent {
     /// Tell the user.
     Tell(SharedString),
@@ -186,6 +203,8 @@ pub enum ResultsEvent {
         /// The version.
         version: u64,
     },
+    /// Run this.
+    Send(Box<Sent>),
     /// Open a statement in a new tab.
     Open {
         /// The statement.
@@ -318,7 +337,9 @@ impl ResultsPane {
     pub fn caption(&self, cx: &App) -> Option<(SharedString, SharedString)> {
         let page = self.page()?;
         let result = page.grid.read(cx).result();
-        let shown = result.is_pinned() || page.job != self.outcome()?.job;
+        // The user has not written the statement for a key, so it is shown, too.
+        let ours = page.sent.follow.is_some();
+        let shown = ours || result.is_pinned() || page.job != self.outcome()?.job;
         let at = clock(&page.at, &ZonedDateTime::now());
         let when = if result.is_pinned() {
             format!("Pinned, run at {at}")
@@ -367,7 +388,8 @@ impl ResultsPane {
             // It has its values, and its places are none of the editor's.
             Some(text) => {
                 let span = Span::new(0, text.len());
-                (Sent { text, values: Vec::new(), version: None, ..sent }, span)
+                let more = Sent { text, values: Vec::new(), version: None, follow: None, ..sent };
+                (more, span)
             }
             None => (sent, page.span),
         })
@@ -400,7 +422,7 @@ impl ResultsPane {
         }
         let last = slot.outcome.as_ref().and_then(|outcome| outcome.messages.last());
         match last {
-            Some(last) if last.failed.is_some() => "The statement has failed".into(),
+            Some(last) if last.failed => "The statement has failed".into(),
             Some(last) => last.text.clone(),
             None => SharedString::default(),
         }
@@ -467,6 +489,8 @@ impl ResultsPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The user is in the rows, and goes on in those that a key brings.
+        let follows = sent.follow.is_some() && self.focus_handle(cx).contains_focused(window, cx);
         if let EventKind::Finished { .. } | EventKind::Failed(_) = event
             && let Some(slot) = self.slots.get_mut(&sent.tab)
         {
@@ -561,7 +585,10 @@ impl ResultsPane {
                         statement: start_of(outcome.statement()).into(),
                         text: text.into(),
                         warnings: Vec::new(),
-                        failed: Some(position.unwrap_or(outcome.started.start)),
+                        failed: true,
+                        place: sent
+                            .version
+                            .map(|version| (position.unwrap_or(outcome.started.start), version)),
                     });
                     outcome.news = true;
                     // Rows of a cancelled query are still worth a look.
@@ -572,6 +599,9 @@ impl ResultsPane {
                 }
             }
             _ => {}
+        }
+        if follows && self.tab == Some(sent.tab) {
+            self.focus_handle(cx).focus(window, cx);
         }
         self.tick(cx);
         cx.notify();
@@ -595,7 +625,8 @@ impl ResultsPane {
                 text: format!("{what}, {}", lasted(summary.elapsed)).into(),
                 // MySQL "warns" with the statement as it reads it.
                 warnings: Vec::new(),
-                failed: None,
+                failed: false,
+                place: None,
             });
             return;
         }
@@ -619,7 +650,8 @@ impl ResultsPane {
             statement: start_of(outcome.statement()).into(),
             text: text.into(),
             warnings: summary.warnings,
-            failed: None,
+            failed: false,
+            place: None,
         });
     }
 
@@ -630,6 +662,18 @@ impl ResultsPane {
         sent: &Sent,
         cx: &mut Context<Self>,
     ) -> Option<&mut Outcome> {
+        let slot = self.slots.get_mut(&sent.tab)?;
+        if let Some(outcome) = &mut slot.outcome
+            && outcome.job != job
+            && sent.follow.is_some()
+        {
+            // One more result. Everything else stays (NAV-2).
+            (outcome.job, outcome.sent) = (job, sent.clone());
+            (outcome.front, outcome.chosen, outcome.statements) = (None, false, 0);
+            if self.tab == Some(sent.tab) {
+                self.value = None;
+            }
+        }
         let slot = self.slots.get_mut(&sent.tab)?;
         if slot.outcome.as_ref().is_none_or(|outcome| outcome.job != job) {
             let old = slot.outcome.take().map_or_else(Vec::new, |old| old.pages);
@@ -950,6 +994,32 @@ impl ResultsPane {
         cx.emit(ResultsEvent::Open { text, profile, schema });
     }
 
+    /// Reads what a foreign key of the cell leads to.
+    fn follow(&mut self, way: KeyWay, cx: &mut Context<Self>) {
+        let Some(page) = self.page() else {
+            return cx.emit(ResultsEvent::Tell("There is no result here.".into()));
+        };
+        let grid = page.grid.read(cx);
+        let (Some(cell), Some(tab)) = (grid.cell(cx), self.tab) else {
+            return cx.emit(ResultsEvent::Tell("Select a cell first.".into()));
+        };
+        let follow = Follow { result: grid.handle(), cell, way, key: None };
+        let sent = Sent {
+            tab,
+            wants: Wants::Results,
+            profile: page.sent.profile.clone(),
+            schema: page.sent.schema.clone(),
+            text: SharedString::default(),
+            part: RunPart::All,
+            limit: self.limit,
+            values: Vec::new(),
+            approved: Vec::new(),
+            version: None,
+            follow: Some(follow),
+        };
+        cx.emit(ResultsEvent::Send(Box::new(sent)));
+    }
+
     /// Asks for a file, and writes everything that is shown to it.
     pub fn export_as(
         &mut self,
@@ -1086,6 +1156,12 @@ impl ResultsPane {
             this.copy(CopyFormat::Insert, cx);
         }))
         .on_action(window.listener_for(this, |this, _: &PinResult, _, cx| this.pin(cx)))
+        .on_action(window.listener_for(this, |this, _: &GoToReferenced, _, cx| {
+            this.follow(KeyWay::Referenced, cx);
+        }))
+        .on_action(window.listener_for(this, |this, _: &ShowReferencing, _, cx| {
+            this.follow(KeyWay::Referencing, cx);
+        }))
         .on_action(window.listener_for(this, |this, _: &OpenStatement, _, cx| {
             this.open_statement(cx);
         }))
@@ -1264,7 +1340,7 @@ impl ResultsPane {
     fn message_list(&self, outcome: &Outcome, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let look = cx.look().clone();
         let colors = look.theme.colors;
-        let (this, version) = (cx.weak_entity(), outcome.sent.version);
+        let this = cx.weak_entity();
         let hidden = outcome.messages.len().saturating_sub(MESSAGES);
         let list = outcome.messages.iter().skip(hidden).map(|message| {
             let warnings = message.warnings.iter().map(|warning| {
@@ -1289,10 +1365,10 @@ impl ResultsPane {
                 })
                 .child(
                     div()
-                        .when(message.failed.is_some(), |this| this.text_color(colors.error))
+                        .when(message.failed, |this| this.text_color(colors.error))
                         .child(message.text.clone()),
                 )
-                .children(message.failed.zip(version).map(|(at, version)| {
+                .children(message.place.map(|(at, version)| {
                     let this = this.clone();
                     let show = TextButton::new("show-error", "Show in Query");
                     div().flex().pt_2().child(show.on_click(move |_, cx| {

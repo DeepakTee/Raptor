@@ -10,6 +10,7 @@ A native SQL client for MySQL 8.0 and later and PostgreSQL 9.0 and later, for Ma
 - **Queries in `.sql` tabs** that survive a crash, each with its own database session and transaction.
 - **Results** in a grid for hundreds of thousands of rows. Copy some cells or all of it or export all of it to a file, as CSV, TSV, JSON, Markdown or `INSERT`, with or without column names. Pin a result to compare it with the next one.
 - **Find and filter** in the loaded rows, without running anything again. Keep only the rows with a match, or those with the same value as a cell. Copies and exports take what is shown.
+- **Follow a foreign key** from a cell to the row that it points to, or to the rows that point to it. They appear beside the result, with the query that read them.
 - **Query history**: every statement that you ran, searchable, with its connection, outcome, how long it took and how much came back.
 - **Favorites**: keep an important query under a name and an alias. Type the alias where a statement begins, and autocomplete offers the whole query. A favorite can be for one kind of database or for all.
 - **Placeholders**: write `:name`, or `?` in MySQL and `$1` in PostgreSQL, and Raptor asks for the values before it runs the statement. A value can never change what the statement does.
@@ -83,6 +84,7 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 - MySQL 8.0, 8.4 and 9.7 are tested. MariaDB and older versions are not supported.
 - PostgreSQL 9.0, 9.6, 14 and 18 are tested. Before 9.3 there is no TLS, so connect through SSH with encryption turned off.
 - Explain asks before a statement that calls your own functions, because the server could run them while it plans. On MySQL it refuses that in a write and in an open transaction, and it refuses a write that names a view. One gap is left there: if a view calls a function that writes to a temporary table, Explain can change that table.
+- A foreign key is followed only from a column that certainly comes straight from its table. On MySQL that leaves out columns that come through a subquery in `FROM` or a `WITH`, because the server gives them another column's name. Relations that are not declared as foreign keys are not known.
 - Results cannot be edited. There is no SQL formatter and there are no charts.
 - A result is kept in memory, up to 1 GB for all tabs together. Then Raptor stops loading and asks.
 - After a lost connection, open transactions, temporary tables and session variables are gone. Raptor says so and connects again with the next run.

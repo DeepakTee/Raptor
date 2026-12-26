@@ -33,6 +33,8 @@ These touch files that several tasks use. Each comes with the first task that ne
 | `ColumnMeta`, `Session` | `ColumnMeta` gets `origin`: the schema, table and column name, or the server's numbers for them. `Session` gets `origins`, which looks them up | M7, M10 |
 | `Language` | Gets `row_source`, which checks an origin against the text | M7, M10 |
 | `Command` | `ExportResult` gets `format` and `names`, like `CopyResult`. New is `PinResult`, and `CloseResult` gets `unless_pinned` | M7 |
+| `Command`, `EventKind`, `ServiceError` | Get `FollowKey`; `Keys` and `ReadingStructure`; `NoKey`, with the reason | M7 |
+| `Session` | Gets `shield` and `unshield`, which keep an error from ending the user's transaction | M7 |
 | `Actor` | Gets `Agent` | M9 |
 
 - **CTR-1:** A new `Command` also needs its name in the `Debug` output, which must not show SQL or values (SEC-2).
@@ -98,7 +100,9 @@ These touch files that several tasks use. Each comes with the first task that ne
 - **ORG-4:** `Session::origins` looks origins up, in the session that has read the result. It leaves out temporary tables of MySQL that hide a table (`DECISIONS.md` entry 187).
 - **NAV-1:** `app` builds the `SELECT` from the catalog's foreign keys, with quoted names and literals and a row limit. It passes the gate like any other statement.
 - **NAV-2:** It runs in the tab's session and adds a result without closing the others. If the tab is busy, the action is not available.
-- **NAV-3:** The catalog knows which tables reference a table (`referenced_by`). If that schema's structure is not loaded, load it first and say so.
+- **NAV-3:** The catalog knows which tables reference a table (`referenced_by`). If that schema's structure is not loaded, load it first and say so. A key into a table can be declared in any schema, so all of them are needed then.
+- **NAV-4:** An error of a query that the user has not written must not end their transaction, as every error does in PostgreSQL. `Session::shield` sets a savepoint there.
+- **NAV-5:** `Command::FollowKey` names a cell and never a value or a table. `app` works out the rest from the stored result, so a front end cannot send it anywhere else (`crates/app/src/keys.rs`).
 
 ## M8: editor
 
@@ -199,6 +203,7 @@ Claude answers in one of two ways, behind one small interface in `app`: through 
 | --- | --- | --- |
 | Parameters | A value changes the statement | PAR-3, PAR-5, fuzzing |
 | Explain | A plan that runs a write | EXP-4, EXP-5 |
+| Following a key | A value from the data changes the query | It becomes a quoted literal, and the text must be a single read. `NAV-1`, `NAV-5` |
 | Editing | A wrong or doubled write | EDT-2 to EDT-7, EDT-10 |
 | MCP | An AI client writes or leaks | MCP-7 to MCP-14, threat review |
 | IAM | A copied profile runs a program | IAM-1, IAM-3 |

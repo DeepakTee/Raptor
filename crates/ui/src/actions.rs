@@ -153,6 +153,10 @@ entries! {
     FilterResults, "Filter Results", Query, [];
     /// Shows only the rows that have the value of the cell in its column.
     FilterByValue, "Filter by This Value", Query, [];
+    /// Reads the row that the value of the cell points to.
+    GoToReferenced, "Go to Referenced Row", Query, [];
+    /// Reads the rows that point to the row of the cell.
+    ShowReferencing, "Show Referencing Rows…", Query, [];
     /// Copies the selected cells in a format to choose.
     CopyAs, "Copy As…", Query, ["cmd-shift-c"];
     /// Copies the whole result in a format to choose.

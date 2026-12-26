@@ -241,6 +241,15 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 192. **The command-line tool prints rows in every format** (`run --format`, `--no-names`). It has no pins, because it prints a result and forgets it (CTR-3).
 193. **`jiff` tells the time on a clock.** It is the version that `gpui-kit` already uses, so no crate is new.
 
+### Following a key
+
+194. **One command follows a key.** `FollowKey` reads at once if one key fits, and answers with a list if there are several. So the user is asked only when there is something to choose, and nothing is read before.
+195. **The value is compared exactly or not at all.** Floating-point and JSON values are refused, because the server shows less than it compares. All others are written as literals of the server that the rows are from.
+196. **A result can outlive its session.** If that session held nothing, such as a temporary table, a new one of the same profile serves as well. If it did, or if the profile leads to another server by now, the key is not followed.
+197. **Following a key works inside a savepoint on PostgreSQL**, if a transaction is open. A click must not cost the user their uncommitted changes. MySQL needs none: an error in a query does not end a transaction there.
+198. **What a key brings counts as part of the last run.** The next run replaces it, unless it is pinned. The keyboard goes to the new rows, so that one can go on from there.
+199. **The command-line tool follows no keys**, because it keeps no results to start from (CTR-3).
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.

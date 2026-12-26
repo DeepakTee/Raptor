@@ -11,6 +11,7 @@ mod event;
 mod favorites;
 mod files;
 mod jobs;
+mod keys;
 mod local;
 mod policy;
 mod pool;
@@ -32,6 +33,7 @@ pub use favorites::FavoriteProblem;
 pub use files::{
     FileCommand, FileEvent, KeepText, OpenFile, ReadSettings, Restored, SaveProblem, SaveText,
 };
+pub use keys::{KeyName, KeyOffer, KeyWay, NoKey};
 pub use local::{LocalService, Setup};
 pub use profiles::usual_tls;
 pub use question::{Answer, Question, Secret};

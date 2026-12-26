@@ -25,10 +25,11 @@ use raptor_store::{
 
 use crate::{
     Command, EventKind, EventStream, Inspection, JobId, PRODUCT_NAME, ProfileId, Request,
-    ResultHandle, Secret, Selection, Service, ServiceError, StoredResult, Timing,
+    ResultHandle, RunPart, Secret, Selection, Service, ServiceError, StoredResult, Timing,
     connection::{Connection, Todo, Work},
     core::{Core, EngineKind, Files, Known},
     jobs::{Progress, Stop, lock, panicked},
+    keys::Follow,
     policy::{self, Asked, Circumstances, Plans, Purpose},
     pool::Pool,
     profiles,
@@ -521,6 +522,7 @@ impl Core {
                     approved,
                     limits,
                     purpose,
+                    follow: None,
                 };
                 return self.run(job, stop, run);
             }
@@ -546,6 +548,25 @@ impl Core {
                     approved,
                     limits,
                     purpose,
+                    follow: None,
+                };
+                return self.run(job, stop, run);
+            }
+            Command::FollowKey { result, row, column, way, key } => {
+                let result = self.result(result)?;
+                let (tab, profile) = (result.made.tab, result.made.profile.clone());
+                let run = Run {
+                    tab,
+                    profile,
+                    // Its text names the schema, so the session stays where it is.
+                    current_schema: None,
+                    text: String::new(),
+                    part: RunPart::All,
+                    values: Vec::new(),
+                    approved: Vec::new(),
+                    limits: request.limits,
+                    purpose: Purpose::Run,
+                    follow: Some(Follow { result, row, column, way, key }),
                 };
                 return self.run(job, stop, run);
             }
@@ -823,6 +844,38 @@ impl Core {
         if found {
             self.announce(job, id);
         }
+    }
+
+    /// Reads the structure of schemas on the session that is there for this, and
+    /// waits for it.
+    pub async fn read_structure(
+        self: &Arc<Self>,
+        job: JobId,
+        profile: &ProfileId,
+        schemas: Vec<String>,
+        stop: &Stop,
+    ) -> Result<(), ServiceError> {
+        let connection = self.connection_for(job, profile)?;
+        // Before it begins, so that its end cannot be missed.
+        let events = self.jobs.listen();
+        let (reading, reading_stop) = self.jobs.start();
+        let work = Work::Schemas(schemas);
+        if !connection.push(self, Todo { job: reading, stop: reading_stop.clone(), work }) {
+            self.jobs.end(reading, Err(ServiceError::NotConnected));
+        }
+        let ended = async {
+            while let Some(event) = events.next().await {
+                match event.kind {
+                    EventKind::Finished { .. } if event.job == reading => return Ok(()),
+                    EventKind::Failed(error) if event.job == reading => return Err(error),
+                    _ => {}
+                }
+            }
+            Err(ServiceError::Cancelled)
+        };
+        let ended = stop.or(ended).await;
+        reading_stop.set();
+        ended?
     }
 
     fn disconnect(self: &Arc<Self>, job: JobId, id: ProfileId) -> Progress {

@@ -17,10 +17,10 @@ use raptor_catalog::{
 };
 use raptor_db::{
     Canceller, Capabilities, ColumnMeta, ConnectSpec, ConnectionUri, DbError, Engine, ErrorKind,
-    IntrospectScope, IntrospectStep, Limits, Plan, PlanGuard, ResultPart, ResultSink, Route,
-    RowBatch, RowLimitUse, RunId, RunSummary, ServerInfo, Session, SessionContext, Stage,
-    Statement, StopReason, UriError, ValueKind, mysql::MySqlEngine, secrecy::ExposeSecret,
-    ssh::SshFiles,
+    IntrospectScope, IntrospectStep, Limits, Origin, Plan, PlanGuard, ResultPart, ResultSink,
+    Route, RowBatch, RowLimitUse, RunId, RunSummary, ServerInfo, Session, SessionContext,
+    SourceColumn, Stage, Statement, StopReason, UriError, ValueKind, mysql::MySqlEngine,
+    secrecy::ExposeSecret, ssh::SshFiles,
 };
 use raptor_sql::mysql::MySql;
 
@@ -87,6 +87,16 @@ impl SampleRows {
             ..ColumnMeta::default()
         });
         Self { columns: columns.collect(), rows }
+    }
+
+    /// Says that the columns are those of a table with the same names.
+    pub fn from_table(mut self, schema: &str, table: &str) -> Self {
+        for column in &mut self.columns {
+            let (schema, name) = (schema.to_owned(), column.name.clone());
+            let source = SourceColumn { schema, table: table.into(), column: name };
+            (column.table, column.origin) = (Some(table.into()), Some(Origin::Named(source)));
+        }
+        self
     }
 }
 
@@ -345,6 +355,14 @@ impl Session for SampleSession {
         out: ResultSink,
     ) -> Result<RunSummary, DbError> {
         self.run(statement, limits, out).await
+    }
+
+    async fn origins(&mut self, origins: &[Origin]) -> Result<Vec<Option<SourceColumn>>, DbError> {
+        let name = |origin: &Origin| match origin {
+            Origin::Named(source) => Some(source.clone()),
+            Origin::Numbered { .. } => None,
+        };
+        Ok(origins.iter().map(name).collect())
     }
 
     fn in_transaction(&self) -> bool {

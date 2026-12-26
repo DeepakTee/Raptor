@@ -89,6 +89,19 @@ pub trait Session: Send {
         Ok(vec![None; origins.len()])
     }
 
+    /// Makes sure that an error or a cancel from now on does not end the user's open
+    /// transaction, for a statement that the user has not written. Always call
+    /// [`unshield`](Self::unshield) afterwards.
+    async fn shield(&mut self) -> Result<(), DbError> {
+        Ok(())
+    }
+
+    /// Ends what [`shield`](Self::shield) began. `failed` takes back what came since.
+    /// If this fails, the connection is lost.
+    async fn unshield(&mut self, _failed: bool) -> Result<(), DbError> {
+        Ok(())
+    }
+
     /// Whether a transaction is open, as of the last statement, failed or not.
     fn in_transaction(&self) -> bool {
         false
