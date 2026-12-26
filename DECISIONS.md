@@ -228,7 +228,7 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 
 ## Open for the owner
 
-- Plain Explain on MySQL can change a temporary table, if a view hides a function that writes to it. Accept this in writing, or let Raptor refuse plans of views that call functions, which also refuses harmless ones. The M6 gate waits for it ([GATES.md](docs/tasks/GATES.md)).
+- Plain Explain on MySQL can change a temporary table, if a view hides a function that writes to it. Accept this in writing, or let Raptor ask, as it does for functions that the statement names (entry 183), or refuse. The M6 gate waits for it ([GATES.md](docs/tasks/GATES.md)).
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.
 - How a paid license is sold, its terms and its price. A lawyer should read both licenses first.
 - Whether the owner's employer has a claim to side projects. Settle it in writing before selling.

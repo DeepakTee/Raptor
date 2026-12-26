@@ -102,7 +102,7 @@ Take the first task that is ready. The open items of the M5 gate do not block ph
 - [x] [M6-3: Explain](docs/tasks/M6-3-explain.md) (after M6-1)
 - [x] [M6-4: Find and filter](docs/tasks/M6-4-find-filter.md) (after M6-1)
 - [x] [M6-5: Go to definition](docs/tasks/M6-5-go-to-definition.md) (after M6-1)
-- [ ] **M6 gate** passes
+- [ ] **M6 gate** passes. Open for one decision of the owner: Explain and temporary tables on MySQL ([GATES.md](docs/tasks/GATES.md))
 
 ### M7: results
 
