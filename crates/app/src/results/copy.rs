@@ -297,7 +297,9 @@ impl<'a> Writer<'a> {
         let kind = self.columns[column].kind;
         match std::str::from_utf8(bytes) {
             Ok(text) if kind != ValueKind::Binary => match kind {
-                ValueKind::Integer | ValueKind::Decimal | ValueKind::Float => text.into(),
+                ValueKind::Integer | ValueKind::Decimal | ValueKind::Float if is_number(text) => {
+                    text.into()
+                }
                 _ => language.quote_text(text),
             },
             _ => language.quote_bytes(bytes),
@@ -320,6 +322,12 @@ pub(crate) fn export(
         Ok(())
     })?;
     Ok(count)
+}
+
+/// Whether it can stand in SQL without quotes. `NaN` and `Infinity` cannot.
+fn is_number(text: &str) -> bool {
+    let known = |b: u8| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E');
+    text.bytes().any(|b| b.is_ascii_digit()) && text.bytes().all(known)
 }
 
 /// Ends the work now and then if nobody wants it any more.

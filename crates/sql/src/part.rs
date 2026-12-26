@@ -45,6 +45,11 @@ pub(crate) fn columns_of_cte(parts: &[Part<'_>]) -> bool {
     after(1).is_some_and(|p| p.is("AS")) && after(2).is_some_and(|p| p.is_symbol("("))
 }
 
+/// `ROW_COUNT()`, also in `GET DIAGNOSTICS`. Too much is harmless here.
+pub(crate) fn asks_row_count(parts: &[Part<'_>]) -> bool {
+    parts.iter().any(|p| p.is("ROW_COUNT"))
+}
+
 /// `READ WRITE` or `READ ONLY`.
 pub(crate) fn names_access_mode(parts: &[Part<'_>]) -> bool {
     parts.windows(2).any(|pair| pair[0].is("READ") && pair[1].is_any(&["WRITE", "ONLY"]))

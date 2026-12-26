@@ -106,6 +106,7 @@ pub(super) async fn run(
         limit_use: statement.row_limit,
         out,
         summary: RunSummary::default(),
+        counted: statement.counted,
         unsent: false,
     };
     let started = Instant::now();
@@ -181,6 +182,8 @@ struct Stream<'a> {
     limit_use: RowLimitUse,
     out: &'a ResultSink,
     summary: RunSummary,
+    /// The next statement asks for `ROW_COUNT()`.
+    counted: bool,
     /// Something was thrown away because the run was to stop.
     unsent: bool,
 }
@@ -207,7 +210,15 @@ impl Stream<'_> {
         self.read(conn, text).await.map_err(error::running)?;
         self.summary.elapsed = started.elapsed();
         self.summary.in_transaction = is_in_transaction(conn);
-        if conn.get_warnings() > 0 && self.running.why().is_none() {
+        let count = conn.get_warnings();
+        if count > 0 && self.counted {
+            // After `SHOW WARNINGS`, `ROW_COUNT()` answers -1.
+            let message = format!(
+                "The warnings of this statement ({count}) were not read, because the next \
+                 one asks for ROW_COUNT()."
+            );
+            self.summary.warnings = vec![Warning { code: "not read".into(), message }];
+        } else if count > 0 && self.running.why().is_none() {
             let text = format!("SHOW WARNINGS LIMIT {WARNINGS}");
             match conn.query::<(String, u32, String), _>(text).await.map_err(error::running) {
                 Ok(rows) => {

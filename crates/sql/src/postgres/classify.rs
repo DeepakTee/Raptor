@@ -7,7 +7,7 @@
 use super::{Postgres, lexer::Lexer, words};
 use crate::{
     Explainable, NoPlan, RowLimit, StatementFacts, StatementKind, TokenKind,
-    part::{Part, columns_of_cte, names_access_mode},
+    part::{Part, asks_row_count, columns_of_cte, names_access_mode},
 };
 use StatementKind::{Ddl, Read, Session, Unknown, Write};
 
@@ -31,7 +31,8 @@ pub(super) fn inspect(text: &str, dialect: &Postgres) -> StatementFacts {
         facts.keeps_state = true;
         facts.changes_context = true;
     }
-    StatementFacts { holds_password: holds_password(&parts), ..facts }
+    let asks_row_count = asks_row_count(&parts);
+    StatementFacts { holds_password: holds_password(&parts), asks_row_count, ..facts }
 }
 
 /// Finds the statement that an `EXPLAIN` of ours can take, and what the server
@@ -236,6 +237,7 @@ fn query(parts: &[Part<'_>]) -> StatementFacts {
         changes_context: functions != Read,
         changes_transaction_mode: parts.iter().any(sets),
         holds_password: false,
+        asks_row_count: false,
     }
 }
 
@@ -294,9 +296,12 @@ fn effects(parts: &[Part<'_>]) -> StatementKind {
         let after_word = |words: &[&str]| before.is_some_and(|b| b.is_any(words));
         // `WITH x (a) AS (…)`, `AS x (a)`, `(…) x (a)` and `CAST(a AS x(1))`.
         let is_alias = after_word(&["AS", "WITH", "RECURSIVE"])
-            || after(")")
+            || (after(")") && belongs_to_parentheses(parts, at - 1))
             || after("::")
-            || (after(",") && columns_of_cte(&parts[at..]));
+            // `FROM t, f(1) AS (a int)` looks the same.
+            || (after(",")
+                && columns_of_cte(&parts[at..])
+                && clause(parts, at - 1).is_some_and(|word| word.is("WITH")));
         let built_in = after(".")
             && at >= 3
             && parts[at - 3].is("PG_CATALOG")
@@ -330,6 +335,39 @@ fn effects(parts: &[Part<'_>]) -> StatementKind {
         kind = kind.max_with(found);
     }
     kind
+}
+
+/// Whether a name after a `)` belongs to what stands before it: as the alias of
+/// something in a `FROM`, or as the `OVER` or `FILTER` of a function. After
+/// `DISTINCT ON (…)` and `OPERATOR(…)` it begins something new, such as a call.
+fn belongs_to_parentheses(parts: &[Part<'_>], name: usize) -> bool {
+    let depth = parts[name].depth;
+    let open = parts[..name - 1].iter().rposition(|p| p.is_symbol("(") && p.depth == depth);
+    let owner = open.and_then(|open| open.checked_sub(1)).map(|at| &parts[at]);
+    if owner.is_some_and(|p| p.is_any(&["ON", "OPERATOR"])) {
+        return false;
+    }
+    parts[name].is_any(&["OVER", "FILTER"])
+        || clause(parts, name).is_some_and(|word| word.is_any(&["FROM", "JOIN", "INTO"]))
+}
+
+/// The word that begins the clause around a token, also from outside its
+/// parentheses.
+fn clause<'p, 'a>(parts: &'p [Part<'a>], at: usize) -> Option<&'p Part<'a>> {
+    let words = ["SELECT", "FROM", "JOIN", "WHERE", "HAVING", "INTO", "RETURNING", "WITH"];
+    let mut depth = parts[at].depth;
+    (0..at).rev().find_map(|at| {
+        let part = &parts[at];
+        if part.depth > depth {
+            return None;
+        }
+        depth = part.depth;
+        let next_is = |words| parts.get(at + 1).is_some_and(|next| next.is_any(words));
+        // `IS DISTINCT FROM`, `WITH ORDINALITY` and `timestamp WITH time zone`.
+        let other = (part.is("FROM") && at > 0 && parts[at - 1].is("DISTINCT"))
+            || (part.is("WITH") && next_is(&["ORDINALITY", "TIME"]));
+        (part.is_any(&words) && !other).then_some(part)
+    })
 }
 
 /// `INSERT INTO a.t (…)` and `CREATE TABLE t (…) AS`, whose parentheses hold columns.

@@ -89,6 +89,11 @@ pub trait Language: Send + Sync {
         catalog: &CatalogSnapshot,
     ) -> Vec<Diagnostic>;
 
+    /// The name that the server reads if this one is written without quotes.
+    fn unquoted_name(&self, name: &str) -> String {
+        name.into()
+    }
+
     /// Adds quotes to a name if it needs them.
     fn quote_name(&self, name: &str) -> String;
 

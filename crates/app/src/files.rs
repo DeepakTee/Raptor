@@ -50,8 +50,13 @@ pub enum FileCommand {
     Check(PathBuf),
     /// Remember the tabs and the layout.
     SaveSession(Box<SessionState>),
-    /// Write the settings.
-    SaveSettings(Box<Settings>),
+    /// Write what differs between two settings, and leave the rest of the file.
+    SaveSettings {
+        /// Before the change.
+        old: Box<Settings>,
+        /// After it.
+        new: Box<Settings>,
+    },
     /// Read the settings and themes again.
     ReadSettings,
 }
@@ -345,7 +350,9 @@ impl Core {
                 FileEvent::Checked { path, stamp }
             }
             FileCommand::SaveSession(state) => return files.session.save(&state).map_err(damaged),
-            FileCommand::SaveSettings(new) => return files.settings.save(&new).map_err(damaged),
+            FileCommand::SaveSettings { old, new } => {
+                return files.settings.change(&old, &new).map_err(damaged);
+            }
             FileCommand::ReadSettings => FileEvent::Settings(Box::new(files.read_settings())),
         };
         self.jobs.emit(job, EventKind::File(event));

@@ -48,8 +48,15 @@ pub struct SampleState {
     pub answers: HashMap<String, SampleAnswer>,
     /// It does not stop statements that are cancelled.
     pub stubborn: bool,
+    /// The next cancels fail with these, and stop nothing.
+    pub cancel_failures: VecDeque<DbError>,
+    /// After an error, a transaction refuses everything until it is rolled back, as
+    /// on PostgreSQL.
+    pub strict: bool,
     /// Every statement that has arrived.
     pub ran: Vec<String>,
+    /// The default schema of each of them.
+    pub ran_in: Vec<Option<String>>,
 }
 
 /// What a statement answers.
@@ -226,6 +233,7 @@ impl Engine for SampleServer {
             server: self.clone(),
             info,
             in_transaction: false,
+            failed: false,
             schema: spec.default_schema.clone(),
             cancel: Arc::new(Cancel { server: self.clone(), running: Mutex::default(), stop }),
             stopped,
@@ -233,10 +241,18 @@ impl Engine for SampleServer {
     }
 }
 
+fn in_failed_transaction() -> DbError {
+    let mut error = DbError::new(Stage::Statement, "current transaction is aborted");
+    error.code = Some("25P02".into());
+    error
+}
+
 struct SampleSession {
     server: SampleServer,
     info: ServerInfo,
     in_transaction: bool,
+    /// The open transaction refuses everything but its end.
+    failed: bool,
     schema: Option<String>,
     cancel: Arc<Cancel>,
     stopped: async_channel::Receiver<()>,
@@ -255,6 +271,9 @@ impl Canceller for Cancel {
             let error = DbError::new(Stage::Statement, "The statement still runs.");
             return Err(error.with_kind(ErrorKind::StillRunning));
         }
+        if let Some(failure) = self.server.with(|state| state.cancel_failures.pop_front()) {
+            return Err(failure);
+        }
         if *lock(&self.running) == Some(run) {
             let _ = self.stop.try_send(());
         }
@@ -271,6 +290,7 @@ impl SampleSession {
     ) -> Result<RunSummary, DbError> {
         let answer = self.server.with(|state| {
             state.ran.push(statement.text.clone());
+            state.ran_in.push(self.schema.clone());
             state.answers.get(&statement.text).cloned()
         });
         let SampleAnswer { results, mut summary, error, sql_modes, gate } =
@@ -301,9 +321,20 @@ impl SampleSession {
             self.wait(gate).await?;
         }
         let words = statement.text.to_uppercase();
-        match words.split_whitespace().next() {
+        let first = words.split_whitespace().next();
+        if self.failed && !matches!(first, Some("COMMIT" | "ROLLBACK")) {
+            return Err(in_failed_transaction());
+        }
+        self.failed =
+            self.in_transaction && error.is_some() && self.server.with(|state| state.strict);
+        match first {
             Some("BEGIN" | "START") => self.in_transaction = true,
             Some("COMMIT" | "ROLLBACK") => self.in_transaction = false,
+            // The default schema is gone with it.
+            Some("DROP") if words.starts_with("DROP DATABASE ") => {
+                let gone = statement.text.split_whitespace().nth(2);
+                self.schema.take_if(|schema| Some(schema.as_str()) == gone);
+            }
             Some("USE") => self.schema = statement.text.split_whitespace().nth(1).map(Into::into),
             _ => {}
         }
@@ -369,12 +400,19 @@ impl Session for SampleSession {
         self.in_transaction
     }
 
+    fn transaction_failed(&self) -> bool {
+        self.failed
+    }
+
     async fn context(&mut self) -> Result<SessionContext, DbError> {
         let settings = self.info.settings.clone();
         Ok(SessionContext { current_schema: self.schema.clone(), settings })
     }
 
     async fn use_schema(&mut self, schema: &str) -> Result<(), DbError> {
+        if self.failed {
+            return Err(in_failed_transaction());
+        }
         self.schema = Some(schema.into());
         Ok(())
     }

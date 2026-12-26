@@ -189,14 +189,16 @@ fn settings_that_make_no_sense_are_reported_and_kept() {
     let root = tempfile::tempdir().unwrap();
     let window = Window::open(root.path());
     let settings = Settings { theme: "dark".into(), ..Settings::default() };
-    window.ask(FileCommand::SaveSettings(Box::new(settings.clone()))).unwrap();
+    let save =
+        || FileCommand::SaveSettings { old: Box::default(), new: Box::new(settings.clone()) };
+    window.ask(save()).unwrap();
     assert_eq!(window.restore().settings.settings, settings);
     let path = root.path().join("config/settings.toml");
     fs::write(&path, "theme = ").unwrap();
     let read = window.restore().settings;
     assert_eq!(read.settings, Settings::default());
     assert!(read.problem.unwrap().contains("settings.toml"));
-    assert!(window.ask(FileCommand::SaveSettings(Box::new(settings))).is_err());
+    assert!(window.ask(save()).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"theme = ");
 }
 

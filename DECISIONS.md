@@ -255,6 +255,18 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 200. **A disk image is named after its tag or branch** (owner, 27 Dec 2026), so that builds can be told apart. The branch `version-2.0` gives `raptor-v2.0.dmg`, and so does the artifact on GitHub. The version inside the app still comes from `Cargo.toml`.
 201. **The app's version is 2.0.0** (owner, 27 Dec 2026), to go with the branch `version-2.0`. A tag for it has to be `v2.0.0`.
 
+### A review of the whole code
+
+These entries record what the fixes of a code review chose (27 Dec 2026).
+
+202. **On PostgreSQL, a name before parentheses counts as an alias only where one can stand**: after something in a `FROM`, or in the list of a `WITH`. Everywhere else it is a call, and an unknown function is no read. Before, `DISTINCT ON (a) f(a)` and `FROM t, f(1) AS (a int)` passed on a read-only profile.
+203. **MySQL's warnings are not read if the next statement asks for `ROW_COUNT()`.** This completes entry 81: `SHOW WARNINGS` makes it answer -1, and no other way to read them was found. The messages say how many there are. "Next" is the one that follows in the tab, even if it runs later by itself. A `ROW_COUNT()` that is only typed afterwards still answers -1 after a write with warnings.
+204. **A result remembers the schema that it ran in.** Load All Rows, Open Statement and following a key use that one, not the schema that the tab had when the script began. The session goes there for that run, and the tab keeps its own schema for the next one.
+205. **A session that has lost its schema leaves the tab without one**, so nothing is switched before the next statement. In a transaction that has failed, a picked schema waits until the user has ended it.
+206. **A cancel that could not be sent can be repeated.** Only when the server was asked and goes on does another cancel lead straight to closing the connection (RUN-6).
+207. **Changing a setting in the window writes only that setting**, into the file as it is now. What was edited by hand meanwhile stays, and takes effect at the next start.
+208. **A time zone such as `+01:00` means east of Greenwich on both databases.** PostgreSQL gets it as an interval, because it would read a name like that as west.
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.

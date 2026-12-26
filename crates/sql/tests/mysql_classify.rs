@@ -346,3 +346,13 @@ fn passwords_of_accounts_are_noticed() {
         assert!(!language.inspect(sql).holds_password, "{sql}");
     }
 }
+
+#[test]
+fn a_question_about_the_row_count_is_noticed() {
+    for text in ["SELECT ROW_COUNT()", "select row_count() + 1", "GET DIAGNOSTICS @n = ROW_COUNT"] {
+        assert!(MySql::default().inspect(text).asks_row_count, "{text}");
+    }
+    for text in ["SELECT 'ROW_COUNT()'", "SELECT `row_count` FROM t", "SELECT FOUND_ROWS()"] {
+        assert!(!MySql::default().inspect(text).asks_row_count, "{text}");
+    }
+}

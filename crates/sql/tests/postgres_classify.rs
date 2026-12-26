@@ -188,3 +188,58 @@ proptest! {
         let _ = Postgres::default().split(&text);
     }
 }
+
+#[test]
+fn a_function_after_parentheses_is_no_alias() {
+    for text in [
+        "SELECT DISTINCT ON (pid) pg_terminate_backend(pid) FROM pg_stat_activity",
+        "SELECT DISTINCT ON (a, (b)) f(a) FROM t",
+        "SELECT * FROM (SELECT DISTINCT ON (a) f(a) FROM t) x",
+        "SELECT DISTINCT ON (a) over(a) FROM t",
+        "SELECT DISTINCT ON (a) filter(a) FROM t",
+        "SELECT 1 OPERATOR(pg_catalog.+) f(1)",
+        "SELECT 1 FROM t WHERE a IS DISTINCT FROM b OPERATOR(pg_catalog.+) f(1)",
+        "SELECT 1 FROM t JOIN u ON a OPERATOR(pg_catalog.=) f(1)",
+    ] {
+        let facts = inspect(text);
+        assert!(!facts.allowed_when_read_only(), "{text}");
+        assert!(facts.keeps_state, "{text}");
+    }
+    let plan = Postgres::default().explainable("SELECT DISTINCT ON (a) f(a) FROM t");
+    assert!(plan.unwrap().only_unknown);
+}
+
+#[test]
+fn a_function_with_a_list_of_columns_is_no_cte() {
+    for text in [
+        "SELECT * FROM t, dblink('dbname=shop', 'DELETE FROM orders RETURNING id') AS (id int)",
+        "SELECT * FROM generate_series(1, 2) WITH ORDINALITY, f(1) AS (id int)",
+        "SELECT * FROM t JOIN u ON a = b::timestamp with time zone, f(1) AS (id int)",
+        "WITH x AS (SELECT * FROM t, f(1) AS (id int)) SELECT * FROM x",
+        "WITH x AS (SELECT 1) SELECT * FROM x, f(1) AS (id int)",
+    ] {
+        assert!(!inspect(text).allowed_when_read_only(), "{text}");
+    }
+}
+
+#[test]
+fn aliases_and_ctes_with_columns_are_still_reads() {
+    for text in [
+        "SELECT * FROM (SELECT 1) x (a)",
+        "SELECT * FROM t JOIN u USING (id), (SELECT 1) x (a)",
+        "SELECT * FROM t JOIN u ON (t.a = u.a) JOIN (SELECT 1) x (a) ON true",
+        "SELECT * FROM t, LATERAL (SELECT t.a) x (a)",
+        "SELECT * FROM ((SELECT 1) x (a) CROSS JOIN (VALUES (1)) y (b))",
+        "SELECT * FROM generate_series(1, 2) x (a), generate_series(1, 2) y (b)",
+        "WITH a (x) AS (SELECT 1), b (y) AS (SELECT 2) SELECT * FROM a, b",
+        "WITH RECURSIVE a AS (SELECT 1), b (y) AS (SELECT 2) SELECT * FROM a, b",
+        "WITH a AS (SELECT * FROM t WHERE x = 1), b (y) AS (SELECT 2) SELECT * FROM a, b",
+        "SELECT count(*) FILTER (WHERE a) OVER (ORDER BY b) FROM t",
+        "SELECT sum(a) OVER (ORDER BY b) FROM t",
+        "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY a) FILTER (WHERE b) FROM t",
+        "SELECT DISTINCT ON (a) lower(b) FROM t",
+        "SELECT DISTINCT ON (a) a, b FROM t",
+    ] {
+        assert_eq!(inspect(text).kind, StatementKind::Read, "{text}");
+    }
+}

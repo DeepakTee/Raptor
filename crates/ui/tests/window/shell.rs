@@ -164,3 +164,15 @@ fn many_events_are_applied_together() {
     let batches = app.cx.update(|_, cx| Backend::of(cx).read(cx).batches()) - before;
     assert!(batches <= 5, "1,000 events were applied in {batches} steps");
 }
+
+#[test]
+fn settings_changed_by_hand_meanwhile_are_kept() {
+    let mut app = start(folder());
+    let path = app.path().join("config/settings.toml");
+    std::fs::write(&path, "editor_font = \"Menlo\"\nlater = 1\n").unwrap();
+    app.keys("cmd-=");
+    app.settle();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("editor_font = \"Menlo\"") && text.contains("later = 1"), "{text}");
+    assert!(text.contains("editor_size = 15"), "{text}");
+}

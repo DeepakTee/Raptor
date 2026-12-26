@@ -139,6 +139,14 @@ struct Page {
     summary: Option<RunSummary>,
 }
 
+impl Page {
+    /// The schema that its statement ran in. The script may have changed it on the
+    /// way, so what was sent does not say.
+    fn schema(&self, cx: &App) -> Option<String> {
+        self.grid.read(cx).result().schema().map(Into::into)
+    }
+}
+
 /// How one statement ended.
 struct Message {
     statement: SharedString,
@@ -380,10 +388,10 @@ impl ResultsPane {
 
     /// What was run for the result in front, and which part of it, if there are
     /// more rows than it holds.
-    pub fn limited(&self) -> Option<(Sent, Span)> {
+    pub fn limited(&self, cx: &App) -> Option<(Sent, Span)> {
         let page = self.page()?;
         let limited = page.end == Some(End::Done(StopReason::RowLimit));
-        let sent = limited.then(|| page.sent.clone())?;
+        let sent = limited.then(|| Sent { schema: page.schema(cx), ..page.sent.clone() })?;
         Some(match page.filled.clone() {
             // It has its values, and its places are none of the editor's.
             Some(text) => {
@@ -466,11 +474,12 @@ impl ResultsPane {
         }
     }
 
-    /// The server has not stopped it, and why. The user may try again.
-    pub fn not_stopped(&mut self, tab: TabId, why: SharedString, cx: &mut Context<Self>) {
+    /// The server has not stopped it. If it was asked to, `why` says so, and asking
+    /// again would change nothing.
+    pub fn not_stopped(&mut self, tab: TabId, why: Option<SharedString>, cx: &mut Context<Self>) {
         let running = self.slots.get_mut(&tab).and_then(|slot| slot.running.as_mut());
         if let Some(running) = running {
-            (running.stopping, running.stubborn) = (false, Some(why));
+            (running.stopping, running.stubborn) = (false, why);
             cx.notify();
         }
     }
@@ -990,7 +999,7 @@ impl ResultsPane {
             return cx.emit(ResultsEvent::Tell("There is no result here.".into()));
         };
         let text = page.grid.read(cx).result().statement().to_owned().into();
-        let (profile, schema) = (page.sent.profile.clone(), page.sent.schema.clone());
+        let (profile, schema) = (page.sent.profile.clone(), page.schema(cx));
         cx.emit(ResultsEvent::Open { text, profile, schema });
     }
 
@@ -1008,7 +1017,7 @@ impl ResultsPane {
             tab,
             wants: Wants::Results,
             profile: page.sent.profile.clone(),
-            schema: page.sent.schema.clone(),
+            schema: page.schema(cx),
             text: SharedString::default(),
             part: RunPart::All,
             limit: self.limit,

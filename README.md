@@ -84,6 +84,7 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 - MySQL 8.0, 8.4 and 9.7 are tested. MariaDB and older versions are not supported.
 - PostgreSQL 9.0, 9.6, 14 and 18 are tested. Before 9.3 there is no TLS, so connect through SSH with encryption turned off.
 - Explain asks before a statement that calls your own functions, because the server could run them while it plans. On MySQL it refuses that in a write and in an open transaction, and it refuses a write that names a view. One gap is left there: if a view calls a function that writes to a temporary table, Explain can change that table.
+- On MySQL, `ROW_COUNT()` answers -1 after a write with warnings, unless it already stood after that write in the tab when it ran. Raptor reads the warnings in between.
 - A foreign key is followed only from a column that certainly comes straight from its table. On MySQL that leaves out columns that come through a subquery in `FROM` or a `WITH`, because the server gives them another column's name. Relations that are not declared as foreign keys are not known.
 - Results cannot be edited. There is no SQL formatter and there are no charts.
 - A result is kept in memory, up to 1 GB for all tabs together. Then Raptor stops loading and asks.

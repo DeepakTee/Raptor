@@ -109,6 +109,8 @@ pub(super) struct Wire {
     stream: Box<dyn Stream>,
     input: BytesMut,
     pub encrypted: bool,
+    /// What the server has said last about the transaction.
+    status: u8,
 }
 
 impl Wire {
@@ -119,7 +121,12 @@ impl Wire {
         let keepalive = socket2::TcpKeepalive::new().with_time(KEEPALIVE);
         socket2::SockRef::from(&tcp).set_tcp_keepalive(&keepalive)?;
         if settings.mode == TlsMode::Off {
-            return Ok(Self { stream: Box::new(tcp), input: BytesMut::new(), encrypted: false });
+            return Ok(Self {
+                stream: Box::new(tcp),
+                input: BytesMut::new(),
+                encrypted: false,
+                status: b'I',
+            });
         }
         let mut request = BytesMut::new();
         frontend::ssl_request(&mut request);
@@ -133,7 +140,12 @@ impl Wire {
         }
         // Through a tunnel, `dial` is this Mac (CON-2).
         let stream = tls::wrap(tcp, &route.verify_host, settings).await.map_err(WireError::Tls)?;
-        Ok(Self { stream: Box::new(stream), input: BytesMut::new(), encrypted: true })
+        Ok(Self { stream: Box::new(stream), input: BytesMut::new(), encrypted: true, status: b'I' })
+    }
+
+    /// Whether a transaction is open that only waits to be rolled back.
+    pub fn transaction_failed(&self) -> bool {
+        self.status == b'E'
     }
 
     /// Sends what `write` puts into the buffer.
@@ -151,6 +163,9 @@ impl Wire {
     pub async fn next(&mut self) -> io::Result<Message> {
         loop {
             if let Some(message) = Message::parse(&mut self.input)? {
+                if let Message::ReadyForQuery(body) = &message {
+                    self.status = body.status();
+                }
                 return Ok(message);
             }
             if self.stream.read_buf(&mut self.input).await? == 0 {

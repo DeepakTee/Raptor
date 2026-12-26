@@ -104,6 +104,10 @@ impl Language for Postgres {
         query::value_hint(statement, placeholder, current_schema, catalog, self)
     }
 
+    fn unquoted_name(&self, name: &str) -> String {
+        self.grammar().fold(name).into_owned()
+    }
+
     fn quote_name(&self, name: &str) -> String {
         quote::quote_name(name)
     }

@@ -54,7 +54,7 @@ fn rows(rows: u64) -> Limits {
 }
 
 fn statement(run: u64, text: &str) -> Statement {
-    Statement { run: RunId(run), text: text.into(), row_limit: Default::default() }
+    Statement { run: RunId(run), text: text.into(), row_limit: Default::default(), counted: false }
 }
 
 async fn run_async(session: &mut dyn Session, statement: Statement, limits: Limits) -> Ran {

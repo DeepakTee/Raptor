@@ -196,11 +196,11 @@ impl TabStrip {
     }
 
     /// The session of a tab has another schema now, such as after `USE`.
-    pub fn follow_schema(&mut self, id: TabId, schema: String, cx: &mut Context<Self>) {
+    pub fn follow_schema(&mut self, id: TabId, schema: Option<String>, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(id) else { return };
-        if tab.schema.as_ref() != Some(&schema) {
+        if tab.schema != schema {
             let profile = tab.profile.clone();
-            self.connect_tab(id, profile, Some(schema), cx);
+            self.connect_tab(id, profile, schema, cx);
         }
     }
 

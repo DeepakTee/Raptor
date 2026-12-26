@@ -72,7 +72,7 @@ pub(crate) trait Dialect: Language {
 
 impl Grammar {
     /// A name written without quotes, as the server reads it.
-    fn fold(self, name: &str) -> Cow<'_, str> {
+    pub(crate) fn fold(self, name: &str) -> Cow<'_, str> {
         if self == Self::Postgres && name.bytes().any(|b| b.is_ascii_uppercase()) {
             Cow::Owned(name.to_ascii_lowercase())
         } else {

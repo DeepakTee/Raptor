@@ -21,6 +21,7 @@ fn made() -> Made {
         session: 1,
         kept: false,
         language: Arc::new(MySql::default()),
+        schema: None,
         statement: "SELECT * FROM t".into(),
     }
 }
@@ -839,4 +840,45 @@ fn a_stopped_search_keeps_nothing_and_can_begin_again() {
     assert!(matches.search(|| result.snapshot(), &|| false));
     assert_eq!(matches.searched(), 100_000);
     assert!(matches.tally().rows > 10_000 && matches.tally().cells == 2 * matches.tally().rows);
+}
+
+#[test]
+fn numbers_that_are_words_get_quotes_in_inserts() {
+    for (kind, value, expected) in [
+        (ValueKind::Float, "NaN", "'NaN'"),
+        (ValueKind::Float, "-Infinity", "'-Infinity'"),
+        (ValueKind::Decimal, "Infinity", "'Infinity'"),
+        (ValueKind::Float, "1.5e-07", "1.5e-07"),
+        (ValueKind::Float, "-1e+300", "-1e+300"),
+        (ValueKind::Decimal, "-0.10", "-0.10"),
+        (ValueKind::Integer, "18446744073709551615", "18446744073709551615"),
+    ] {
+        let text = write(&one(kind, Some(value.as_bytes())), CopyFormat::Insert);
+        assert!(text.ends_with(&format!("  ({expected});\n")), "{text}");
+    }
+}
+
+#[test]
+fn sorting_puts_what_is_no_number_last() {
+    // Enough rows for the sort to notice an order that contradicts itself.
+    let numbers: Vec<_> = (0..200).map(|n| ((n * 37) % 200).to_string()).collect();
+    let mut values = Vec::new();
+    for (ix, number) in numbers.iter().enumerate() {
+        values.push(Some(number.as_str()));
+        if ix % 7 == 0 {
+            values.push(Some("NaN"));
+        }
+    }
+    values.extend([Some("Infinity"), Some("-Infinity")]);
+    let mut expected = vec![Some("-Infinity".to_owned())];
+    expected.extend((0..200).map(|n: i32| Some(n.to_string())));
+    expected.push(Some("Infinity".into()));
+    expected.extend(vec![Some("NaN".to_owned()); values.len() - 202]);
+    for kind in [ValueKind::Float, ValueKind::Decimal] {
+        // The helper reads 99 rows.
+        assert_eq!(sorted(kind, &values, false), expected[..99], "{kind:?}");
+        expected.reverse();
+        assert_eq!(sorted(kind, &values, true), expected[..99], "{kind:?}");
+        expected.reverse();
+    }
 }

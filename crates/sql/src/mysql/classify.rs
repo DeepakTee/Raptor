@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     Explainable, NoPlan, RowLimit, StatementFacts, StatementKind, TokenKind,
-    part::{Part, columns_of_cte, names_access_mode},
+    part::{Part, asks_row_count, columns_of_cte, names_access_mode},
 };
 use StatementKind::{Ddl, Read, Session, Unknown, Write};
 
@@ -41,7 +41,7 @@ pub(super) fn inspect(text: &str, dialect: &MySql) -> StatementFacts {
         facts.keeps_state = true;
         facts.changes_context = true;
     }
-    StatementFacts { holds_password, ..facts }
+    StatementFacts { holds_password, asks_row_count: asks_row_count(&parts), ..facts }
 }
 
 /// Finds the statement that an `EXPLAIN` of ours can take, and what the server

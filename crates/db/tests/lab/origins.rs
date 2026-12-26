@@ -9,7 +9,12 @@ use crate::{postgres, sessions};
 fn origins(session: &mut dyn Session, text: &str) -> (Vec<Option<Origin>>, String) {
     // More than any of these returns.
     let (sender, parts) = async_channel::unbounded();
-    let statement = Statement { run: RunId(1), text: text.into(), row_limit: Default::default() };
+    let statement = Statement {
+        run: RunId(1),
+        text: text.into(),
+        row_limit: Default::default(),
+        counted: false,
+    };
     block_on(session.run(statement, Limits::default(), sender))
         .unwrap_or_else(|e| panic!("{text}: {e}"));
     let mut columns = None;

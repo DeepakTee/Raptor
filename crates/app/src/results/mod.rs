@@ -109,6 +109,8 @@ pub(crate) struct Made {
     pub kept: bool,
     /// How that server read the statement.
     pub language: Arc<dyn Language>,
+    /// The default schema that it ran in.
+    pub schema: Option<String>,
     /// The statement as it was sent.
     pub statement: Arc<str>,
 }
@@ -185,6 +187,11 @@ impl StoredResult {
     /// The statement that returned it, with its values, as it was sent.
     pub fn statement(&self) -> &str {
         &self.made.statement
+    }
+
+    /// The default schema that the statement ran in.
+    pub fn schema(&self) -> Option<&str> {
+        self.made.schema.as_deref()
     }
 
     /// Whether it stays when its tab runs something else (PIN-1).

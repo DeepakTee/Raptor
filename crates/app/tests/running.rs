@@ -808,3 +808,56 @@ fn values_get_quotes_for_the_session_as_it_is_now() {
     assert_eq!(app.ran(), [set]);
     assert_eq!(error(&events), &ServiceError::MeaningChanged);
 }
+
+#[test]
+fn a_cancel_that_did_not_reach_the_server_can_be_repeated() {
+    let app = app();
+    let (_open, gate) = async_channel::bounded(1);
+    app.answers("SELECT slow", SampleAnswer { gate: Some(gate), ..Default::default() });
+    let full = DbError::new(Stage::DatabaseLogin, "Too many connections");
+    app.server.with(|state| state.cancel_failures.push_back(full.clone()));
+    let job = app.send(app.command(1, "BEGIN; SELECT slow"));
+    let second = Span::new(7, 18);
+    app.until(|event| {
+        matches!(event, EventKind::StatementStarted { span, .. } if *span == second).then_some(())
+    });
+    app.send(Command::Cancel { job });
+    let why = app.until(|event| match event {
+        EventKind::NotStopped(error) => Some(error.clone()),
+        _ => None,
+    });
+    assert_eq!(why, full);
+    app.send(Command::Cancel { job });
+    assert_eq!(error(&app.wait(job)), &ServiceError::Cancelled);
+    // The transaction is still there.
+    app.run("COMMIT");
+    assert_eq!((app.ran(), app.logins()), (table(&["BEGIN", "SELECT slow", "COMMIT"]), 1));
+}
+
+fn table(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|text| (*text).into()).collect()
+}
+
+#[test]
+fn a_failed_transaction_can_be_rolled_back_after_another_schema_was_picked() {
+    let app = app();
+    app.server.with(|state| state.strict = true);
+    let failure = DbError::new(Stage::Statement, "no x");
+    app.answers("SELECT x", SampleAnswer { error: Some(failure), ..Default::default() });
+    app.run("BEGIN; SELECT x");
+    app.server.with(|state| (state.ran.clear(), state.ran_in.clear()));
+    let run = |text: &str| match app.command(1, text) {
+        Command::Run { tab, profile, text, part, values, approved, .. } => {
+            let current_schema = Some("billing".into());
+            app.all(Command::Run { tab, profile, current_schema, text, part, values, approved })
+        }
+        _ => unreachable!(),
+    };
+    let events = run("ROLLBACK; SELECT 1");
+    assert!(matches!(events.last(), Some(EventKind::Finished { .. })), "{events:?}");
+    assert_eq!(app.ran(), ["ROLLBACK", "SELECT 1"]);
+    // What comes after it runs where the user wants it.
+    let schemas = app.server.with(|state| state.ran_in.clone());
+    assert_eq!(schemas, [Some("shop".into()), Some("billing".into())]);
+    assert_eq!(sessions(&events).pop().unwrap().current_schema.as_deref(), Some("billing"));
+}

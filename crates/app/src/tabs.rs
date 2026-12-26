@@ -55,6 +55,8 @@ pub struct Tab {
     closing: bool,
     /// Where Save As is about to write.
     target: Option<PathBuf>,
+    /// What the save under way may replace. The user may have agreed to more.
+    replaces: Replaces,
     /// What another program has put into the file, if the user was asked.
     seen: Option<Stamp>,
     /// What another version of the app has stored with it.
@@ -324,6 +326,7 @@ impl Tabs {
             failing: false,
             closing: false,
             target: None,
+            replaces: Replaces::Only(file.stamp),
             seen: None,
             state,
         };
@@ -501,7 +504,9 @@ impl Tabs {
         self.write(id, Replaces::Anything, How::Safely, texts)
     }
 
-    fn write(&self, id: TabId, replaces: Replaces, how: How, texts: Texts<'_>) -> Vec<Step> {
+    fn write(&mut self, id: TabId, replaces: Replaces, how: How, texts: Texts<'_>) -> Vec<Step> {
+        let Some(tab) = self.get_mut(id) else { return Vec::new() };
+        tab.replaces = replaces;
         let Some(tab) = self.get(id) else { return Vec::new() };
         let others = self.tabs.iter().filter(|other| other.id != id);
         let request = SaveText {
@@ -652,8 +657,8 @@ impl Tabs {
                 self.save(id, texts)
             }
             Choice::SaveAs => self.ask_where(id),
-            Choice::SaveInPlace => match self.get(id) {
-                Some(tab) => self.write(id, Replaces::Only(tab.stamp), How::InPlace, texts),
+            Choice::SaveInPlace => match self.get(id).map(|tab| tab.replaces) {
+                Some(replaces) => self.write(id, replaces, How::InPlace, texts),
                 None => Vec::new(),
             },
             Choice::Replace => self.write(id, Replaces::Anything, How::Safely, texts),

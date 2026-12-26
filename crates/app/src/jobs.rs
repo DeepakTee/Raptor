@@ -38,18 +38,32 @@ pub(crate) struct Stop {
     sender: async_channel::Sender<()>,
     /// Nothing is ever sent: the channel closes.
     receiver: async_channel::Receiver<()>,
+    /// Gets a message if somebody asks once more.
+    repeat: (async_channel::Sender<()>, async_channel::Receiver<()>),
 }
 
 impl Default for Stop {
     fn default() -> Self {
         let (sender, receiver) = async_channel::bounded(1);
-        Self { sender, receiver }
+        Self { sender, receiver, repeat: async_channel::bounded(1) }
     }
 }
 
 impl Stop {
     pub fn set(&self) {
-        self.sender.close();
+        if !self.sender.close() {
+            let _ = self.repeat.0.try_send(());
+        }
+    }
+
+    /// Waits until it is set once more.
+    pub async fn again(&self) {
+        let _ = self.repeat.1.recv().await;
+    }
+
+    /// Ignores that it was set more than once so far.
+    pub fn forget_again(&self) {
+        while self.repeat.1.try_recv().is_ok() {}
     }
 
     pub fn is_set(&self) -> bool {

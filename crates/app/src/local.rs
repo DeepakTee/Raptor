@@ -935,7 +935,7 @@ impl Core {
             for token in language.tokens(statement) {
                 let text = statement.get(token.span.start..token.span.end).unwrap_or_default();
                 match token.kind {
-                    TokenKind::Word => names.push(text.into()),
+                    TokenKind::Word => names.push(language.unquoted_name(text)),
                     TokenKind::QuotedName => {
                         // The first letter is the quote, whichever it is.
                         let mut letters = text.chars();

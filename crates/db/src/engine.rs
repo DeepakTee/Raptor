@@ -107,6 +107,12 @@ pub trait Session: Send {
         false
     }
 
+    /// Whether the open transaction has failed, so that the server refuses everything
+    /// until it is rolled back.
+    fn transaction_failed(&self) -> bool {
+        false
+    }
+
     /// Asks the server what statements may have changed about this session.
     /// Later statements see no other traces of it.
     async fn context(&mut self) -> Result<SessionContext, DbError> {
@@ -176,6 +182,9 @@ pub struct Statement {
     pub text: String,
     /// What to do with a limit on its rows.
     pub row_limit: RowLimitUse,
+    /// The next statement asks how many rows this one has changed. So nothing may
+    /// come after it, not even a question about its warnings.
+    pub counted: bool,
 }
 
 /// What is known about a statement that is to be planned and must not write.

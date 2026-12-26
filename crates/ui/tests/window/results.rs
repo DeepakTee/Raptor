@@ -850,3 +850,76 @@ fn the_statement_of_a_result_opens_in_a_tab() {
     app.draw();
     assert_eq!(app.text(), QUERY);
 }
+
+#[test]
+fn all_rows_are_loaded_from_the_schema_of_the_result() {
+    let server = SampleServer::default();
+    answers(&server, QUERY, returning(orders(700)));
+    let mut app = with_text(&server, &format!("USE billing; {QUERY}; USE shop"));
+    app.keys("cmd-shift-enter");
+    app.over();
+    app.command("load all rows");
+    app.asked("runs the statement again");
+    app.keys("enter");
+    app.wait("all rows", |view, cx| {
+        view.results().read(cx).grid().is_some_and(|grid| grid.read(cx).rows(cx) == 700)
+    });
+    app.over();
+    let last = server.with(|state| (state.ran.pop().unwrap(), state.ran_in.pop().unwrap()));
+    assert_eq!(last, (QUERY.into(), Some("billing".into())));
+    // The tab itself has not moved, so the next statement runs where the user is.
+    assert_eq!(app.look(|view, _| view.status().schema.clone()).as_deref(), Some("shop"));
+    app.put("SELECT 1");
+    app.keys("cmd-enter");
+    app.over();
+    assert_eq!(server.with(|state| state.ran_in.pop()), Some(Some("shop".into())));
+}
+
+#[test]
+fn the_statement_of_a_result_opens_in_its_schema() {
+    let server = SampleServer::default();
+    answers(&server, QUERY, returning(orders(2)));
+    let mut app = with_text(&server, &format!("USE billing; {QUERY}; USE shop"));
+    app.keys("cmd-shift-enter");
+    app.over();
+    app.command("open statement of result");
+    app.wait("the tab", |view, cx| view.tabs().read(cx).titles().len() == 2);
+    app.wait("the schema", |view, _| view.status().schema.as_deref() == Some("billing"));
+}
+
+#[test]
+fn a_tab_forgets_a_schema_that_it_has_dropped() {
+    let server = SampleServer::default();
+    let mut app = with_text(&server, "USE billing");
+    app.keys("cmd-enter");
+    app.over();
+    app.wait("the schema", |view, _| view.status().schema.as_deref() == Some("billing"));
+    app.put("DROP DATABASE billing");
+    app.keys("cmd-enter");
+    app.over();
+    let schema = app.look(|view, cx| view.tabs().read(cx).active().unwrap().schema.clone());
+    assert_eq!(schema, None);
+    app.put("CREATE DATABASE billing");
+    app.keys("cmd-enter");
+    app.over();
+    assert_eq!(server.with(|state| state.ran_in.pop()), Some(None), "nothing was switched");
+}
+
+#[test]
+fn a_cancel_that_did_not_reach_the_server_is_sent_again() {
+    let server = SampleServer::default();
+    let (_open, gate) = async_channel::bounded(1);
+    answers(&server, QUERY, SampleAnswer { gate: Some(gate), ..returning(orders(1)) });
+    let full = DbError::new(Stage::DatabaseLogin, "Too many connections");
+    server.with(|state| state.cancel_failures.push_back(full));
+    let mut app = with_text(&server, QUERY);
+    app.keys("cmd-enter");
+    app.wait("rows", |view, cx| view.results().read(cx).grid().is_some());
+    app.keys("cmd-.");
+    app.asked("has not stopped");
+    app.keys("enter");
+    assert!(app.look(App::is_running), "keeps waiting");
+    app.keys("cmd-.");
+    app.over();
+    assert_eq!(app.question(), None);
+}

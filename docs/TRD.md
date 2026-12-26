@@ -228,11 +228,11 @@ Each session runs one statement at a time and moves through fixed states: idle, 
 - **RUN-1:** Before running, `app` checks the profile, the statement kind and whether a write lacks `WHERE` and `LIMIT`.
 - **RUN-1a:** Values for placeholders are put into the text first, and these checks see the filled text. An approval holds that text. Details: PAR-1 to PAR-9 in the [TRD for phase 2](TRD-phase-2.md).
 - **RUN-1b:** A plan is a request of its own. Without measuring, nothing of the statement may run. Details: EXP-1 to EXP-6 in the [TRD for phase 2](TRD-phase-2.md).
-- **RUN-2:** Set `sql_select_limit` only when its value must change, to avoid an extra round trip on every run.
+- **RUN-2:** Set `sql_select_limit` only when its value must change, to avoid an extra round trip on every run. Send nothing between a statement and a `ROW_COUNT()` that follows it (`DECISIONS.md` entries 81 and 203).
 - **RUN-3:** For a limit of 500, request 501 rows. If the extra row arrives, hide it and mark the result as limited.
 - **RUN-4:** A cancel names the run it is for and does nothing if that run has ended. The session accepts no new statement until the cancel returns and the connection answers a ping.
 - **RUN-5:** At the memory cap, send `KILL QUERY`, then drain. Do not simply drop the result.
-- **RUN-6:** If a cancel has not taken effect within 5 seconds, offer to close the connection. MySQL [checks for a kill only at intervals](https://dev.mysql.com/doc/refman/8.4/en/kill.html), so some statements stop late.
+- **RUN-6:** If a cancel has not taken effect within 5 seconds, offer to close the connection. MySQL [checks for a kill only at intervals](https://dev.mysql.com/doc/refman/8.4/en/kill.html), so some statements stop late. If the request itself failed, the next cancel sends another one.
 - **RUN-7:** Never re-run a statement automatically, including after a cancel or a reconnect.
 
 ### Result storage

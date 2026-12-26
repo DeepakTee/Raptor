@@ -657,3 +657,30 @@ fn a_force_quit_while_typing_loses_at_most_a_second() {
         assert!(lost <= Duration::from_secs(1), "{lost:?}");
     }
 }
+
+#[test]
+fn replacing_a_changed_file_in_a_protected_folder_asks_each_question_once() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let (root, user) = folders();
+    let path = file(&user, "a.sql", "one");
+    let mut desk = Desk::open(root.path());
+    desk.open_file(&path);
+    desk.write("mine");
+    fs::write(&path, "theirs").unwrap();
+    mode(user.path(), 0o500);
+    desk.save();
+    desk.answer(Ask::WouldReplace, Choice::Replace);
+    desk.answer(Ask::FolderNotWritable, Choice::SaveInPlace);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+    assert!(!desk.tab().unsaved);
+    // The next save has to ask again.
+    desk.write("mine 2");
+    fs::write(&path, "theirs 2").unwrap();
+    desk.save();
+    desk.answer(Ask::WouldReplace, Choice::Cancel);
+    mode(user.path(), 0o700);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs 2");
+}

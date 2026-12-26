@@ -60,12 +60,26 @@ type Compare = fn(&[u8], &[u8]) -> Ordering;
 
 /// Compares whole and decimal numbers of any length by their digits.
 fn numbers(a: &[u8], b: &[u8]) -> Ordering {
+    let order = word(a).cmp(&word(b));
+    if order.is_ne() || word(a) != 0 {
+        return order;
+    }
     let (a, b) = (Number::of(a), Number::of(b));
     match (a.negative, b.negative) {
         (false, true) => Ordering::Greater,
         (true, false) => Ordering::Less,
         (false, false) => a.size(&b),
         (true, true) => b.size(&a),
+    }
+}
+
+/// Where PostgreSQL puts what has no digits: `NaN` after everything.
+fn word(text: &[u8]) -> i8 {
+    match text {
+        b"-Infinity" => -1,
+        b"Infinity" => 1,
+        b"NaN" => 2,
+        _ => 0,
     }
 }
 
@@ -103,7 +117,9 @@ impl<'a> Number<'a> {
 fn floats(a: &[u8], b: &[u8]) -> Ordering {
     let parse = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<f64>().ok();
     match (parse(a), parse(b)) {
-        (Some(a), Some(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
+        // `NaN` comes after all numbers. If it were equal to them, there would be
+        // no order at all.
+        (Some(a), Some(b)) => a.partial_cmp(&b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan())),
         (a, b) => a.is_some().cmp(&b.is_some()),
     }
 }

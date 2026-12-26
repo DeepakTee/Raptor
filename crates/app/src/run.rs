@@ -67,6 +67,9 @@ pub(crate) struct Planned {
     filled: Option<Filled>,
     /// The names and places of its placeholders.
     waits: Vec<(String, Span)>,
+    /// The statement after it asks how many rows it has changed, whether that runs
+    /// now or later.
+    counted: bool,
     /// How the text with its values can be explained, if that is wanted.
     pub explainable: Option<Result<Explainable, NoPlan>>,
 }
@@ -181,10 +184,18 @@ pub(crate) fn plan(
             },
             filled,
             waits,
+            counted: false,
             explainable,
         })
     });
-    planned.collect()
+    let mut planned = planned.collect::<Result<Vec<Planned>, Refusal>>()?;
+    let asks: Vec<_> = planned.iter().skip(1).map(|next| next.facts.asks_row_count).collect();
+    // The user may run the one after the last by itself.
+    let rest = planned.last().and_then(|last| text.get(last.end..)).unwrap_or_default();
+    let next = language.split(rest).first().map(|next| language.inspect(&rest[next.text.range()]));
+    let asks = asks.into_iter().chain([next.is_some_and(|next| next.asks_row_count)]);
+    planned.iter_mut().zip(asks).for_each(|(planned, asks)| planned.counted = asks);
+    Ok(planned)
 }
 
 /// A tab that has run something.
@@ -373,6 +384,7 @@ impl Work {
             if self.stop.is_set() {
                 return Err(ServiceError::Cancelled);
             }
+            self.switch_schema().await?;
             last = self.statement(&next, false).await?;
             at += 1;
             let now = self.open()?.language.clone();
@@ -534,7 +546,18 @@ impl Work {
         if self.state.open.is_none() {
             self.connect().await?;
         }
-        let wanted = self.run.current_schema.clone();
+        self.switch_schema().await?;
+        self.show();
+        Ok(())
+    }
+
+    /// Goes to the schema that the user has picked for the tab, once. In a failed
+    /// transaction the server refuses that, so it waits until the user has ended it.
+    async fn switch_schema(&mut self) -> Result<(), ServiceError> {
+        if self.open()?.session.transaction_failed() {
+            return Ok(());
+        }
+        let wanted = self.run.current_schema.take();
         let open = self.open()?;
         if let Some(schema) = wanted.filter(|schema| open.schema.as_ref() != Some(schema)) {
             let transaction = open.session.in_transaction();
@@ -548,7 +571,6 @@ impl Work {
                 }
             }
         }
-        self.show();
         Ok(())
     }
 
@@ -608,7 +630,8 @@ impl Work {
         let limit = |text: &str| open.language.inspect(text).row_limit;
         if purpose == Purpose::Run {
             let row_limit = planned.facts.row_limit;
-            return Ok(Sending { text: own.into(), before: (0, 0), row_limit, guard: None });
+            let (text, counted) = (own.into(), planned.counted);
+            return Ok(Sending { text, before: (0, 0), row_limit, guard: None, counted });
         }
         let no_plan = |why| ServiceError::Refused(Refusal::NoPlan { why, span: planned.span });
         // The gate has let it through, so this is there.
@@ -623,7 +646,7 @@ impl Work {
             names: found.names.clone(),
         });
         let before = (text.len() - statement.len(), found.start);
-        Ok(Sending { row_limit: limit(&text), text, before, guard })
+        Ok(Sending { row_limit: limit(&text), text, before, guard, counted: false })
     }
 
     /// Runs one statement, and follows what it changes.
@@ -785,6 +808,7 @@ impl Work {
                 RowLimit::Own => RowLimitUse::Ignore,
                 RowLimit::Harmful => RowLimitUse::Lift,
             },
+            counted: sending.counted,
         };
         let (sender, parts) = async_channel::bounded(WAITING_GROUPS);
         let (core, job) = (self.core.clone(), self.job);
@@ -798,6 +822,7 @@ impl Work {
                 session: open.number,
                 kept: open.keeps_state,
                 language: open.language.clone(),
+                schema: open.schema.clone(),
                 statement: statement.text.as_str().into(),
             };
             spawn(store(core, job, self.stop.clone(), made, parts))
@@ -818,10 +843,17 @@ impl Work {
             // The first attempt may come before the statement has begun.
             while !over.is_set() {
                 if let Err(error) = canceller.cancel(run).await {
-                    if !over.is_set() {
-                        core.jobs.emit(job, EventKind::NotStopped(error));
+                    if over.is_set() {
+                        return;
                     }
-                    return;
+                    stop.forget_again();
+                    core.jobs.emit(job, EventKind::NotStopped(error));
+                    // The user may try once more, such as when the server had no
+                    // connection left for the request.
+                    if over.or(stop.again()).await.is_err() {
+                        return;
+                    }
+                    continue;
                 }
                 let _ = over.or(sleep(AGAIN)).await;
             }
@@ -859,6 +891,8 @@ struct Sending {
     row_limit: RowLimit,
     /// It asks for a plan, and nothing may be written for that.
     guard: Option<PlanGuard>,
+    /// See [`Statement::counted`].
+    counted: bool,
 }
 
 /// Reads the plan that the server answers. Returns what arrived, like [`store`].

@@ -74,12 +74,16 @@ impl SettingsStore {
         })
     }
 
-    /// Writes the settings. Refuses to replace a file that makes no sense, which
-    /// the user may still want to repair.
-    pub fn save(&self, settings: &Settings) -> Result<(), StoreError> {
-        self.load()?;
-        let text = toml::to_string_pretty(settings)
-            .map_err(|_| StoreError::Damaged("The settings cannot be written.".into()))?;
+    /// Writes what differs between two settings. Everything else stays as it is in
+    /// the file, which the user may have edited since it was read. Refuses to replace
+    /// a file that makes no sense, which the user may still want to repair.
+    pub fn change(&self, old: &Settings, new: &Settings) -> Result<(), StoreError> {
+        let unwritable = || StoreError::Damaged("The settings cannot be written.".into());
+        let table = |settings: &Settings| Table::try_from(settings).map_err(|_| unwritable());
+        let (mut now, old) = (table(&self.load()?)?, table(old)?);
+        let changed = table(new)?.into_iter().filter(|(name, value)| old.get(name) != Some(value));
+        now.extend(changed);
+        let text = toml::to_string_pretty(&now).map_err(|_| unwritable())?;
         Ok(files::replace(&self.file, text.as_bytes())?)
     }
 
@@ -111,13 +115,18 @@ mod tests {
         fs::write(&store.file, "theme = \"night\"\nlater = 1\n").unwrap();
         let settings = store.load().unwrap();
         assert_eq!((&*settings.theme, settings.editor_size), ("night", 14.0));
-        store.save(&Settings { editor_size: 16.0, ..settings }).unwrap();
-        assert!(fs::read_to_string(&store.file).unwrap().contains("later = 1"));
+        // The user has edited the file since.
+        fs::write(&store.file, "theme = \"day\"\nlater = 2\n").unwrap();
+        store.change(&settings, &Settings { editor_size: 16.0, ..settings.clone() }).unwrap();
+        assert!(fs::read_to_string(&store.file).unwrap().contains("later = 2"));
+        let now = store.load().unwrap();
+        assert_eq!((&*now.theme, now.editor_size), ("day", 16.0));
 
         fs::write(&store.file, "theme = \"night\"\nsize =\n").unwrap();
         let error = store.load().unwrap_err().to_string();
         assert!(error.contains("line 2"), "{error}");
-        assert!(store.save(&Settings::default()).is_err(), "the user can still repair it");
+        let usual = Settings::default();
+        assert!(store.change(&usual, &usual).is_err(), "the user can still repair it");
 
         assert!(store.themes().is_empty());
         fs::create_dir(store.themes_folder()).unwrap();

@@ -144,6 +144,7 @@ fn a_different_engine_connects_runs_cancels_and_introspects() {
             run: RunId(id),
             text: text.into(),
             row_limit: Default::default(),
+            counted: false,
         };
         let summary = session.run(run(1, "10"), limits, out.clone()).await.unwrap();
         assert_eq!(summary.stopped, StopReason::RowLimit);

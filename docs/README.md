@@ -43,6 +43,7 @@ Everything planned for version 1 is built. The last gate, M5, is open because of
 | After M5 | Favorite queries, inserted by typing an alias | Decisions 135 to 139 |
 | M6 | Favorites for one kind of database, values for placeholders, the plan of a statement, finding and filtering in results, and go to definition. Its [gate](tasks/GATES.md) has passed | [Tasks](tasks/README.md), decisions 152 to 185 |
 | M7 | Export in every format, pinned results, and following foreign keys | [Tasks](tasks/README.md), decisions 186 to 199 |
+| After M7 | Fixes from a review of the whole code | Decisions 202 to 208 |
 
 Each task document in [tasks](tasks/README.md) ends with a report of what was built and measured. Work after M5 has no task documents: its record is the decisions and the Git history.
 

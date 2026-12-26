@@ -339,7 +339,7 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - **Explain** shows the server's plan of the current statement, or of a selected one, and does not run it. It is a tree with the table, the index, the estimated rows and the cost of each step, and the server's other facts about the selected step. Full scans and the most expensive step are marked. The server's own text is one switch away, and is all there is if the plan makes no sense to Raptor. An `EXPLAIN` in front of the statement makes no difference. If the statement calls a function that Raptor does not know, a question explains that the server may run it while it plans: it cannot change tables then, but it could wait, take a lock or have other effects. The user chooses, and Cancel is the default. If the server could change data while it plans, Raptor refuses and says why. A read-only connection explains only reads.
 - **Explain and Run** really runs the statement, and adds the real rows, times and loops. It passes the same checks as Run, and is in the query history. MySQL can do this only for queries.
 - **Row limit:** 500 rows by default. Ask for one extra row to learn whether more exist, and hide it. Apply the limit with the session variable `sql_select_limit` rather than by editing the SQL. An explicit `LIMIT` in the query wins. Reset the variable when the user picks No limit.
-- **Load all rows** runs the query again without the limit, and says so before running.
+- **Load all rows** runs the query again without the limit, in the schema that it ran in, and says so before running.
 - **Memory cap:** at 256 MB per result, cancel the query on the server, clear what is left, and show that the result is incomplete.
 
 ### Results

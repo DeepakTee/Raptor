@@ -4,8 +4,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use raptor_app::{
-    CopyFormat, DbError, KeyOffer, Limits, NeededValue, NoKey, Refusal, RunPart, ServiceError,
-    Span, TabId, TabSession,
+    CopyFormat, DbError, ErrorKind, KeyOffer, Limits, NeededValue, NoKey, Refusal, RunPart,
+    ServiceError, Span, TabId, TabSession,
 };
 
 use super::*;
@@ -98,6 +98,7 @@ impl Workspace {
         self.results.update(cx, |results, cx| results.forget(tab, cx));
         self.sessions.remove(&tab);
         self.values.remove(&tab);
+        self.visits.remove(&tab);
         Backend::send(cx, Command::CloseSession { tab }, |_, _| {});
     }
 
@@ -111,15 +112,20 @@ impl Workspace {
         let tabs = self.tabs.read(cx);
         let Some(known) = tabs.all().get(tab) else { return };
         let same = known.profile.as_ref() == Some(profile);
+        let chosen = known.schema.clone();
         let old = self.sessions.insert(tab, state.clone()).unwrap_or_default();
+        let visits =
+            self.visits.get(&tab).is_some_and(|to| state.current_schema.as_ref() == Some(to));
         self.tabs.update(cx, |tabs, cx| {
             tabs.set_busy(tab, None, Some(state.in_transaction));
             // The user may have chosen another schema for the next run, so only
             // a change in the session counts.
-            if let Some(schema) = state.current_schema.clone().filter(|_| same && old.open)
-                && old.current_schema.as_ref() != Some(&schema)
-            {
-                tabs.follow_schema(tab, schema, cx);
+            let changed = old.current_schema != state.current_schema;
+            // Without one, the tab's schema was dropped. Going back there would fail
+            // before every statement.
+            let known = state.current_schema.is_some() || chosen == old.current_schema;
+            if same && old.open && state.open && changed && known && !visits {
+                tabs.follow_schema(tab, state.current_schema.clone(), cx);
             }
         });
         // Running also connects a profile that was disconnected.
@@ -168,6 +174,12 @@ impl Workspace {
         }
         self.notice = None;
         let tab = sent.tab;
+        // Such as for more rows of an older result. The tab itself stays.
+        let own = self.tabs.read(cx).all().get(tab).and_then(|tab| tab.schema.clone());
+        match sent.schema.clone().filter(|schema| own.as_ref() != Some(schema)) {
+            Some(schema) => self.visits.insert(tab, schema),
+            None => self.visits.remove(&tab),
+        };
         let (profile, current_schema) = (sent.profile.clone(), sent.schema.clone());
         let (text, part) = (sent.text.to_string(), sent.part);
         let (values, approved) = (sent.values.clone(), sent.approved.clone());
@@ -239,8 +251,10 @@ impl Workspace {
             }
             EventKind::NotStopped(error) => {
                 let why = SharedString::from(error.message.clone());
+                // Else the request may not have arrived, and another one can.
+                let stubborn = (error.kind == ErrorKind::StillRunning).then(|| why.clone());
                 self.results.update(cx, |results, cx| {
-                    results.not_stopped(sent.tab, why.clone(), cx);
+                    results.not_stopped(sent.tab, stubborn, cx);
                 });
                 self.ask_to_give_up(job, sent.tab, why, window, cx);
             }
@@ -436,7 +450,7 @@ impl Workspace {
 
     fn load_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Exactly the statement that ran, even if the text has changed since.
-        let Some((mut sent, span)) = self.results.read(cx).limited() else {
+        let Some((mut sent, span)) = self.results.read(cx).limited(cx) else {
             return self.tell("The result has no more rows to load.", cx);
         };
         (sent.part, sent.limit) = (RunPart::Selection(span), None);

@@ -89,6 +89,8 @@ pub struct Workspace {
     results: Entity<ResultsPane>,
     /// The database sessions of the tabs.
     sessions: HashMap<TabId, TabSession>,
+    /// The schemas that sessions went to for one run, and their tabs did not.
+    visits: HashMap<TabId, String>,
     /// The last values that each tab was given for placeholders. Never written
     /// anywhere (PAR-9).
     values: HashMap<TabId, HashMap<String, Entered>>,
@@ -191,6 +193,7 @@ impl Workspace {
             before_sheet: None,
             results,
             sessions: HashMap::new(),
+            visits: HashMap::new(),
             values: HashMap::new(),
             leaving: false,
             columns,
@@ -398,9 +401,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let old = Box::new(self.read.settings.clone());
         change(&mut self.read.settings);
         self.dress(window, cx);
-        self.file(FileCommand::SaveSettings(Box::new(self.read.settings.clone())), window, cx);
+        // The user may have edited the file since it was read.
+        let new = Box::new(self.read.settings.clone());
+        self.file(FileCommand::SaveSettings { old, new }, window, cx);
     }
 
     fn resize_text(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {

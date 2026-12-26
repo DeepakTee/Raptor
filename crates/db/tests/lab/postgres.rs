@@ -94,7 +94,7 @@ const EVERYTHING: Limits = Limits { rows: None, bytes: u64::MAX, time: None };
 fn run_with(session: &mut dyn Session, run: u64, text: &str, limits: Limits) -> Ran {
     let (sender, receiver) = async_channel::bounded(4);
     let row_limit = RowLimitUse::Cut;
-    let statement = Statement { run: RunId(run), text: text.into(), row_limit };
+    let statement = Statement { run: RunId(run), text: text.into(), row_limit, counted: false };
     block_on(async {
         let reading = spawn(async move {
             let mut parts = Vec::new();
@@ -367,4 +367,35 @@ fn definitions_can_be_shown_and_a_tables_can_be_run() {
             }
         }
     }
+}
+
+#[test]
+fn an_offset_from_utc_means_the_same_as_on_mysql() {
+    for server in VERSIONS {
+        for (zone, noon) in [
+            ("+01:00", "2026-01-01 13:00:00+01"),
+            ("-03:30", "2026-01-01 08:30:00-03:30"),
+            ("+00:00", "2026-01-01 12:00:00+00"),
+            ("Asia/Kolkata", "2026-01-01 17:30:00+05:30"),
+        ] {
+            let spec = ConnectSpec { time_zone: Some(zone.into()), ..spec(server) };
+            let mut session = try_connect(server, &spec).unwrap();
+            let ran = run(&mut *session, "SELECT timestamptz '2026-01-01 12:00:00+00'");
+            assert_eq!(ran.first(), [Some(noon.to_owned())], "{server} {zone}");
+        }
+    }
+}
+
+#[test]
+fn a_zero_byte_fails_and_keeps_the_transaction() {
+    let mut session = connect("PG18");
+    run(&mut *session, "BEGIN").ok();
+    run(&mut *session, "CREATE TEMPORARY TABLE kept (a int)").ok();
+    let ran = run(&mut *session, "SELECT 'a\0b'");
+    assert_eq!(ran.error().kind, ErrorKind::Other);
+    assert_eq!(ran.error().position, Some(9));
+    let error = block_on(session.use_schema("a\0b")).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Other);
+    assert!(session.in_transaction());
+    assert_eq!(run(&mut *session, "SELECT count(*) FROM kept").first(), [Some("0".to_owned())]);
 }

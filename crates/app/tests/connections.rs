@@ -223,10 +223,18 @@ fn service(
     secrets: Arc<dyn SecretStore>,
     timing: Timing,
 ) -> LocalService {
-    let kind = EngineKind {
-        engine: Arc::new(engine.clone()),
-        dialect: Arc::new(|settings| Arc::new(MySql::new(settings))),
-    };
+    service_reading(engine, folder, secrets, timing, |settings| Arc::new(MySql::new(settings)))
+}
+
+/// The same for a server with another language.
+fn service_reading(
+    engine: &FakeEngine,
+    folder: &tempfile::TempDir,
+    secrets: Arc<dyn SecretStore>,
+    timing: Timing,
+    language: fn(&ServerSettings) -> Arc<dyn raptor_sql::Language>,
+) -> LocalService {
+    let kind = EngineKind { engine: Arc::new(engine.clone()), dialect: Arc::new(language) };
     LocalService::new(Setup {
         engines: vec![("fake".into(), kind)],
         folders: Some(Folders::inside(folder.path()).unwrap()),
@@ -405,6 +413,7 @@ fn a_new_engine_needs_no_change_in_app_or_catalog() {
             run: raptor_db::RunId(1),
             text: "hello".into(),
             row_limit: Default::default(),
+            counted: false,
         };
         session.run(statement, Limits::default(), sender).await.unwrap();
         receiver.recv().await.unwrap();
@@ -739,4 +748,40 @@ fn logs_say_what_happened_and_nothing_private() {
     let text = read();
     assert!(text.contains(" connected job="), "{text}");
     assert!(!text.contains("MARKER") && !text.contains("shop") && !text.contains("example"));
+}
+
+#[test]
+fn a_changed_schema_is_found_however_its_name_is_written() {
+    let mut app = app();
+    let secrets = Arc::new(MemorySecrets::default());
+    app.service = service_reading(&app.engine, &app.folder, secrets, Timing::default(), |s| {
+        Arc::new(raptor_sql::postgres::Postgres::new(s))
+    });
+    app.events = app.service.events();
+    app.save("");
+    app.connect();
+    for (statement, expected) in [
+        ("ALTER TABLE Billing.invoices ADD COLUMN note text", vec!["names", "shop", "billing"]),
+        // With quotes it is another name.
+        ("ALTER TABLE \"Billing\".invoices ADD COLUMN note text", vec!["names", "shop"]),
+    ] {
+        app.take_log();
+        let job = app.send(Command::Run {
+            tab: TabId(1),
+            profile: app.id(),
+            current_schema: Some("shop".into()),
+            text: statement.into(),
+            part: RunPart::All,
+            values: Vec::new(),
+            approved: Vec::new(),
+        });
+        while let Some(event) = app.events.next_blocking() {
+            if event.job != job && matches!(event.kind, EventKind::Finished { .. }) {
+                break;
+            }
+        }
+        let mut log = app.take_log();
+        log.retain(|entry| entry != "connect");
+        assert_eq!(log, expected, "{statement}");
+    }
 }

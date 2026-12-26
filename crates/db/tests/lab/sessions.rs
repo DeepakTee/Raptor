@@ -44,7 +44,12 @@ pub fn run(
     text: &str,
 ) -> Result<(Vec<ResultPart>, RunSummary), DbError> {
     let (sender, receiver): (ResultSink, _) = async_channel::unbounded();
-    let statement = Statement { run: RunId(1), text: text.into(), row_limit: Default::default() };
+    let statement = Statement {
+        run: RunId(1),
+        text: text.into(),
+        row_limit: Default::default(),
+        counted: false,
+    };
     let summary =
         block_on(session.run(statement, Limits { rows: None, ..Limits::default() }, sender))?;
     let mut parts = Vec::new();

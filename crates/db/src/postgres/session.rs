@@ -68,6 +68,7 @@ impl PostgresSession {
 
     /// Runs one of our own statements and reads all of its rows.
     pub async fn query(&mut self, text: &str) -> Result<Vec<Row>, DbError> {
+        without_zero(text)?;
         // If this is stopped halfway, the connection closes with it.
         let mut wire = self.wire.take().ok_or_else(error::lost)?;
         let result = query(&mut wire, text).await;
@@ -76,6 +77,14 @@ impl PostgresSession {
         }
         result
     }
+}
+
+/// The protocol ends a text at a zero byte, so such a text cannot be sent. That says
+/// nothing about the connection.
+fn without_zero(text: &str) -> Result<(), DbError> {
+    let Some(position) = text.find('\0') else { return Ok(()) };
+    let text = "The statement holds a zero byte, which PostgreSQL cannot read. Nothing was sent.";
+    Err(DbError { position: Some(position), ..DbError::new(Stage::Statement, text) })
 }
 
 async fn query(wire: &mut Wire, text: &str) -> Result<Vec<Row>, DbError> {
@@ -132,7 +141,13 @@ async fn prepare(wire: &mut Wire, spec: &ConnectSpec, process: u64) -> Result<Se
         if !zone.chars().all(allowed) {
             return Err(DbError::new(Stage::DatabaseLogin, "The time zone's name is not valid."));
         }
-        setup += &format!("; SET TIME ZONE '{zone}'");
+        // As in MySQL, `+01:00` is east of Greenwich. As the name of a time zone,
+        // PostgreSQL would take it for west.
+        setup += &if zone.starts_with(['+', '-']) && zone.contains(':') {
+            format!("; SET TIME ZONE INTERVAL '{zone}' HOUR TO MINUTE")
+        } else {
+            format!("; SET TIME ZONE '{zone}'")
+        };
     }
     if spec.read_only {
         setup += "; SET default_transaction_read_only = on";
@@ -224,6 +239,7 @@ impl Session for PostgresSession {
         limits: Limits,
         out: ResultSink,
     ) -> Result<RunSummary, DbError> {
+        without_zero(&statement.text)?;
         // If this work is stopped halfway, the connection closes with it.
         let wire = self.wire.take().ok_or_else(error::lost)?;
         let (wire, result) =
@@ -330,6 +346,10 @@ impl Session for PostgresSession {
         self.settings.in_transaction && self.wire.is_some()
     }
 
+    fn transaction_failed(&self) -> bool {
+        self.wire.as_ref().is_some_and(Wire::transaction_failed)
+    }
+
     async fn context(&mut self) -> Result<SessionContext, DbError> {
         let text = "SELECT current_schema(), current_setting('standard_conforming_strings')";
         let rows = match self.query(text).await {
@@ -348,6 +368,7 @@ impl Session for PostgresSession {
     }
 
     async fn use_schema(&mut self, schema: &str) -> Result<(), DbError> {
+        without_zero(schema)?;
         let mut wire = self.wire.take().ok_or_else(error::lost)?;
         let result = use_schema(&mut wire, schema).await;
         if !result.as_ref().is_err_and(|e| e.kind == ErrorKind::ConnectionLost) {

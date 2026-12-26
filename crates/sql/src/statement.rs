@@ -62,6 +62,9 @@ pub struct StatementFacts {
     pub changes_context: bool,
     /// It holds the password of an account, so nothing may keep its text.
     pub holds_password: bool,
+    /// It asks how many rows the statement before it has changed, so nothing else
+    /// may run between the two.
+    pub asks_row_count: bool,
 }
 
 /// What a limit on the number of rows does to a statement.
