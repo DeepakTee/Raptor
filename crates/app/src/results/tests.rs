@@ -240,7 +240,7 @@ fn a_selection_is_copied_in_its_order() {
         [&[Some(b"1"), Some(b"x")], &[Some(b"2"), Some(b"y")], &[Some(b"3"), Some(b"z")]];
     let result = result(&[ValueKind::Integer, ValueKind::Text], &rows);
     result.sort(Some(SortBy { column: 0, descending: true }));
-    let selection = Selection { rows: vec![0..1, 2..9], columns: vec![1, 0, 7] };
+    let selection = Selection { rows: vec![0..1, 2..9], columns: vec![1, 0, 7], view: None };
     let mut out = Vec::new();
     let writer = Writer::new(&result, selection);
     let count = writer.write(CopyFormat::Tabs, false, &MySql::default(), &mut out, NEVER).unwrap();

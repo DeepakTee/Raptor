@@ -128,13 +128,18 @@ fn every_command_survives_serialization() {
             result: ResultHandle(1),
             by: Some(SortBy { column: 1, descending: true }),
         },
+        Command::SearchResult { result: ResultHandle(1), find: Some(Find::Text("x".into())) },
+        Command::FilterResult {
+            result: ResultHandle(1),
+            find: Some(Find::Same { row: 5, column: 1 }),
+        },
         Command::CopyResult {
             result: ResultHandle(1),
-            selection: Some(Selection { rows: vec![0..1, 1..2], columns: vec![0] }),
+            selection: Some(Selection { rows: vec![0..1, 1..2], columns: vec![0], view: Some(3) }),
             format: CopyFormat::Insert,
             names: false,
         },
-        Command::ExportResult { result: ResultHandle(1), path: "/x.csv".into() },
+        Command::ExportResult { result: ResultHandle(1), path: "/x.csv".into(), view: Some(3) },
         Command::Cancel { job: JobId(4) },
         Command::ListHistory,
         Command::ClearHistory,
@@ -201,7 +206,10 @@ fn every_event_survives_serialization() {
         EventKind::Favorites(vec![Favorite::new("n", "a", "SELECT 1")]),
         EventKind::Failed(ServiceError::BadFavorite(FavoriteProblem::AliasTaken)),
         EventKind::ResultEnded { result, end: End::Done(StopReason::RowLimit) },
-        EventKind::Exported { rows: 1, complete: false },
+        EventKind::Exported { rows: 1, hidden: 2, complete: false },
+        EventKind::Searched { result, cells: 3, rows: 2 },
+        EventKind::Arranged { result, view: 1, rows: 2 },
+        EventKind::Failed(ServiceError::Rearranged),
         EventKind::Failed(ServiceError::SessionLost { transaction: true }),
         EventKind::ResultStarted { result, columns: vec![ColumnMeta::default()] },
         EventKind::RowsStored { result, total: 1 },
@@ -275,6 +283,8 @@ fn debug_output_holds_no_user_data() {
     for text in [format!("{kept:?}"), format!("{keep:?}")] {
         assert!(!text.contains("MARKER"), "{text}");
     }
+    let find = Find::Text("MARKER".into());
+    assert!(!format!("{find:?}").contains("MARKER"));
     for text in [format!("{test:?}"), format!("{asked:?}"), format!("{answer:?}")] {
         assert!(!text.contains("MARKER"), "{text}");
     }

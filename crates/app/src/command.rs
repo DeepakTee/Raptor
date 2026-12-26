@@ -6,7 +6,7 @@ use raptor_sql::{CompletionTrigger, Literal, Span};
 use raptor_store::{Favorite, Profile, SecretKind};
 use serde::{Deserialize, Serialize};
 
-use crate::{Answer, CopyFormat, FileCommand, Secret, Selection, SortBy};
+use crate::{Answer, CopyFormat, FileCommand, Find, Secret, Selection, SortBy};
 
 /// Who is asking. The policy gate reads this (MCP-2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -247,7 +247,7 @@ pub enum Command {
         /// Its id.
         id: String,
     },
-    /// Read rows from a stored result.
+    /// Read rows from a stored result, as they are sorted and filtered now.
     FetchRows {
         /// The result.
         result: ResultHandle,
@@ -261,18 +261,35 @@ pub enum Command {
         /// The result.
         result: ResultHandle,
     },
-    /// Sort the rows that a result holds now, or go back to the server's order.
+    /// Sort the rows that a result holds now, or go back to the server's order. The
+    /// answer is `Arranged`.
     SortResult {
         /// The result.
         result: ResultHandle,
         /// What to sort by.
         by: Option<SortBy>,
     },
+    /// Find values in the rows that a result holds, also in those that arrive
+    /// later. The answer is `Searched`. A later search ends an earlier one.
+    SearchResult {
+        /// The result.
+        result: ResultHandle,
+        /// What to look for. `None` ends the search.
+        find: Option<Find>,
+    },
+    /// Show only the rows with a value that matches, in the order that the result
+    /// has. Nothing is moved or freed.
+    FilterResult {
+        /// The result.
+        result: ResultHandle,
+        /// What a row must have. `None` shows every row.
+        find: Option<Find>,
+    },
     /// Write rows as text, for the clipboard.
     CopyResult {
         /// The result.
         result: ResultHandle,
-        /// What to copy. `None` is everything.
+        /// What to copy. `None` is everything that is shown now.
         selection: Option<Selection>,
         /// How to write it.
         format: CopyFormat,
@@ -280,12 +297,15 @@ pub enum Command {
         /// CSV, because the other formats always have the names.
         names: bool,
     },
-    /// Write everything that a result holds to a CSV file.
+    /// Write the rows that a result shows to a CSV file.
     ExportResult {
         /// The result.
         result: ResultHandle,
         /// Where to. An older file is replaced.
         path: PathBuf,
+        /// The view that the user sees, as in [`Selection`]. `None` takes the one of
+        /// now.
+        view: Option<u64>,
     },
 }
 
@@ -336,6 +356,8 @@ impl fmt::Debug for Command {
             Self::FetchRows { .. } => "FetchRows",
             Self::CloseResult { .. } => "CloseResult",
             Self::SortResult { .. } => "SortResult",
+            Self::SearchResult { .. } => "SearchResult",
+            Self::FilterResult { .. } => "FilterResult",
             Self::CopyResult { .. } => "CopyResult",
             Self::ExportResult { .. } => "ExportResult",
         })

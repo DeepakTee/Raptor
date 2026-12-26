@@ -220,6 +220,8 @@ impl Service for LocalService {
             _ if quick => &self.completion,
             Command::FetchRows { .. }
             | Command::SortResult { .. }
+            | Command::SearchResult { .. }
+            | Command::FilterResult { .. }
             | Command::CopyResult { .. }
             | Command::ExportResult { .. } => &self.results,
             _ => &self.commands,
@@ -544,6 +546,10 @@ impl Core {
             }
             Command::CloseResult { result } => self.results.close(result),
             Command::SortResult { result, by } => self.result(result)?.sort(by),
+            // Built next.
+            Command::SearchResult { .. } | Command::FilterResult { .. } => {
+                return Err(ServiceError::NotFound);
+            }
             Command::CopyResult { result, selection, format, names } => {
                 let stored = self.result(result)?;
                 let selection = selection.unwrap_or_else(|| Selection::all(&stored));
@@ -556,7 +562,7 @@ impl Core {
                 let text = String::from_utf8_lossy(&text).into_owned();
                 self.jobs.emit(job, EventKind::Copied(text));
             }
-            Command::ExportResult { result, path } => {
+            Command::ExportResult { result, path, view: _ } => {
                 let stored = self.result(result)?;
                 let language = self.language(None).ok_or(ServiceError::NotFound)?;
                 let (all, format) = (Selection::all(&stored), CopyFormat::Csv);
@@ -567,7 +573,7 @@ impl Core {
                     std::io::ErrorKind::Interrupted => ServiceError::Cancelled,
                     _ => ServiceError::Files(format!("The file cannot be written: {error}.")),
                 })?;
-                self.jobs.emit(job, EventKind::Exported { rows, complete });
+                self.jobs.emit(job, EventKind::Exported { rows, hidden: 0, complete });
             }
         }
         Ok(Progress::Done)

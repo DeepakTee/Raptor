@@ -658,7 +658,7 @@ impl ResultsPane {
                 let place = this.grid().and_then(|grid| grid.read(cx).place(cx));
                 if let Some(Place { row, column }) = place {
                     let row = row as u64..row as u64 + 1;
-                    let one = Selection { rows: vec![row], columns: vec![column] };
+                    let one = Selection { rows: vec![row], columns: vec![column], view: None };
                     let result = this.grid().map(|grid| grid.read(cx).handle());
                     if let Some(result) = result {
                         this.copy_cells(result, Some(one), CopyFormat::Tabs, false, cx);
@@ -757,18 +757,20 @@ impl ResultsPane {
     ) {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let this = cx.weak_entity();
-        Backend::send(cx, Command::ExportResult { result, path }, move |event, cx| match event {
-            EventKind::Exported { rows, complete } => {
-                let rows = counted(rows, "row");
-                let more = if complete {
-                    ""
-                } else {
-                    " The result is incomplete, so the statement returns more rows than these."
-                };
-                tell(&this, format!("{rows} written to {name}.{more}"), cx);
+        Backend::send(cx, Command::ExportResult { result, path, view: None }, move |event, cx| {
+            match event {
+                EventKind::Exported { rows, complete, .. } => {
+                    let rows = counted(rows, "row");
+                    let more = if complete {
+                        ""
+                    } else {
+                        " The result is incomplete, so the statement returns more rows than these."
+                    };
+                    tell(&this, format!("{rows} written to {name}.{more}"), cx);
+                }
+                EventKind::Failed(error) => tell(&this, error.to_string(), cx),
+                _ => {}
             }
-            EventKind::Failed(error) => tell(&this, error.to_string(), cx),
-            _ => {}
         });
     }
 

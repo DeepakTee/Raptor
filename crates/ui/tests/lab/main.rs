@@ -121,7 +121,7 @@ fn exact_values_survive_display_copy_and_export() {
         let result = app.view.read_with(app.cx, |view, cx| {
             view.results().read(cx).grid().unwrap().read(cx).handle()
         });
-        let command = Command::ExportResult { result, path: path.clone() };
+        let command = Command::ExportResult { result, path: path.clone(), view: None };
         app.cx.update(|_, cx| {
             Backend::send(cx, command, |event, _| {
                 assert!(!matches!(event, EventKind::Failed(_)), "{event:?}");

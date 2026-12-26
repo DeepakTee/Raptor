@@ -159,8 +159,28 @@ pub enum EventKind {
     Exported {
         /// How many rows.
         rows: u64,
-        /// The rows are all that the statement returns.
+        /// How many rows the filter has left out.
+        hidden: u64,
+        /// The result holds all that the statement returns.
         complete: bool,
+    },
+    /// The answer to `SearchResult`.
+    Searched {
+        /// The result.
+        result: ResultHandle,
+        /// How many values match, in the rows that are shown.
+        cells: u64,
+        /// How many rows have them.
+        rows: u64,
+    },
+    /// The answer to `SortResult` and `FilterResult`.
+    Arranged {
+        /// The result.
+        result: ResultHandle,
+        /// Names what is shown now. Positions of rows belong to it.
+        view: u64,
+        /// How many rows are shown.
+        rows: u64,
     },
     /// The answer to `FetchRows`.
     Rows {
@@ -209,6 +229,8 @@ impl fmt::Debug for EventKind {
             Self::Favorites(_) => f.write_str("Favorites"),
             Self::Copied(_) => f.write_str("Copied"),
             Self::Exported { .. } => f.write_str("Exported"),
+            Self::Searched { .. } => f.write_str("Searched"),
+            Self::Arranged { .. } => f.write_str("Arranged"),
             Self::ResultStarted { .. } => f.write_str("ResultStarted"),
             Self::RowsStored { .. } => f.write_str("RowsStored"),
             Self::Rows { .. } => f.write_str("Rows"),
@@ -277,6 +299,9 @@ pub enum ServiceError {
     Cancelled,
     /// There is no statement to run at that place.
     NothingToRun,
+    /// The rows were sorted or filtered since the positions in the command were
+    /// taken, so these may mean other rows now.
+    Rearranged,
     /// The tab runs something already.
     Busy,
     /// The tab's connection was lost, and with it what the session held. There is
@@ -309,6 +334,7 @@ impl fmt::Debug for ServiceError {
             Self::NotConnected => f.write_str("NotConnected"),
             Self::Cancelled => f.write_str("Cancelled"),
             Self::NothingToRun => f.write_str("NothingToRun"),
+            Self::Rearranged => f.write_str("Rearranged"),
             Self::Busy => f.write_str("Busy"),
             Self::SessionLost { .. } => f.write_str("SessionLost"),
             Self::MeaningChanged => f.write_str("MeaningChanged"),
@@ -342,6 +368,9 @@ impl fmt::Display for ServiceError {
             }
             Self::Database(error) => error.fmt(f),
             Self::NotFound => f.write_str("It does not exist, or no longer does."),
+            Self::Rearranged => f.write_str(
+                "The rows were sorted or filtered just now, so nothing was written. Try again.",
+            ),
             Self::NotConnected => f.write_str("The profile is not connected."),
             Self::Cancelled => f.write_str("Cancelled."),
             Self::NothingToRun => f.write_str("There is no statement here."),

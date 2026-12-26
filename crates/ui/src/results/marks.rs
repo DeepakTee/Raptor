@@ -117,7 +117,7 @@ impl Marks {
     pub fn selection(&self, columns: usize) -> Option<Selection> {
         let rows = self.rows()?;
         let rows = *rows.start() as u64..*rows.end() as u64 + 1;
-        Some(Selection { rows: vec![rows], columns: self.columns(columns).collect() })
+        Some(Selection { rows: vec![rows], columns: self.columns(columns).collect(), view: None })
     }
 }
 

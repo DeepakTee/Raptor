@@ -39,13 +39,17 @@ pub struct Selection {
     pub rows: Vec<Range<u64>>,
     /// Columns, in the order to write them.
     pub columns: Vec<usize>,
+    /// The view that the positions belong to, as `Arranged` names it. Sorting and
+    /// filtering make a new one, and then the command fails instead of taking
+    /// other rows. `None` takes the view of now.
+    pub view: Option<u64>,
 }
 
 impl Selection {
     /// Everything that a result holds now.
     pub fn all(result: &StoredResult) -> Self {
         let all = 0..result.len();
-        Self { rows: vec![all], columns: (0..result.columns().len()).collect() }
+        Self { rows: vec![all], columns: (0..result.columns().len()).collect(), view: None }
     }
 
     fn positions(&self, total: u64) -> impl Iterator<Item = u64> + '_ {

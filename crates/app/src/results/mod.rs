@@ -5,6 +5,7 @@
 //! blocks. The blocks themselves are shared and never copied.
 
 mod copy;
+mod find;
 mod order;
 mod value;
 
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::{CellValue, ResultHandle, jobs::lock};
 
 pub use copy::{CopyFormat, Selection};
+pub use find::Find;
 pub use order::SortBy;
 pub use value::{Shown, indent_json};
 
