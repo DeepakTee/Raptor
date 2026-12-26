@@ -60,6 +60,15 @@ fn labels(home: &Path, answers: &[&str], source: &[&str], sql: &str) -> Vec<Stri
     items.iter().map(|i| i["label"].as_str().unwrap().to_owned()).collect()
 }
 
+/// What a name stands for in the schema that a real server has.
+fn defines(home: &Path, answers: &[&str], source: &[&str], cases: &[(&str, &str)]) {
+    for (sql, expected) in cases {
+        let output = run(home, answers, &[&["define"], source, &[*sql]].concat());
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), *expected, "{sql}");
+        assert_eq!(output.status.success(), !expected.is_empty(), "{sql}");
+    }
+}
+
 /// The same questions as for the sample catalog.
 fn check(home: &Path, answers: &[&str], source: &[&str]) {
     let joins = labels(home, answers, source, "SELECT * FROM orders o JOIN |");
@@ -73,6 +82,13 @@ fn check(home: &Path, answers: &[&str], source: &[&str]) {
     assert_eq!(columns[..2], ["id", "name"]);
     let values = labels(home, answers, source, "SELECT * FROM orders WHERE status = |");
     assert_eq!(values[..3], ["'new'", "'paid'", "'sent'"]);
+    let cases = [
+        ("SELECT o.sta|tus FROM orders o", "column shop.orders.status"),
+        ("SELECT * FROM billing.inv|oices", "table billing.invoices"),
+        ("SELECT i|d FROM orders, customers", ""),
+        ("SELECT cou|nt(*) FROM orders", ""),
+    ];
+    defines(home, answers, source, &cases);
 }
 
 #[test]
@@ -192,6 +208,15 @@ fn check_postgres(home: &Path, answers: &[&str], source: &[&str]) {
         let found = labels(home, answers, source, &format!("SELECT {typed}| FROM orders"));
         assert!(found.iter().any(|l| l.starts_with(function)), "{function}: {found:?}");
     }
+    let cases = [
+        ("SELECT o.cust|omer_id FROM orders o", "column shop.orders.customer_id"),
+        ("SELECT rel|name FROM pg_class", "column pg_catalog.pg_class.relname"),
+        ("SELECT * FROM billing.inv|oices", "table billing.invoices"),
+        ("SELECT * FROM inv|oices", ""),
+        ("SELECT i|d FROM orders, customers", ""),
+        ("SELECT cou|nt(*) FROM orders", ""),
+    ];
+    defines(home, answers, source, &cases);
 }
 
 #[test]

@@ -100,6 +100,41 @@ fn a_statement_with_placeholders_asks_for_values_and_keeps_them_for_the_tab() {
 }
 
 #[test]
+fn values_are_forgotten_when_the_tab_closes_and_only_the_history_has_them() {
+    let server = SampleServer::default();
+    let mut app = with_text(&server, "SELECT :word");
+    app.keys("cmd-enter");
+    app.values_form();
+    app.type_text("rhubarb");
+    app.keys("enter");
+    app.over();
+    app.settle();
+    let mut folders = vec![app.path().to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if !path.to_string_lossy().contains("history") {
+                let text = std::fs::read(&path).unwrap();
+                let found = text.windows(7).any(|part| part == b"rhubarb");
+                assert!(!found, "{} has the value", path.display());
+            }
+        }
+    }
+
+    app.keys("cmd-w");
+    app.settle();
+    app.keys("cmd-shift-t");
+    app.wait("the tab", |view, cx| {
+        view.editor(cx).is_some_and(|editor| editor.read(cx).text(cx).contains(":word"))
+    });
+    app.draw();
+    app.keys("cmd-enter");
+    assert_eq!(app.entered(), [row(":word", Kind::Text, "")]);
+}
+
+#[test]
 fn values_come_before_the_question_about_every_row() {
     let server = SampleServer::default();
     let mut app = with_text(&server, "UPDATE orders SET status = ?");
