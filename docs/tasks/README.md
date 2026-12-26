@@ -43,5 +43,8 @@ Milestones run strictly in order: start one only after the previous gate in [GAT
 | **M7: results** | | |
 | 1 | [M7-1 Column origins](M7-1-column-origins.md) · [M7-2 Export and pins](M7-2-export-pins.md) | M6 gate |
 | 2 | [M7-3 Follow a key](M7-3-follow-key.md) | M7-1, M7-2 |
+| **M8: editor** | | |
+| 1 | [M8-1 Formatter](M8-1-formatter.md) | M7 gate |
+| 2 | [M8-2 Refactoring](M8-2-refactoring.md) | M8-1 |
 
 Later milestones of [phase 2](../TRD-phase-2.md) get their documents when they begin.

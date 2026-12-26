@@ -1,4 +1,4 @@
-//! Shows every state that the PRD lists, without a real server.
+//! Shows every state that the PRD lists, and a pinned result, without a real server.
 //!
 //! `cargo run -p raptor-ui --example states -- list` names them.
 //! `cargo run -p raptor-ui --example states -- open query-error` opens one in a
@@ -19,7 +19,7 @@ use raptor_app::{
 };
 use raptor_ui::{actions, backend::Backend, workspace::Workspace};
 
-const STATES: [&str; 10] = [
+const STATES: [&str; 11] = [
     "first-launch",
     "connecting",
     "connection-failed",
@@ -30,6 +30,7 @@ const STATES: [&str; 10] = [
     "limited-result",
     "query-error",
     "connection-lost",
+    "pinned-result",
 ];
 
 const QUERY: &str = "SELECT id, status, total FROM orders ORDER BY id";
@@ -150,6 +151,14 @@ async fn show(
     // Long enough for a query that runs to show its seconds.
     for _ in 0..if name == "query-running" { 8 } else { 2 } {
         pause(cx).await;
+    }
+    if name == "pinned-result" {
+        // Beside the same query again.
+        for keys in ["cmd-alt-p", "cmd-enter", "cmd-alt-["] {
+            let key = Keystroke::parse(keys).expect("a key");
+            let _ = cx.update_window(window, |_, window, cx| window.dispatch_keystroke(key, cx));
+            pause(cx).await;
+        }
     }
 }
 

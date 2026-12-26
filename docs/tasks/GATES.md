@@ -127,3 +127,29 @@ The budgets of version 1 that need no visible window, compared with commit `0f9e
 | Added to `SELECT 1`, 95% | 20 ms | Not run | 0.34 ms |
 
 So phase 2 has not made completion slower: the 7% over the stored baseline were there before it. In the second run now, typing and launching were slower than in the first, and nothing says whether that is more than chance. The rows with a window on the screen, and idle memory, were not measured.
+
+### M7: results
+- [x] Every format gives the same bytes in a file as on the clipboard
+- [x] Pinned results respect the limit of 1 GB
+- [x] Following a key works on both databases, also inside an open transaction
+
+**Result: passed, 27 Dec 2026**, on the owner's M3 Pro, by the same agent that built the milestone. `scripts/check.sh` passes, and so do the 129 lab tests in five suites, on MySQL 8.0, 8.4 and 9.7 and PostgreSQL 9.0, 9.6, 14 and 18.
+
+- Formats: all five, with and without names, sorted and filtered (`crates/app/src/results/tests.rs`, `crates/app/tests/running.rs`).
+- Pins: they count like any other result, and at the limit the question names them. Tested with a small limit, not with 1 GB of rows.
+- Keys: `crates/app/tests/connection_failures/keys.rs` on all seven servers. **Found on the way:** behind a derived table or a `WITH`, MySQL sends the wrong column name, so no key is followed from there ([M7-1](M7-1-column-origins.md)).
+- Fuzzing: all six targets at the same time, 61 seconds each while other work ran, without a find: `lexer` 639,167 inputs, `splitter` 588,354, `classifier` 161,982, `placeholders` 240,375, `completion` 48,037 and `uri` 269,165. `completion` now also asks for `row_source`. A minute is short; the nightly job runs longer.
+
+The budgets of version 1 that need no visible window, one run. The Mac was not quiet:
+
+| Measure | Target | Now |
+| --- | --- | --- |
+| Completion, instructions | 20% over the baseline | 1,737,281,297 (+7.5%) |
+| Completion, 95% / worst, after 2,000 lines | 10 / 50 ms | 3.0 / 6.9 ms |
+| Key press to frame, 95% / worst, without a screen | 8 ms | 6.7 / 12.6 ms |
+| Launch with 10 tabs, 95%, without a screen | 500 ms | 65 ms |
+| Load cached catalog, median / worst | 200 ms | 70 / 101 ms |
+| Introspection, app time | 1 s | 24 to 40 ms |
+| Added to `SELECT 1`, 95% | 20 ms | 0.22 ms |
+
+The rows with a window on the screen, and idle memory, were not measured. A pinned result was drawn without a screen (`states -- draw`), and nothing of M7 was tried with VoiceOver.

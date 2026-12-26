@@ -54,7 +54,7 @@ Found and corrected: `INSERT` statements from PostgreSQL rows had MySQL's quotes
 What remains open:
 
 - While the question about memory is open, the user has to stop the query or allow more before they can close a pin.
-- The line above a pinned result was not looked at on a real screen, nor with VoiceOver.
+- The line above a pinned result was looked at only as a picture (`states -- draw`), not on a real screen, nor with VoiceOver.
 
 For later tasks:
 

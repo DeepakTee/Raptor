@@ -110,12 +110,13 @@ Take the first task that is ready. The open items of the M5 gate do not block ph
 - [x] [M7-1: Column origins](docs/tasks/M7-1-column-origins.md) (after M6 gate)
 - [x] [M7-2: Export and pins](docs/tasks/M7-2-export-pins.md) (after M6 gate)
 - [x] [M7-3: Follow a key](docs/tasks/M7-3-follow-key.md) (after M7-1, M7-2)
-- [ ] **M7 gate** passes
+- [x] **M7 gate** passes, see [GATES.md](docs/tasks/GATES.md)
 
 ### M8: editor
 
-- [ ] M8-1: Formatter (after M7 gate)
-- [ ] M8-2: Refactoring (after M8-1)
+- [x] Write the task documents for M8
+- [ ] [M8-1: Formatter](docs/tasks/M8-1-formatter.md) (after M7 gate)
+- [ ] [M8-2: Refactoring](docs/tasks/M8-2-refactoring.md) (after M8-1)
 - [ ] **M8 gate** passes
 
 ### M9: MCP
