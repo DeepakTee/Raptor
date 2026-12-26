@@ -41,6 +41,7 @@ Everything planned for version 1 is built. The last gate, M5, is open because of
 | After M5 | PostgreSQL, from sessions to completion | Decisions 120 to 132, 140 |
 | After M5 | Sixteen well-known themes and a choice of font | Decisions 133 and 134 |
 | After M5 | Favorite queries, inserted by typing an alias | Decisions 135 to 139 |
+| M6, not finished | Favorites for one kind of database, and values for placeholders | [Tasks](tasks/README.md), decisions 152 to 160 |
 
 Each task document in [tasks](tasks/README.md) ends with a report of what was built and measured. Work after M5 has no task documents: its record is the decisions and the Git history.
 

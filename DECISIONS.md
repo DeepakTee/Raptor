@@ -185,6 +185,17 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 151. **Each shared contract of phase 2 comes with the task that uses it**, as its first commit, and not all of them at the start of a milestone. The tasks are done one after another, so commands that nothing answers yet would help nobody. This replaces the order in "Changes to shared contracts" of the TRD for phase 2.
 152. **A new favorite is for the kind of database of its tab**, and for all of them if the tab has no connection. A tab without a connection is offered every favorite, because its kind is not known. This replaces entry 137.
 
+### Parameters
+
+153. **Some things that look like a placeholder are none.** `:name` must not touch a name, a quote, a closing bracket or a dot before it. In an executable comment, a `PREPARE`, an `EXPLAIN` with `GENERIC_PLAN`, and a statement that creates or alters a routine, trigger or event, nothing is replaced. If the server then does not understand the text, it says so.
+154. **Each `?` has a value of its own**, called `?1`, `?2` and so on, counted through everything that runs. `:name` and `$1` have one value for each name in a run.
+155. **A value is checked by reading the filled statement again.** Anything but one literal for each placeholder is refused, also in a release build. A number has digits, a sign, a point and an exponent: older servers read `0x1F` or `1_000` as a number and an alias. A text next to another text is refused, because servers join them. A zero byte is refused where it cannot be escaped: in PostgreSQL, and in MySQL with `NO_BACKSLASH_ESCAPES`.
+156. **Values are asked for before anything else is judged**, also on a read-only profile, because the gate judges only filled text. The question about a missing `WHERE` then brings the filled statement along, and that is what an approval holds.
+157. **If a statement changes how SQL is read, and the rest has placeholders at other places than before, the run stops** (entry 91). A value belongs to the place that the user saw.
+158. **"Load All Rows" repeats the statement with its values** and does not ask again (entry 99).
+159. **The command-line tool takes values as arguments and never asks for them.** Its help says that others can see arguments, and that the history keeps the filled statement, so that nobody passes a secret.
+160. **After `<`, `>`, `<=` and `>=`, the compared column is known too**, for the type that the form suggests. So completion offers the values of an `ENUM` there as well, as it did after `=`.
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.

@@ -327,6 +327,7 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - **Run all** goes in order and stops at the first error.
 - **Cancel** sends `KILL QUERY` for that session’s connection id over a separate connection. The tab’s session stays open, but takes no new statement until the cancel has finished.
 - **Writes without a `WHERE`:** ask before running an `UPDATE` or `DELETE` that has neither `WHERE` nor `LIMIT`.
+- **Placeholders:** `:name` in both databases, `?` in MySQL and `$1` in PostgreSQL. Running a statement that has some opens a form with a field for each name. Each value is text, a number or `NULL`; the form suggests which from the compared column, and offers the values of an `ENUM`. Nothing is sent until every value is valid. The last values of a tab are filled in again until it closes, and are in no file of their own. The text in the tab stays, and the history keeps the statement as it ran.
 - **Row limit:** 500 rows by default. Ask for one extra row to learn whether more exist, and hide it. Apply the limit with the session variable `sql_select_limit` rather than by editing the SQL. An explicit `LIMIT` in the query wins. Reset the variable when the user picks No limit.
 - **Load all rows** runs the query again without the limit, and says so before running.
 - **Memory cap:** at 256 MB per result, cancel the query on the server, clear what is left, and show that the result is incomplete.

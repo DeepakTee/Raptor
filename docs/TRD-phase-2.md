@@ -20,9 +20,10 @@ These touch files that several tasks use. Each comes with the first task that ne
 | Contract | Change | Needed by |
 | --- | --- | --- |
 | `Command::Run` | Gets `values`, the values for placeholders | M6 |
-| `Refusal` | Gets `NeedsValues`, with names and places | M6 |
+| `Refusal` | Gets `NeedsValues`, with names, places and what fits, and `BadValue`. `NeedsConfirmation` also has the filled texts | M6 |
+| `EventKind::StatementStarted` | Gets `filled`, the text that was sent if it had values | M6 |
 | `Command` | Gets `Explain`, `SearchResult`, `FilterResult`, `Define` | M6 |
-| `Language` | Gets `placeholders`, `fill` and `define`; later `format` and `refactor` | M6, M8 |
+| `Language` | Gets `placeholders`, `fill`, `value_hint` and `define`; later `format` and `refactor` | M6, M8 |
 | `Capabilities` | Gets `explain`; later `edit_rows` and `design_tables` | M6, M10, M11 |
 | `ColumnMeta` | Gets the origin of a column: schema, table and column name. Today it has only the table | M7, M10 |
 | `Command::ExportResult` | Gets `format` and `names`, like `CopyResult` | M7 |

@@ -10,6 +10,7 @@ A native SQL client for MySQL 8.0 and later and PostgreSQL 9.0 and later, for Ma
 - **Results** in a grid for hundreds of thousands of rows. Copy some cells or all of it as CSV, TSV, JSON, Markdown or `INSERT`, with or without column names, or export as CSV.
 - **Query history**: every statement that you ran, searchable, with its connection, outcome, how long it took and how much came back.
 - **Favorites**: keep an important query under a name and an alias. Type the alias where a statement begins, and autocomplete offers the whole query. A favorite can be for one kind of database or for all.
+- **Placeholders**: write `:name`, or `?` in MySQL and `$1` in PostgreSQL, and Raptor asks for the values before it runs the statement. A value can never change what the statement does.
 - **Caution with writes.** Raptor asks before an `UPDATE` or `DELETE` without `WHERE`, refuses writes on connections that you mark read-only, and never runs a statement again by itself.
 
 It is not finished: there is no download yet. It has been tested on one Mac, with macOS 26.
@@ -57,7 +58,7 @@ There is also a command line tool, which prints suggestions and results: `cargo 
 ## Your data
 
 - **Passwords** are in the macOS Keychain, never in files. Raptor sends nothing to anybody but your servers: no telemetry and no search for updates.
-- **Not encrypted on disk:** the schema cache, scratch files, the text of closed tabs, the query history and your favorites. Anybody who can read your user folder can read them. They can contain table names, comments and whatever you typed. For the cache, turn off **Keep table and column names on this Mac** in the connection's form. **Clear Query History** in the command palette empties the history. Statements that set the password of a database account are never in it. Use FileVault for the rest.
+- **Not encrypted on disk:** the schema cache, scratch files, the text of closed tabs, the query history and your favorites. Anybody who can read your user folder can read them. They can contain table names, comments and whatever you typed. For the cache, turn off **Keep table and column names on this Mac** in the connection's form. **Clear Query History** in the command palette empties the history. It has statements with the values that you gave for placeholders. Statements that set the password of a database account are never in it. Use FileVault for the rest.
 - **Logs** contain error codes and times, but no SQL, values, hosts or user names.
 
 | What | Where |
