@@ -30,7 +30,8 @@ These touch files that several tasks use. Each comes with the first task that ne
 | `Engine`, `Session` | `Engine` gets `explain` and `read_plan`, and `Session` gets `plan` | M6 |
 | `Language` | Gets `placeholders`, `fill`, `value_hint`, `explainable` and `define`; later `format` and `refactor` | M6, M8 |
 | `Capabilities` | Gets `explain` and `guards_every_plan`; later `edit_rows` and `design_tables` | M6, M10, M11 |
-| `ColumnMeta` | Gets the origin of a column: schema, table and column name. Today it has only the table | M7, M10 |
+| `ColumnMeta`, `Session` | `ColumnMeta` gets `origin`: the schema, table and column name, or the server's numbers for them. `Session` gets `origins`, which looks them up | M7, M10 |
+| `Language` | Gets `row_source`, which checks an origin against the text | M7, M10 |
 | `Command::ExportResult` | Gets `format` and `names`, like `CopyResult` | M7 |
 | `Actor` | Gets `Agent` | M9 |
 
@@ -93,6 +94,8 @@ These touch files that several tasks use. Each comes with the first task that ne
 - **PIN-2:** At the cap, the message names the pinned results as something the user can close.
 - **ORG-1:** The origin of a column comes from the protocol, not from reading the query. MySQL sends schema, table and column names. PostgreSQL sends the number of a table and column, which must be looked up. Do that when it is needed, not for every result.
 - **ORG-2:** No origin, no feature. Expressions, unions and views have none, or name the view.
+- **ORG-3:** The text of the statement can take an origin away, but never give one. MySQL sends a wrong column name behind a derived table, and PostgreSQL does not tell two uses of a table apart. `Language::row_source` says what the text confirms (`DECISIONS.md` entries 186 and 188).
+- **ORG-4:** `Session::origins` looks origins up, in the session that has read the result. It leaves out temporary tables of MySQL that hide a table (`DECISIONS.md` entry 187).
 - **NAV-1:** `app` builds the `SELECT` from the catalog's foreign keys, with quoted names and literals and a row limit. It passes the gate like any other statement.
 - **NAV-2:** It runs in the tab's session and adds a result without closing the others. If the tab is busy, the action is not available.
 - **NAV-3:** The catalog knows which tables reference a table (`referenced_by`). If that schema's structure is not loaded, load it first and say so.

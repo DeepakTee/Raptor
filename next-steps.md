@@ -107,7 +107,7 @@ Take the first task that is ready. The open items of the M5 gate do not block ph
 ### M7: results
 
 - [x] Write the task documents for M7
-- [ ] [M7-1: Column origins](docs/tasks/M7-1-column-origins.md) (after M6 gate)
+- [x] [M7-1: Column origins](docs/tasks/M7-1-column-origins.md) (after M6 gate)
 - [ ] [M7-2: Export and pins](docs/tasks/M7-2-export-pins.md) (after M6 gate)
 - [ ] [M7-3: Follow a key](docs/tasks/M7-3-follow-key.md) (after M7-1, M7-2)
 - [ ] **M7 gate** passes

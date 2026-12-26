@@ -227,6 +227,12 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 184. **Where the server cannot be kept from writing, Explain still refuses.** The owner has not spelled this out; it is how entry 183 was read. It concerns, on MySQL, the plan of a write and everything in an open transaction (entry 163). A read-only profile refuses too (EXP-4), and so does every profile for a variable assignment and for a function that is known to write, such as `nextval`.
 185. **Plain Explain on MySQL may change a temporary table, if a view hides a function that writes to it** (owner, 26 Dec 2026). The owner accepts this limit, and the README names it. Other tables stay protected (entries 162 and 163). This closes the M6 gate.
 
+### Column origins
+
+186. **MySQL's word for the origin of a column is checked against the statement.** For a column of a derived table or a CTE, 8.0, 8.4 and 9.7 send the real table but the column's name inside the query. `SELECT x.id FROM (SELECT customer_id AS id FROM orders) x` claims to show `orders.id`. So a name counts only if the parser understands the whole statement and the alias stands for the table itself (`Language::row_source`, ORG-3). Columns through a CTE or a derived table have no origin on MySQL.
+187. **Before an origin is used, MySQL is asked whether the table is a temporary one** (`SHOW CREATE TABLE`), in the session of the tab. The protocol sends the same for a temporary table and for the one that it hides. If the server does not answer, there is no origin.
+188. **Columns of one table may show different rows of it**, as in a join with itself. PostgreSQL does not say so. Where several columns must belong to one row, the statement must read the table only once.
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.
