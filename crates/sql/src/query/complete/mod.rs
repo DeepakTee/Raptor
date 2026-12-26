@@ -16,7 +16,9 @@ use super::{
     parser::{self, BlockKind, Clause, Name, Origin, Position, Source, Sources, TableUse, View},
     scope::{self, Column, Relation, Scope},
 };
-use crate::{CompletionItem, CompletionList, CompletionRequest, CompletionTrigger, ItemKind, Span};
+use crate::{
+    CompletionItem, CompletionList, CompletionRequest, CompletionTrigger, ItemKind, Span, ValueHint,
+};
 
 /// Distances (ranking step 3). Those of columns count the levels between queries.
 const HERE: u32 = 0;
@@ -67,6 +69,88 @@ pub(crate) fn complete(
         list.items = rank::best(finder.found);
     }
     list
+}
+
+/// What is known about the value at a placeholder: what completion would know with
+/// the cursor in its place.
+pub(crate) fn value_hint(
+    text: &str,
+    placeholder: Span,
+    current_schema: Option<&str>,
+    catalog: &CatalogSnapshot,
+    dialect: &dyn Dialect,
+) -> ValueHint {
+    let (Some(before), Some(after)) = (text.get(..placeholder.start), text.get(placeholder.end..))
+    else {
+        return ValueHint::default();
+    };
+    let text = format!("{before}  {after}");
+    let cursor = before.len() + 1;
+    let request = CompletionRequest {
+        text: &text,
+        cursor,
+        document_version: 0,
+        catalog_version: catalog.version(),
+        server_version: catalog.settings().version,
+        current_schema,
+        recent: &[],
+        favorites: &[],
+        trigger: CompletionTrigger::Invoked,
+        cancelled: &|| false,
+    };
+    let Some(input) = parser::at_cursor(&text, cursor, dialect) else {
+        return ValueHint::default();
+    };
+    let Some(scope) =
+        scope::analyze(&text, &input, current_schema, catalog, dialect, request.cancelled)
+    else {
+        return ValueHint::default();
+    };
+    let finder =
+        Finder { request: &request, cursor, catalog, dialect, scope: &scope, found: Vec::new() };
+    let Position::Value { clause, compared, .. } = scope.position() else {
+        return ValueHint::default();
+    };
+    if *clause == Clause::Limit {
+        return ValueHint { number: true, ..ValueHint::default() };
+    }
+    let column = compared.as_deref().and_then(|names| finder.resolve(names));
+    column.map_or_else(ValueHint::default, |column| ValueHint {
+        column: Some(column.name().into()),
+        type_name: Some(column.type_name().into()),
+        number: is_number_type(column.type_name()),
+        choices: column.allowed_values().map(Into::into).collect(),
+    })
+}
+
+/// Whether the values of a type are written without quotes.
+fn is_number_type(name: &str) -> bool {
+    const NUMBERS: &[&str] = &[
+        "bigint",
+        "bigserial",
+        "dec",
+        "decimal",
+        "double",
+        "float",
+        "float4",
+        "float8",
+        "int",
+        "int2",
+        "int4",
+        "int8",
+        "integer",
+        "mediumint",
+        "numeric",
+        "oid",
+        "real",
+        "serial",
+        "smallint",
+        "smallserial",
+        "tinyint",
+        "year",
+    ];
+    let word = name.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
+    !name.contains('[') && NUMBERS.iter().any(|number| number.eq_ignore_ascii_case(word))
 }
 
 /// A source whose columns can be used at the cursor.

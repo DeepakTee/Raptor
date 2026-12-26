@@ -1,7 +1,7 @@
 //! Cuts text into tokens. They touch and cover every byte, whatever the text.
 
 use super::{MySql, words};
-use crate::{Span, Token, TokenKind};
+use crate::{Span, Token, TokenKind, placeholder::placeholder_length};
 
 /// Iterates over the tokens of a text.
 pub(super) struct Lexer<'a> {
@@ -263,6 +263,15 @@ impl<'a> Lexer<'a> {
         Some(self.skip_past(quote))
     }
 
+    /// `:name`, unless it touches something before it, as a label does (PAR-2).
+    fn named_placeholder(&mut self) -> bool {
+        let before = self.at.checked_sub(1).map_or(b' ', |at| self.bytes[at]);
+        let length = placeholder_length(self.rest());
+        let found = length > 0 && !is_name_byte(before) && !b"'\"`):?@.".contains(&before);
+        self.at += if found { length } else { 0 };
+        found
+    }
+
     fn variable(&mut self) -> bool {
         self.at += 1;
         if self.peek(0) == b'@' {
@@ -336,6 +345,7 @@ impl<'a> Lexer<'a> {
                 self.at += 1;
                 (TokenKind::Placeholder, true)
             }
+            b':' if self.named_placeholder() => (TokenKind::Placeholder, true),
             // `\N` is another way to write NULL.
             b'\\' if self.peek(1) == b'N' => {
                 self.at += 2;

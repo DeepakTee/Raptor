@@ -43,3 +43,10 @@ path = "fuzz_targets/completion.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "placeholders"
+path = "fuzz_targets/placeholders.rs"
+test = false
+doc = false
+bench = false

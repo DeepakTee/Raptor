@@ -1,8 +1,8 @@
 use raptor_catalog::CatalogSnapshot;
 
 use crate::{
-    CompletionList, CompletionRequest, Diagnostic, StatementFacts, StatementKind, StatementSpan,
-    Token,
+    CompletionList, CompletionRequest, Diagnostic, Filled, Literal, Placeholder, Span,
+    StatementFacts, StatementKind, StatementSpan, Token, ValueHint, ValueProblem, placeholder,
 };
 
 /// A query language. Every method is a pure function that accepts any text.
@@ -22,6 +22,29 @@ pub trait Language: Send + Sync {
     /// What running one statement can do.
     fn classify(&self, statement: &str) -> StatementKind {
         self.inspect(statement).kind
+    }
+
+    /// Finds the placeholders of one statement, in order (PAR-1).
+    fn placeholders(&self, statement: &str) -> Vec<Placeholder> {
+        placeholder::find(statement, self)
+    }
+
+    /// Puts a literal in the place of each placeholder. `values` has one for each,
+    /// in their order. Fails with the number of the value that does not fit
+    /// (PAR-3).
+    fn fill(&self, statement: &str, values: &[Literal]) -> Result<Filled, (usize, ValueProblem)> {
+        placeholder::fill(statement, values, self)
+    }
+
+    /// What is known about the value that a placeholder of a statement waits for.
+    fn value_hint(
+        &self,
+        _statement: &str,
+        _placeholder: Span,
+        _current_schema: Option<&str>,
+        _catalog: &CatalogSnapshot,
+    ) -> ValueHint {
+        ValueHint::default()
     }
 
     /// Suggests what to write at the cursor.

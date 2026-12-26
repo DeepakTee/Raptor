@@ -79,6 +79,8 @@ pub(in crate::query) fn at_cursor(
                 word = Some(token.span.start);
             }
             TokenKind::Number | TokenKind::Variable | TokenKind::ClientCommand => return None,
+            // Its name is the user's own. A `?` ends where it begins.
+            TokenKind::Placeholder if piece != "?" => return None,
             TokenKind::Comment if inside || !piece.starts_with("/*") => return None,
             TokenKind::Whitespace => {}
             _ if inside => return None,

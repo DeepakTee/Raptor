@@ -98,7 +98,7 @@ Take the first task that is ready. The open items of the M5 gate do not block ph
 ### M6: daily writing
 
 - [x] [M6-1: Contracts](docs/tasks/M6-1-contracts.md)
-- [ ] [M6-2: Parameters](docs/tasks/M6-2-parameters.md) (after M6-1)
+- [~] [M6-2: Parameters](docs/tasks/M6-2-parameters.md) (after M6-1)
 - [ ] [M6-3: Explain](docs/tasks/M6-3-explain.md) (after M6-1)
 - [ ] [M6-4: Find and filter](docs/tasks/M6-4-find-filter.md) (after M6-1)
 - [ ] [M6-5: Go to definition](docs/tasks/M6-5-go-to-definition.md) (after M6-1)

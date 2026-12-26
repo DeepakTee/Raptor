@@ -3,7 +3,7 @@
 //! Follows `scan.l` of the server, and `psql` in where a statement ends.
 
 use super::{Postgres, words};
-use crate::{Span, Token, TokenKind};
+use crate::{Span, Token, TokenKind, placeholder::placeholder_length};
 
 /// Iterates over the tokens of a text.
 pub(super) struct Lexer<'a> {
@@ -18,6 +18,20 @@ pub(super) struct Lexer<'a> {
     blocks: usize,
     /// The previous token that is not trivia was `BEGIN`.
     after_begin: bool,
+    /// What is open around this place, for the `:` of a slice.
+    open: Vec<Bracket>,
+    /// The previous token that is not trivia was `ARRAY`, or `[` or `,` inside its
+    /// brackets.
+    in_array: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Bracket {
+    Round,
+    /// `[` after `ARRAY`, whose elements cannot be slices.
+    Array,
+    /// An index or a slice.
+    Slice,
 }
 
 /// What the first words of a statement say about `;` inside it.
@@ -66,6 +80,8 @@ impl<'a> Lexer<'a> {
             depth: 0,
             blocks: 0,
             after_begin: false,
+            open: Vec::new(),
+            in_array: false,
         }
     }
 
@@ -204,6 +220,33 @@ impl<'a> Lexer<'a> {
         self.at += length;
     }
 
+    /// `:name`, unless it touches something before it or could be the end of a
+    /// slice (PAR-2).
+    fn named_placeholder(&mut self) -> bool {
+        let before = self.at.checked_sub(1).map_or(b' ', |at| self.bytes[at]);
+        let length = placeholder_length(self.rest());
+        let found = length > 0
+            && !is_name_byte(before)
+            && !b"'\"):.]".contains(&before)
+            && self.open.last() != Some(&Bracket::Slice);
+        self.at += if found { length } else { 0 };
+        found
+    }
+
+    /// Follows the brackets.
+    fn follow_brackets(&mut self, byte: u8) {
+        match byte {
+            b'(' => self.open.push(Bracket::Round),
+            b'[' => {
+                self.open.push(if self.in_array { Bracket::Array } else { Bracket::Slice });
+            }
+            b')' | b']' => {
+                self.open.pop();
+            }
+            _ => {}
+        }
+    }
+
     /// Follows the words that decide whether a `;` ends the statement.
     fn follow(&mut self, word: &str) {
         let is = |keyword: &str| word.eq_ignore_ascii_case(keyword);
@@ -287,6 +330,7 @@ impl<'a> Lexer<'a> {
             }
             b'(' | b')' | b'[' | b']' | b',' | b'.' => {
                 self.at += 1;
+                self.follow_brackets(byte);
                 match byte {
                     b'(' => self.depth += 1,
                     b')' => self.depth = self.depth.saturating_sub(1),
@@ -294,6 +338,7 @@ impl<'a> Lexer<'a> {
                 }
                 (TokenKind::Punctuation, true)
             }
+            b':' if self.named_placeholder() => (TokenKind::Placeholder, true),
             b':' => {
                 self.at += if matches!(self.peek(1), b':' | b'=') { 2 } else { 1 };
                 (TokenKind::Operator, true)
@@ -331,12 +376,19 @@ impl Iterator for Lexer<'_> {
         let token = Token { kind, span: Span::new(start, self.at), closed };
         if kind == TokenKind::Delimiter {
             (self.head, self.depth, self.blocks) = (Head::Start, 0, 0);
+            self.open.clear();
             self.after_begin = false;
         } else if !token.is_trivia() && kind != TokenKind::Word && kind != TokenKind::ReservedWord {
             self.after_begin = false;
             if self.head == Head::Start {
                 self.head = Head::Other;
             }
+        }
+        if !token.is_trivia() {
+            let piece = &self.text[start..self.at];
+            self.in_array = (kind == TokenKind::ReservedWord
+                && piece.eq_ignore_ascii_case("ARRAY"))
+                || (self.open.last() == Some(&Bracket::Array) && matches!(piece, "[" | ","));
         }
         Some(token)
     }

@@ -11,7 +11,8 @@ mod words;
 use raptor_catalog::{CatalogSnapshot, ServerSettings, ServerVersion};
 
 use crate::{
-    CompletionList, CompletionRequest, Diagnostic, Language, StatementFacts, StatementSpan, Token,
+    CompletionList, CompletionRequest, Diagnostic, Language, Span, StatementFacts, StatementSpan,
+    Token, ValueHint,
     query::{self, Dialect, Function, Grammar, Keywords},
 };
 
@@ -91,6 +92,16 @@ impl Language for MySql {
         catalog: &CatalogSnapshot,
     ) -> Vec<Diagnostic> {
         query::diagnose(text, current_schema, catalog, self)
+    }
+
+    fn value_hint(
+        &self,
+        statement: &str,
+        placeholder: Span,
+        current_schema: Option<&str>,
+        catalog: &CatalogSnapshot,
+    ) -> ValueHint {
+        query::value_hint(statement, placeholder, current_schema, catalog, self)
     }
 
     fn quote_name(&self, name: &str) -> String {

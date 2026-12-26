@@ -8,6 +8,7 @@ mod diagnostic;
 mod language;
 pub mod mysql;
 mod part;
+mod placeholder;
 pub mod postgres;
 mod query;
 mod span;
@@ -20,6 +21,7 @@ pub use completion::{
 };
 pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use language::Language;
+pub use placeholder::{Filled, Literal, Placeholder, ValueHint, ValueProblem};
 pub use span::Span;
 pub use statement::{RowLimit, StatementFacts, StatementKind, StatementSpan};
 pub use token::{Token, TokenKind};

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fuzzes the lexer, splitter, classifier, completion and URI parser at the same time.
+# Fuzzes the lexer, splitter, classifier, placeholders, completion and URI parser
+# at the same time.
 #
 #   scripts/fuzz.sh [seconds] [target]    600 seconds for every target by default
 #
@@ -14,7 +15,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 seconds=${1:-600}
-targets=(lexer splitter classifier completion uri)
+targets=(lexer splitter classifier placeholders completion uri)
 [ $# -ge 2 ] && targets=("$2")
 
 folder() { if [ "$1" = uri ]; then echo crates/db/fuzz; else echo crates/sql/fuzz; fi; }
@@ -40,7 +41,10 @@ for target in sys.argv[1:]:
         seeds[target] = []
         for modes, text in texts:
             cursor = max(text.find("|"), 0)
-            seeds[target].append(bytes([modes, cursor >> 8, cursor & 255]) + text.replace("|", "").encode())
+            text = text.replace("|", ":a" if target == "placeholders" else "")
+            data = bytes([modes, cursor >> 8, cursor & 255]) + text.encode()
+            # Values: a text of four letters, a number and NULL.
+            seeds[target].append(b"\x13\x04a'\\;" + data if target == "placeholders" else data)
     crate = "db" if target == "uri" else "sql"
     folder = pathlib.Path(f"crates/{crate}/fuzz/corpus/{target}")
     folder.mkdir(parents=True, exist_ok=True)

@@ -10,7 +10,7 @@ use std::borrow::Cow;
 
 use raptor_catalog::CatalogSnapshot;
 
-pub(crate) use complete::{complete, keywords::Keywords};
+pub(crate) use complete::{complete, keywords::Keywords, value_hint};
 pub(crate) use diagnose::diagnose;
 pub(crate) use scope::describe;
 

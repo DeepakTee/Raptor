@@ -255,7 +255,8 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Operator => {
                 let is = |symbols: &[&str]| symbols.iter().any(|s| self.is_symbol(at, s));
-                progress.compared = progress.lone.take().filter(|_| is(&["=", "<>", "!=", "<=>"]));
+                const COMPARE: &[&str] = &["=", "<>", "!=", "<=>", "<", ">", "<=", ">="];
+                progress.compared = progress.lone.take().filter(|_| is(COMPARE));
                 progress.condition_starts = is(&["&&", "||"]);
                 self.at += 1;
                 return Part::Operator;
@@ -352,7 +353,7 @@ impl<'a> Parser<'a> {
             // `timestamp with time zone '…'`
             let zone = self.is_word(at, &["TIME", "TIMESTAMP"])
                 && next(&["WITH", "WITHOUT"])
-                && self.kind(at + 4) == Some(TokenKind::Text);
+                && self.is_text(at + 4);
             self.at += if zone { 4 } else { 0 };
             return zone.then_some(Part::Nothing);
         }
@@ -482,12 +483,17 @@ impl<'a> Parser<'a> {
         (clause == Clause::Limit && self.is_word(at, &["OFFSET"]))
             || (self.is_word(at, &["MEMBER"]) && self.is_word(at + 1, &["OF"]))
             || (self.is_word(at, &["SOUNDS"]) && self.is_word(at + 1, &["LIKE"]))
-            || (self.is_word(at, &["ESCAPE"]) && self.kind(at + 1) == Some(TokenKind::Text))
+            || (self.is_word(at, &["ESCAPE"]) && self.is_text(at + 1))
+    }
+
+    /// A text, or a placeholder that can become one (PAR-8).
+    fn is_text(&self, at: usize) -> bool {
+        matches!(self.kind(at), Some(TokenKind::Text | TokenKind::Placeholder))
     }
 
     /// `N'…'`, `_utf8mb4'…'`, `DATE '…'` and `{d '…'}`.
     fn introduces_text(&self, at: usize) -> bool {
-        self.kind(at + 1) == Some(TokenKind::Text)
+        self.is_text(at + 1)
             && (self.is_postgres()
                 || self.is_word(at, &["N", "DATE", "TIME", "TIMESTAMP"])
                 || (self.kind(at) == Some(TokenKind::Word) && self.piece(at).starts_with('_'))

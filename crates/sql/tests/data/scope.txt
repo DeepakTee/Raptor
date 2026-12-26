@@ -127,7 +127,7 @@ OUNT(*) AS n FROM | at: table · sees: nothing [select]
  AS n FROM orders | at: after table · sees: orders (id, customer_id, status, total, created_at) [select]
 FROM orders WHERE | at: value in WHERE, first · sees: orders (id, customer_id, status, total, created_at) [select]
 rders WHERE total | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
-ers WHERE total > | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
+ers WHERE total > | at: value in WHERE, for total · sees: orders (id, customer_id, status, total, created_at) [select]
 s WHERE total > 5 | at: after value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
 ERE total > 5 AND | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
 total > 5 AND NOT | at: value in WHERE · sees: orders (id, customer_id, status, total, created_at) [select]
@@ -141,7 +141,7 @@ tus = 'new' GROUP | at: BY · sees: orders (id, customer_id, status, total, crea
  BY s WITH ROLLUP | at: after item in GROUP BY · sees: orders (id, customer_id, status, total, created_at) [select]
 ITH ROLLUP HAVING | at: value in HAVING, first · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
 H ROLLUP HAVING n | at: after value in HAVING · sees: orders (id, customer_id, status, total, created_at) [select]
-ROLLUP HAVING n > | at: value in HAVING · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
+ROLLUP HAVING n > | at: value in HAVING, for n · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
 LLUP HAVING n > 1 | at: after value in HAVING · sees: orders (id, customer_id, status, total, created_at) [select]
 AVING n > 1 ORDER | at: BY · sees: orders (id, customer_id, status, total, created_at) [select]
 NG n > 1 ORDER BY | at: value in ORDER BY, first · sees: orders (id, customer_id, status, total, created_at) [select] · aliases: s, n
