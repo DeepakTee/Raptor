@@ -37,3 +37,8 @@ Milestones run strictly in order: start one only after the previous gate in [GAT
 | **M5: finish** | | |
 | 1 | [M5-1 States, themes, accessibility](M5-1-polish.md) · [M5-2 Performance and architecture proof](M5-2-performance.md) | M4 gate |
 | 2 | [M5-3 Release and docs](M5-3-release.md) | M5-1, M5-2 |
+| **M6: daily writing** | | |
+| 1 | [M6-1 Contracts](M6-1-contracts.md) | nothing |
+| 2 | [M6-2 Parameters](M6-2-parameters.md) · [M6-3 Explain](M6-3-explain.md) · [M6-4 Find and filter](M6-4-find-filter.md) · [M6-5 Go to definition](M6-5-go-to-definition.md) | M6-1 |
+
+Later milestones of [phase 2](../TRD-phase-2.md) get their documents when they begin.

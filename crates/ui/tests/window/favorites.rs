@@ -114,6 +114,33 @@ fn the_list_finds_name_alias_and_text_and_opens_a_tab() {
 }
 
 #[test]
+fn a_favorite_is_for_the_kind_of_database_of_its_tab() {
+    let server = SampleServer::default();
+    let mut app = connected(&server);
+    app.put_text(QUERY, 0);
+    app.keys("cmd-d");
+    let form = app.wait_favorite_form();
+    let engine = |app: &App| form.read_with(app.cx, |form, cx| form.favorite(cx).engine);
+    assert_eq!(engine(&app).as_deref(), Some("mysql"));
+    app.type_text("Big orders");
+    app.keys("tab");
+    app.type_text("big");
+    // The first choice.
+    app.keys("tab enter");
+    assert_eq!(engine(&app), None);
+    form.update(app.cx, |form, cx| form.choose_engine(Some("later".into()), cx));
+    app.keys("cmd-s");
+    app.wait_saved();
+    app.pick("edit favorite");
+    let notes = app.view.read_with(app.cx, |view, cx| view.picker().unwrap().read(cx).notes());
+    assert_eq!(notes, ["big · later"]);
+    app.keys("enter");
+    let form = app.wait_favorite_form();
+    let engine = form.read_with(app.cx, |form, cx| form.favorite(cx).engine);
+    assert_eq!(engine.as_deref(), Some("later"), "an unknown one is kept");
+}
+
+#[test]
 fn a_problem_is_shown_and_nothing_is_lost() {
     let mut app = with_favorite();
     app.put_text("SELECT 3", 0);

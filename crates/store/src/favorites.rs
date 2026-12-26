@@ -22,6 +22,10 @@ pub struct Favorite {
     pub alias: String,
     /// The query.
     pub statement: String,
+    /// The kind of database it is for, by the name that profiles use. Missing
+    /// means all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     /// Fields of another version of the app.
     #[serde(flatten)]
     pub unknown: Table,
@@ -39,6 +43,7 @@ impl Favorite {
             name: name.into(),
             alias: alias.into(),
             statement: statement.into(),
+            engine: None,
             unknown: Table::new(),
         }
     }
@@ -156,6 +161,7 @@ mod tests {
         }
         assert_eq!(store.list().unwrap(), all);
         all[0].name = "Other".into();
+        all[0].engine = Some("mysql".into());
         store.save(all[0].clone()).unwrap();
         store.delete(&all.remove(1).id).unwrap();
         store.delete("nobody").unwrap();
@@ -187,6 +193,7 @@ mod tests {
         let text = "later = 1\n[[favorite]]\nid = \"a\"\nname = \"n\"\nalias = \"x\"\n\
                     statement = \"SELECT 1\"\ncolor = \"red\"\n";
         fs::write(&store.path, text).unwrap();
+        assert_eq!(store.list().unwrap()[0].engine, None, "from version 1");
         store.save(Favorite::new("b", "b", "b")).unwrap();
         let text = fs::read_to_string(&store.path).unwrap();
         assert!(text.contains("later = 1") && text.contains("color = \"red\""), "{text}");

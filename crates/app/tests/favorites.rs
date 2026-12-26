@@ -44,8 +44,12 @@ impl App {
 
     /// The favorites that completion offers after this text.
     fn offered(&self, text: &str) -> Vec<String> {
+        self.offered_in(None, text)
+    }
+
+    fn offered_in(&self, profile: Option<ProfileId>, text: &str) -> Vec<String> {
         let command = Command::Complete {
-            profile: None,
+            profile,
             current_schema: None,
             text: text.into(),
             cursor: text.len(),
@@ -84,6 +88,38 @@ fn a_change_counts_at_once_and_after_a_restart() {
         assert_eq!(app.offered("top"), [""; 0]);
         assert_eq!(app.list(Command::ListFavorites), []);
     }
+}
+
+#[test]
+fn an_alias_is_offered_only_for_its_kind_of_database() {
+    let folder = tempfile::tempdir().unwrap();
+    let app = app(Some(folder.path()));
+    let profile = |engine: &str| {
+        let profile = Profile::new(engine, engine, "localhost", 1);
+        let id = ProfileId(profile.id.clone());
+        app.all(Command::SaveProfile { profile: Box::new(profile), secrets: vec![] });
+        Some(id)
+    };
+    let (mysql, postgres) = (profile("mysql"), profile("postgres"));
+    let keep = |alias: &str, engine: Option<&str>| {
+        let engine = engine.map(Into::into);
+        app.save(&Favorite { engine, ..Favorite::new(alias, alias, alias) })
+    };
+    keep("top_all", None);
+    keep("top_my", Some("mysql"));
+    assert_eq!(keep("top_pg", Some("postgres")).len(), 3, "the list has all of them");
+    let offered = |profile| {
+        let mut found = app.offered_in(profile, "top");
+        found.sort();
+        found
+    };
+    assert_eq!(offered(mysql), ["top_all", "top_my"]);
+    assert_eq!(offered(postgres), ["top_all", "top_pg"]);
+    assert_eq!(offered(None), ["top_all", "top_my", "top_pg"]);
+    let taken = Favorite { engine: Some("postgres".into()), ..Favorite::new("x", "top_my", "x") };
+    let problem = ServiceError::BadFavorite(FavoriteProblem::AliasTaken);
+    let command = Command::SaveFavorite { favorite: Box::new(taken) };
+    assert_eq!(app.all(command), [EventKind::Failed(problem)]);
 }
 
 #[test]

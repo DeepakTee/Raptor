@@ -161,6 +161,11 @@ impl Picker {
         self.found.iter().map(|&ix| self.items[ix].label.clone()).collect()
     }
 
+    /// What is on the right of them.
+    pub fn notes(&self) -> Vec<SharedString> {
+        self.found.iter().map(|&ix| self.items[ix].detail.clone()).collect()
+    }
+
     /// The line below the text of the selected one.
     pub fn selected_facts(&self) -> Option<SharedString> {
         self.found.get(self.selected).map(|&ix| self.items[ix].facts.clone())

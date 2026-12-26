@@ -30,6 +30,22 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
+/// The kinds of database, by the name that profiles use, and what to call them.
+pub(crate) fn engines(cx: &App) -> Vec<(String, SharedString)> {
+    let engines = Backend::service(cx).engines().into_iter();
+    engines.map(|(name, can)| (name, can.display_name.into())).collect()
+}
+
+/// What to call the kind of database that a favorite is for.
+pub(crate) fn engine_label(
+    engine: Option<&str>,
+    engines: &[(String, SharedString)],
+) -> SharedString {
+    let Some(engine) = engine else { return "All databases".into() };
+    let known = engines.iter().find(|(name, _)| name == engine);
+    known.map_or_else(|| engine.to_owned().into(), |(_, label)| label.clone())
+}
+
 /// What the window has to do.
 pub enum FavoriteEvent {
     /// The form is done. `changed` if a query would be lost that was edited here.
@@ -47,6 +63,8 @@ pub enum FavoriteEvent {
 pub struct FavoriteForm {
     /// The favorite as it was.
     base: Favorite,
+    /// The kinds of database, by the name that profiles use, and what to call them.
+    engines: Vec<(String, SharedString)>,
     is_new: bool,
     name: Entity<InputState>,
     alias: Entity<InputState>,
@@ -92,6 +110,7 @@ impl FavoriteForm {
         name.update(cx, |input, cx| input.focus(window, cx));
         Self {
             base: favorite,
+            engines: engines(cx),
             is_new,
             name,
             alias,
@@ -115,6 +134,34 @@ impl FavoriteForm {
     /// The editor with the query.
     pub fn query(&self) -> &Entity<SqlEditor> {
         &self.query
+    }
+
+    /// Chooses the kind of database it is offered for. `None` is all of them.
+    pub fn choose_engine(&mut self, engine: Option<String>, cx: &mut Context<Self>) {
+        self.base.engine = engine;
+        cx.notify();
+    }
+
+    /// The kinds of database. One that this version does not know stays a choice,
+    /// so that the form never changes it silently.
+    fn engine_row(&self, cx: &mut Context<Self>) -> Div {
+        let mut choices = vec![(None, engine_label(None, &self.engines))];
+        choices
+            .extend(self.engines.iter().map(|(name, label)| (Some(name.clone()), label.clone())));
+        if !choices.iter().any(|(engine, _)| *engine == self.base.engine) {
+            let label = engine_label(self.base.engine.as_deref(), &self.engines);
+            choices.push((self.base.engine.clone(), label));
+        }
+        let buttons = choices.into_iter().map(|(engine, label)| {
+            let this = cx.weak_entity();
+            let id =
+                SharedString::from(format!("engine-{}", engine.as_deref().unwrap_or_default()));
+            TextButton::new(id, label).chosen(engine == self.base.engine).on_click(move |_, cx| {
+                let _ = this.update(cx, |this, cx| this.choose_engine(engine.clone(), cx));
+            })
+        });
+        let buttons = div().flex().flex_wrap().gap_2().children(buttons);
+        self.row("For", buttons, false, cx)
     }
 
     /// Why it was not saved.
@@ -191,7 +238,7 @@ impl Render for FavoriteForm {
             matches!(wrong, Some(FavoriteProblem::BadAlias | FavoriteProblem::AliasTaken));
         let elsewhere = self.problem().filter(|_| wrong.is_none());
         let title = if self.is_new { "Add to Favorites" } else { "Edit Favorite" };
-        let height = (window.viewport_size().height - px(330.)).clamp(px(100.), px(260.));
+        let height = (window.viewport_size().height - px(370.)).clamp(px(100.), px(260.));
         let query = div()
             .h(height)
             .border_1()
@@ -219,6 +266,7 @@ impl Render for FavoriteForm {
                 cx,
             ))
             .child(self.row("Alias", field(&self.alias, cx).aria_label("Alias"), bad_alias, cx))
+            .child(self.engine_row(cx))
             .child(self.row("Query", query, wrong == Some(FavoriteProblem::NoStatement), cx))
             .children(elsewhere.map(|text| div().text_color(colors.error).child(text)))
             .child(

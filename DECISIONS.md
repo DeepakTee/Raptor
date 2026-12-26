@@ -182,6 +182,8 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 148. **No MySQL before 8.0, no Linux, no Windows and no plugins** (owner, 26 Dec 2026).
 149. **AI features use Claude, with the user's own account** (owner, 26 Dec 2026).
 150. **That works through the Claude Code installed on the Mac, or with an API key.** The owner asked for a login as in VS Code, but that extension is Anthropic's own, and Anthropic does not let other apps offer a Claude.ai login. Users may sign in to the unmodified Claude Code themselves. Ask Anthropic to confirm our use before release (TRD for phase 2, M13).
+151. **Each shared contract of phase 2 comes with the task that uses it**, as its first commit, and not all of them at the start of a milestone. The tasks are done one after another, so commands that nothing answers yet would help nobody. This replaces the order in "Changes to shared contracts" of the TRD for phase 2.
+152. **A new favorite is for the kind of database of its tab**, and for all of them if the tab has no connection. A tab without a connection is offered every favorite, because its kind is not known. This replaces entry 137.
 
 ## Open for the owner
 

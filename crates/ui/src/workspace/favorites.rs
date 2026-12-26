@@ -5,7 +5,7 @@ use std::rc::Rc;
 use raptor_app::{Favorite, statement_at};
 
 use super::*;
-use crate::favorites::{FavoriteEvent, FavoriteForm};
+use crate::favorites::{FavoriteEvent, FavoriteForm, engine_label, engines};
 
 impl Workspace {
     /// Opens the form with the selection, or with the statement at the cursor.
@@ -16,14 +16,20 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(editor) = self.editor(cx) else { return };
+        // It was most likely written for the connection of its tab.
+        let (profile, current_schema) = self.front_source(cx);
+        let connections = self.connections.read(cx);
+        let engine = profile.as_ref().and_then(|id| connections.get(id)).map(|p| p.engine.clone());
+        let new = move |statement: &str| Favorite {
+            engine: engine.clone(),
+            ..Favorite::new("", "", statement)
+        };
         let editor = editor.read(cx);
         let (text, cursor, selection) = (editor.text(cx), editor.cursor(cx), editor.selection(cx));
         if let Some(selected) = text.get(selection).filter(|text| !text.trim().is_empty()) {
-            let new = Favorite::new("", "", selected.trim());
-            return self.open_favorite(new, true, window, cx);
+            return self.open_favorite(new(selected.trim()), true, window, cx);
         }
         // Asked for again, because the editor may not know its last change yet.
-        let (profile, current_schema) = self.front_source(cx);
         let command =
             Command::Inspect { profile, current_schema, text: text.clone(), document_version: 0 };
         let this = cx.weak_entity();
@@ -32,7 +38,7 @@ impl Workspace {
                 EventKind::Inspected(found) => {
                     let statement = statement_at(&text, &found.statements, cursor);
                     let statement = statement.map(|s| &text[s.text.range()]).unwrap_or_default();
-                    this.open_favorite(Favorite::new("", "", statement), true, window, cx);
+                    this.open_favorite(new(statement), true, window, cx);
                 }
                 EventKind::Failed(error) => this.tell(error.to_string(), cx),
                 _ => {}
@@ -78,10 +84,12 @@ impl Workspace {
                 EventKind::Favorites(mut all) => {
                     all.sort_by_key(|favorite| favorite.name.to_lowercase());
                     let weak = cx.weak_entity();
+                    let engines = engines(cx);
                     let items = all.into_iter().map(|favorite| {
                         let (this, text) = (weak.clone(), favorite.statement.clone());
-                        let (name, alias) = (favorite.name.clone(), favorite.alias.clone());
-                        Item::new(name, alias, move |window, cx| {
+                        let kind = engine_label(favorite.engine.as_deref(), &engines);
+                        let note = format!("{} · {kind}", favorite.alias);
+                        Item::new(favorite.name.clone(), note, move |window, cx| {
                             let favorite = favorite.clone();
                             let _ = this.update(cx, |this, cx| chosen(this, favorite, window, cx));
                         })

@@ -93,15 +93,15 @@ Approved by the owner, to be built now (`DECISIONS.md` entries 145 to 150). What
 Take the first task that is ready. The open items of the M5 gate do not block phase 2. The gates are the "Done when" lists in the PRD for phase 2. Write the task documents of a milestone before its first task.
 
 - [x] PRD and TRD for phase 2 written, and the owner's answers applied
-- [ ] Write the task documents for M6
+- [x] Write the task documents for M6
 
 ### M6: daily writing
 
-- [ ] M6-1: Contracts
-- [ ] M6-2: Parameters (after M6-1)
-- [ ] M6-3: Explain (after M6-1)
-- [ ] M6-4: Find and filter (after M6-1)
-- [ ] M6-5: Go to definition (after M6-1)
+- [x] [M6-1: Contracts](docs/tasks/M6-1-contracts.md)
+- [ ] [M6-2: Parameters](docs/tasks/M6-2-parameters.md) (after M6-1)
+- [ ] [M6-3: Explain](docs/tasks/M6-3-explain.md) (after M6-1)
+- [ ] [M6-4: Find and filter](docs/tasks/M6-4-find-filter.md) (after M6-1)
+- [ ] [M6-5: Go to definition](docs/tasks/M6-5-go-to-definition.md) (after M6-1)
 - [ ] **M6 gate** passes
 
 ### M7: results

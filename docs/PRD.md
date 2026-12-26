@@ -339,7 +339,7 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - Truncate long cells in the grid and show the full value in a side viewer, with JSON indented.
 - Select cells, rows or ranges. Copy them or the whole result as CSV, TSV, JSON, a Markdown table or `INSERT` statements. CSV and TSV with or without column names.
 - **Query history:** list the statements that were run, latest first, with connection, outcome, duration and age. For the selected one, also the time until the first result, the time to read the rows and their size. Search by text. Choosing one opens it in a new tab and never runs it. The user can clear the list.
-- **Favorite queries:** keep the selection or the current statement under a name and an alias of one word. Typing the alias where a statement begins offers the query by its name, with its text beside it, and accepting inserts all of it. A list finds favorites by name, alias or text and opens one in a new tab. Nothing runs by itself. Favorites can be changed and deleted, and serve all connections.
+- **Favorite queries:** keep the selection or the current statement under a name and an alias of one word. Typing the alias where a statement begins offers the query by its name, with its text beside it, and accepting inserts all of it. A list finds favorites by name, alias or text and opens one in a new tab. Nothing runs by itself. Favorites can be changed and deleted. Each is for one kind of database or for all, and its alias is offered only there.
 - Clicking a header sorts the loaded rows only. Label it that way when the result is limited.
 - Errors show MySQL’s code and message, and underline the position in the editor when the server gives one.
 

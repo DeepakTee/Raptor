@@ -15,7 +15,7 @@ The points marked **Check first** were not verified while writing this. Settle t
 
 ## Changes to shared contracts
 
-These touch files that several tasks use. Do them first in their milestone, in one commit each.
+These touch files that several tasks use. Each comes with the first task that needs it, in a commit of its own at the start (`DECISIONS.md` entry 151).
 
 | Contract | Change | Needed by |
 | --- | --- | --- |
@@ -212,7 +212,7 @@ Each becomes a document in [tasks](tasks/README.md) when its milestone begins, i
 
 | Task | Builds | Mainly in | After |
 | --- | --- | --- | --- |
-| **M6-1** Contracts | Shared changes for M6, favorites for one engine | `app`, `sql`, `store` | Nothing |
+| **M6-1** Contracts | Task documents for M6, favorites for one engine | `app`, `sql`, `store` | Nothing |
 | **M6-2** Parameters | PAR | `sql`, `app`, `ui` | M6-1 |
 | **M6-3** Explain | EXP | `db`, `app`, `ui` | M6-1 |
 | **M6-4** Find and filter | FND | `app/results`, `ui/results` | M6-1 |

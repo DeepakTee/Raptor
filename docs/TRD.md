@@ -248,7 +248,7 @@ User text outranks everything else, so each write path has a defined worst case.
 | Catalog cache | Binary, versioned, checksummed | Schema names and comments |
 | Recently accepted completions | JSON per profile | Object names only |
 | Query history | JSON lines, at most 16 MB | Statements, profile names, schemas, outcomes; no values from results, no error messages |
-| Favorite queries | TOML, versioned | Names, aliases and statements |
+| Favorite queries | TOML, versioned | Names, aliases, statements and the kind of database |
 | Secrets | macOS Keychain | Database and SSH passwords, key passphrases |
 
 Files in the app folders are readable by the owner only.

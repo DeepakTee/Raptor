@@ -9,7 +9,7 @@ A native SQL client for MySQL 8.0 and later and PostgreSQL 9.0 and later, for Ma
 - **Queries in `.sql` tabs** that survive a crash, each with its own database session and transaction.
 - **Results** in a grid for hundreds of thousands of rows. Copy some cells or all of it as CSV, TSV, JSON, Markdown or `INSERT`, with or without column names, or export as CSV.
 - **Query history**: every statement that you ran, searchable, with its connection, outcome, how long it took and how much came back.
-- **Favorites**: keep an important query under a name and an alias. Type the alias where a statement begins, and autocomplete offers the whole query.
+- **Favorites**: keep an important query under a name and an alias. Type the alias where a statement begins, and autocomplete offers the whole query. A favorite can be for one kind of database or for all.
 - **Caution with writes.** Raptor asks before an `UPDATE` or `DELETE` without `WHERE`, refuses writes on connections that you mark read-only, and never runs a statement again by itself.
 
 It is not finished: there is no download yet. It has been tested on one Mac, with macOS 26.

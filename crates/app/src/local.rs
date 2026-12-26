@@ -407,6 +407,10 @@ impl Core {
                 // Without a schema there are still keywords and functions.
                 let known = profile.as_ref().and_then(|p| lock(&self.known).get(p).cloned());
                 let catalog = known.as_ref().map(|k| k.catalog.snapshot()).unwrap_or_default();
+                let engine = match &known {
+                    Some(known) => Some(known.source.engine.clone()),
+                    None => profile.as_ref().and_then(|p| self.profile(p).ok()).map(|p| p.engine),
+                };
                 let language = match known {
                     Some(known) => (self.engine(&known.source.engine)?.dialect)(catalog.settings()),
                     None => self.language(profile.as_ref()).ok_or(ServiceError::NotFound)?,
@@ -415,6 +419,8 @@ impl Core {
                 let favorites = self.known_favorites();
                 let favorites: Vec<_> = favorites
                     .iter()
+                    // A tab without a connection may still get one of any kind.
+                    .filter(|f| f.engine.is_none() || engine.is_none() || f.engine == engine)
                     .map(|f| NamedQuery { alias: &f.alias, name: &f.name, text: &f.statement })
                     .collect();
                 let request = CompletionRequest {
