@@ -2,7 +2,7 @@ use std::{fmt, path::PathBuf};
 
 use raptor_catalog::ObjectName;
 use raptor_db::{IntrospectScope, IntrospectStep, Limits};
-use raptor_sql::{CompletionTrigger, Span};
+use raptor_sql::{CompletionTrigger, Literal, Span};
 use raptor_store::{Favorite, Profile, SecretKind};
 use serde::{Deserialize, Serialize};
 
@@ -190,8 +190,11 @@ pub enum Command {
         text: String,
         /// What of it to run.
         part: RunPart,
-        /// The exact texts of the statements for which the user has accepted the
-        /// warning in [`Refusal::NeedsConfirmation`](crate::Refusal).
+        /// The values for its placeholders, by the names that
+        /// [`Refusal::NeedsValues`](crate::Refusal) gives them.
+        values: Vec<(String, Literal)>,
+        /// The exact texts of the statements, with their values, for which the user
+        /// has accepted the warning in [`Refusal::NeedsConfirmation`](crate::Refusal).
         approved: Vec<String>,
     },
     /// End a tab's session, and whatever runs in it. An open transaction is

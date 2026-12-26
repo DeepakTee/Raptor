@@ -17,6 +17,7 @@ pub mod schema_tree;
 pub mod status;
 pub mod tabs;
 pub mod theme;
+pub mod values;
 pub mod workspace;
 
 pub use assets::Assets;
@@ -44,6 +45,7 @@ pub fn init(service: Arc<LocalService>, cx: &mut App) {
     actions::install(cx);
     picker::init(cx);
     favorites::init(cx);
+    values::init(cx);
     editor::init(cx);
     dialog::init(cx);
     connections::init(cx);

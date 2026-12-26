@@ -64,7 +64,7 @@ impl App {
         })
     }
 
-    fn has_sheet(&mut self) -> bool {
+    pub(crate) fn has_sheet(&mut self) -> bool {
         self.view.read_with(self.cx, |view, _| view.sheet().is_some())
     }
 

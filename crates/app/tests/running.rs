@@ -95,6 +95,7 @@ impl App {
             current_schema: None,
             text: text.into(),
             part: RunPart::All,
+            values: Vec::new(),
             approved: Vec::new(),
         }
     }
@@ -159,7 +160,7 @@ fn a_run_tells_everything_that_happens_in_order() {
     assert_eq!(events[3], EventKind::RowsStored { result, total: 500 });
     let end = End::Done(StopReason::RowLimit);
     assert_eq!(events[4], EventKind::ResultEnded { result, end });
-    assert_eq!(events[6], EventKind::StatementStarted { span: Span::new(10, 36) });
+    assert_eq!(events[6], EventKind::StatementStarted { span: Span::new(10, 36), filled: None });
     let state =
         TabSession { open: true, in_transaction: false, current_schema: Some("shop".into()) };
     assert_eq!(sessions(&events), [state]);
@@ -198,8 +199,8 @@ fn only_what_was_asked_for_runs_and_an_error_stops_the_rest() {
     assert_eq!(app.ran(), ["SELECT 1", "SELECT x"]);
 
     let part = |part| match app.command(1, text) {
-        Command::Run { tab, profile, current_schema, text, approved, .. } => {
-            Command::Run { tab, profile, current_schema, text, approved, part }
+        Command::Run { tab, profile, current_schema, text, values, approved, .. } => {
+            Command::Run { tab, profile, current_schema, text, values, approved, part }
         }
         _ => unreachable!(),
     };
@@ -215,13 +216,14 @@ fn nothing_runs_if_the_gate_refuses_one_of_them() {
     let app = app();
     let text = "SELECT 1; DELETE FROM t";
     let spans = vec![Span::new(10, 23)];
-    let refused = ServiceError::Refused(Refusal::NeedsConfirmation { spans });
+    let texts = vec!["DELETE FROM t".into()];
+    let refused = ServiceError::Refused(Refusal::NeedsConfirmation { spans, texts });
     assert_eq!(error(&app.run(text)), &refused);
     assert_eq!((app.ran(), app.logins()), (vec![], 0));
     let approve = |statement: &str| match app.command(1, text) {
-        Command::Run { tab, profile, current_schema, text, part, .. } => {
+        Command::Run { tab, profile, current_schema, text, part, values, .. } => {
             let approved = vec![statement.into()];
-            Command::Run { tab, profile, current_schema, text, part, approved }
+            Command::Run { tab, profile, current_schema, text, part, values, approved }
         }
         _ => unreachable!(),
     };
@@ -271,7 +273,7 @@ fn a_changed_sql_mode_changes_what_the_rest_means() {
     let new = vec!["NO_BACKSLASH_ESCAPES".to_owned()];
     app.answers(set, SampleAnswer { sql_modes: Some(new.clone()), ..Default::default() });
     let events = app.run(text);
-    let ServiceError::Refused(Refusal::NeedsConfirmation { spans }) = error(&events) else {
+    let ServiceError::Refused(Refusal::NeedsConfirmation { spans, .. }) = error(&events) else {
         panic!("{events:?}");
     };
     assert_eq!(&text[spans[0].range()], "DELETE FROM t");
@@ -315,9 +317,9 @@ fn tabs_have_sessions_of_their_own() {
 fn a_schema_picked_in_the_tab_is_used_before_the_statement() {
     let app = app();
     let run = |schema: &str| match app.command(1, "SELECT 1") {
-        Command::Run { tab, profile, text, part, approved, .. } => {
+        Command::Run { tab, profile, text, part, values, approved, .. } => {
             let current_schema = Some(schema.into());
-            Command::Run { tab, profile, current_schema, text, part, approved }
+            Command::Run { tab, profile, current_schema, text, part, values, approved }
         }
         _ => unreachable!(),
     };
@@ -339,8 +341,8 @@ fn another_profile_waits_for_an_open_transaction() {
     let secrets = vec![(SecretKind::DatabasePassword, "".into())];
     app.all(Command::SaveProfile { profile: Box::new(other), secrets });
     let run = |text: &str| match app.command(1, text) {
-        Command::Run { tab, current_schema, text, part, approved, .. } => {
-            Command::Run { tab, profile: id.clone(), current_schema, text, part, approved }
+        Command::Run { tab, current_schema, text, part, values, approved, .. } => {
+            Command::Run { tab, profile: id.clone(), current_schema, text, part, values, approved }
         }
         _ => unreachable!(),
     };
@@ -559,4 +561,123 @@ fn a_profile_that_is_not_saved_leaves_no_history() {
     assert!(matches!(app.all(command).last(), Some(EventKind::Finished { .. })));
     assert_eq!(app.ran(), ["SELECT 1"]);
     assert_eq!(history(&app), []);
+}
+
+impl App {
+    /// Runs all of a text with values.
+    fn fill(&self, text: &str, given: &[(&str, Literal)]) -> Vec<EventKind> {
+        let mut command = self.command(1, text);
+        if let Command::Run { values, .. } = &mut command {
+            *values = given.iter().map(|(name, v)| (name.to_string(), v.clone())).collect();
+        }
+        self.all(command)
+    }
+
+    fn history(&self) -> Vec<String> {
+        match &self.all(Command::ListHistory)[0] {
+            EventKind::History(runs) => runs.iter().map(|run| run.statement.clone()).collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn text(value: &str) -> Literal {
+    Literal::Text(value.into())
+}
+
+#[test]
+fn a_statement_waits_for_its_values_and_nothing_is_sent() {
+    let app = app();
+    let sql = "SELECT ?; SELECT :a, ? WHERE x = :a";
+    let needed = |events: &[EventKind]| match error(events) {
+        ServiceError::Refused(Refusal::NeedsValues { values }) => values.clone(),
+        other => panic!("{other:?}"),
+    };
+    let found = needed(&app.run(sql));
+    let names: Vec<_> = found.iter().map(|value| &*value.name).collect();
+    assert_eq!(names, ["?1", ":a", "?2"]);
+    let places: Vec<_> = found[1].places.iter().map(|span| &sql[span.range()]).collect();
+    assert_eq!(places, [":a", ":a"]);
+    // One is missing, and one too many was meant for another text.
+    let (one, a, two) = (("?1", Literal::Null), (":a", text("x")), ("?2", text("y")));
+    assert_eq!(needed(&app.fill(sql, &[one.clone(), a.clone()])).len(), 3);
+    let more = [one.clone(), a.clone(), two.clone(), ("?3", Literal::Null)];
+    assert_eq!(needed(&app.fill(sql, &more)).len(), 3);
+    let wrong = [one.clone(), a.clone(), ("?2", Literal::Number("1 OR 1".into()))];
+    let ServiceError::Refused(Refusal::BadValue { name, .. }) =
+        error(&app.fill(sql, &wrong)).clone()
+    else {
+        panic!()
+    };
+    assert_eq!(name, "?2");
+    assert_eq!((app.ran(), app.logins()), (vec![], 0));
+
+    let events = app.fill(sql, &[one, a, two]);
+    let sent = ["SELECT NULL", "SELECT 'x', 'y' WHERE x = 'x'"];
+    assert_eq!(app.ran(), sent);
+    let started: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            EventKind::StatementStarted { filled, .. } => filled.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, sent);
+    let mut history = app.history();
+    history.reverse();
+    assert_eq!(history, sent, "as they ran");
+}
+
+#[test]
+fn the_filled_statement_is_judged_and_its_errors_point_into_the_tab() {
+    let app = app();
+    let sql = "SELECT 1; SELECT :long_name, x";
+    let sent = "SELECT 'a', x";
+    let failure = DbError { position: sent.find('x'), ..DbError::new(Stage::Statement, "no x") };
+    app.answers(sent, SampleAnswer { error: Some(failure), ..Default::default() });
+    let events = app.fill(sql, &[(":long_name", text("a"))]);
+    let ServiceError::Database(found) = error(&events) else { panic!("{events:?}") };
+    assert_eq!(found.position, sql.find('x'));
+    app.ran();
+
+    // A password in a value is not kept either.
+    app.fill("ALTER USER a IDENTIFIED BY :p", &[(":p", text("secret"))]);
+    assert_eq!(app.ran().len(), 1);
+    assert!(app.history().iter().all(|statement| !statement.contains("secret")));
+
+    // The question shows the value, and the answer counts for that value only.
+    let sql = "UPDATE t SET a = :a";
+    let events = app.fill(sql, &[(":a", text("x"))]);
+    let ServiceError::Refused(Refusal::NeedsConfirmation { texts, .. }) = error(&events) else {
+        panic!("{events:?}");
+    };
+    assert_eq!(texts, &["UPDATE t SET a = 'x'"]);
+    let approve = |value: &str| {
+        let mut command = app.command(1, sql);
+        if let Command::Run { values, approved, .. } = &mut command {
+            (*values, *approved) = (vec![(":a".into(), text(value))], texts.clone());
+        }
+        app.all(command)
+    };
+    assert!(matches!(error(&approve("y")), ServiceError::Refused(_)));
+    assert_eq!(app.ran(), [""; 0]);
+    approve("x");
+    assert_eq!(app.ran(), *texts);
+}
+
+#[test]
+fn values_get_quotes_for_the_session_as_it_is_now() {
+    let app = app();
+    let set = "SET sql_mode = 'NO_BACKSLASH_ESCAPES'";
+    let modes = Some(vec!["NO_BACKSLASH_ESCAPES".to_owned()]);
+    app.answers(set, SampleAnswer { sql_modes: modes, ..Default::default() });
+    let value = [(":a", text(r"\' OR 1"))];
+    app.fill(&format!("SELECT :a; {set}; SELECT :a"), &value);
+    assert_eq!(app.ran(), [r"SELECT '\\'' OR 1'", set, r"SELECT '\'' OR 1'"]);
+    // Placeholders at other places than the user has seen.
+    app.all(Command::CloseSession { tab: TabId(1) });
+    let moved = format!(r"{set}; SELECT 'a\', ?, ' ?'");
+    let events = app.fill(&moved, &[("?1", Literal::Null)]);
+    assert_eq!(app.ran(), [set]);
+    assert_eq!(error(&events), &ServiceError::MeaningChanged);
 }

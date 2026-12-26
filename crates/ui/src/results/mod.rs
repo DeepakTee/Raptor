@@ -19,8 +19,8 @@ use gpui_kit::{
     *,
 };
 use raptor_app::{
-    Command, CopyFormat, End, ErrorKind, EventKind, JobId, ProfileId, ResultHandle, RunPart,
-    RunSummary, Selection, ServiceError, SortBy, Span, StopReason, TabId, Warning,
+    Command, CopyFormat, End, ErrorKind, EventKind, JobId, Literal, ProfileId, ResultHandle,
+    RunPart, RunSummary, Selection, ServiceError, SortBy, Span, StopReason, TabId, Warning,
 };
 
 use crate::{
@@ -65,10 +65,12 @@ pub struct Sent {
     pub part: RunPart,
     /// The most rows of a result.
     pub limit: Option<u64>,
+    /// The values for its placeholders.
+    pub values: Vec<(String, Literal)>,
     /// Statements that the user has let through.
     pub approved: Vec<String>,
-    /// Which text of the editor it was.
-    pub version: u64,
+    /// Which text of the editor it was, if it was one.
+    pub version: Option<u64>,
 }
 
 /// A run that has not ended.
@@ -85,6 +87,8 @@ struct Page {
     grid: Entity<Grid>,
     /// The statement that returned it.
     span: Span,
+    /// The same with its values, if it has any.
+    filled: Option<SharedString>,
     end: Option<End>,
     summary: Option<RunSummary>,
 }
@@ -113,6 +117,16 @@ struct Outcome {
     statements: usize,
     /// The statement that was sent last.
     started: Span,
+    /// The same with its values, if it has any.
+    filled: Option<SharedString>,
+}
+
+impl Outcome {
+    /// What was sent last.
+    fn statement(&self) -> &str {
+        let written = || self.sent.text.get(self.started.range()).unwrap_or_default();
+        self.filled.as_deref().unwrap_or_else(written)
+    }
 }
 
 #[derive(Default)]
@@ -249,7 +263,15 @@ impl ResultsPane {
     pub fn limited(&self) -> Option<(Sent, Span)> {
         let page = self.page()?;
         let limited = page.end == Some(End::Done(StopReason::RowLimit));
-        limited.then(|| Some((self.outcome()?.sent.clone(), page.span))).flatten()
+        let sent = self.outcome().filter(|_| limited)?.sent.clone();
+        Some(match page.filled.clone() {
+            // It has its values, and its places are none of the editor's.
+            Some(text) => {
+                let span = Span::new(0, text.len());
+                (Sent { text, values: Vec::new(), version: None, ..sent }, span)
+            }
+            None => (sent, page.span),
+        })
     }
 
     /// One line about what is in front.
@@ -348,10 +370,11 @@ impl ResultsPane {
             slot.running.take_if(|running| running.job == job);
         }
         match event {
-            EventKind::StatementStarted { span } => {
+            EventKind::StatementStarted { span, filled } => {
                 if let Some(outcome) = self.outcome_of(job, sent, cx) {
                     outcome.statements += 1;
                     outcome.started = span;
+                    outcome.filled = filled.map(Into::into);
                 }
             }
             EventKind::ResultStarted { result, .. } => {
@@ -368,7 +391,8 @@ impl ResultsPane {
                 })
                 .detach();
                 if let Some(outcome) = self.outcome_of(job, sent, cx) {
-                    let page = Page { grid, span: outcome.started, end: None, summary: None };
+                    let (span, filled) = (outcome.started, outcome.filled.clone());
+                    let page = Page { grid, span, filled, end: None, summary: None };
                     outcome.pages.push(page);
                     if !outcome.chosen && outcome.front.is_none() {
                         outcome.front = Some(outcome.pages.len() - 1);
@@ -389,8 +413,8 @@ impl ResultsPane {
                     });
                 }
             }
-            EventKind::StatementFinished { span, summary } => {
-                self.statement_finished(job, sent, span, summary, cx);
+            EventKind::StatementFinished { summary, .. } => {
+                self.statement_finished(job, sent, summary, cx);
             }
             // Else nothing has replaced the last results.
             EventKind::Failed(error) if self.has_begun(sent.tab, job) => {
@@ -416,9 +440,8 @@ impl ResultsPane {
                     error => error.to_string(),
                 };
                 if let Some(outcome) = self.outcome_of(job, sent, cx) {
-                    let statement = sent.text.get(outcome.started.range()).unwrap_or_default();
                     outcome.messages.push(Message {
-                        statement: start_of(statement).into(),
+                        statement: start_of(outcome.statement()).into(),
                         text: text.into(),
                         warnings: Vec::new(),
                         failed: Some(position.unwrap_or(outcome.started.start)),
@@ -441,7 +464,6 @@ impl ResultsPane {
         &mut self,
         job: JobId,
         sent: &Sent,
-        span: Span,
         summary: RunSummary,
         cx: &mut Context<Self>,
     ) {
@@ -462,9 +484,8 @@ impl ResultsPane {
         // `outcome` cannot be used while `cx` is, so this looks it up again.
         let Some(outcome) = self.outcome_of(job, sent, cx) else { return };
         outcome.news |= rows.is_empty() || !summary.warnings.is_empty();
-        let statement = sent.text.get(span.range()).unwrap_or_default();
         outcome.messages.push(Message {
-            statement: start_of(statement).into(),
+            statement: start_of(outcome.statement()).into(),
             text: text.into(),
             warnings: summary.warnings,
             failed: None,
@@ -490,6 +511,7 @@ impl ResultsPane {
                 news: false,
                 statements: 0,
                 started: Span::new(0, 0),
+                filled: None,
             };
             if let Some(old) = slot.outcome.replace(new) {
                 free(old, cx);
@@ -902,7 +924,7 @@ impl ResultsPane {
                         .when(message.failed.is_some(), |this| this.text_color(colors.error))
                         .child(message.text.clone()),
                 )
-                .children(message.failed.map(|at| {
+                .children(message.failed.zip(version).map(|(at, version)| {
                     let this = this.clone();
                     let show = TextButton::new("show-error", "Show in Query");
                     div().flex().pt_2().child(show.on_click(move |_, cx| {

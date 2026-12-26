@@ -92,6 +92,7 @@ fn planted_markers_reach_no_file() {
             current_schema: None,
             text: text.into(),
             part: RunPart::All,
+            values: Vec::new(),
             approved: Vec::new(),
         });
         seen += &format!("{events:?}");

@@ -9,6 +9,7 @@ use crate::{
     favorites::FavoriteForm,
     schema_tree::{Closed as DetailsClosed, Details, TreeEvent, relations},
     status::Link,
+    values::ValuesForm,
 };
 
 /// A panel above everything but questions.
@@ -20,6 +21,8 @@ pub enum Sheet {
     Details(Entity<Details>),
     /// The form for a favorite query.
     Favorite(Entity<FavoriteForm>),
+    /// The form for the values of a statement.
+    Values(Entity<ValuesForm>),
 }
 
 impl Workspace {

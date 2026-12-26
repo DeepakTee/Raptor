@@ -13,7 +13,10 @@ use raptor_db::{
     spawn,
     ssh::{SshConfig, SshFiles},
 };
-use raptor_sql::{CompletionRequest, NamedQuery, TokenKind, mysql::MySql, postgres::Postgres};
+use raptor_sql::{
+    CompletionRequest, Language, NamedQuery, Span, TokenKind, ValueHint, mysql::MySql,
+    postgres::Postgres,
+};
 use raptor_store::{
     CacheStore, CatalogSource, FavoriteStore, Folders, HistoryStore, Keychain, Log, MemorySecrets,
     Profile, ProfileStore, RecentStore, ScratchStore, SecretKind, SecretStore, SessionStore,
@@ -22,11 +25,11 @@ use raptor_store::{
 
 use crate::{
     Command, CopyFormat, EventKind, EventStream, Inspection, JobId, PRODUCT_NAME, ProfileId,
-    Request, ResultHandle, RunPart, Secret, Selection, Service, ServiceError, StoredResult, Timing,
+    Request, ResultHandle, Secret, Selection, Service, ServiceError, StoredResult, Timing,
     connection::{Connection, Todo, Work},
     core::{Core, EngineKind, Files, Known},
     jobs::{Progress, Stop, lock, panicked},
-    policy::{self, Circumstances},
+    policy::{self, Asked, Circumstances},
     pool::Pool,
     profiles,
     results::{self, Writer},
@@ -236,10 +239,28 @@ fn files(error: StoreError) -> ServiceError {
 
 impl Core {
     /// What the gate asks about statements.
-    fn circumstances(&self, id: &ProfileId, text: &str, part: RunPart) -> Circumstances {
+    fn circumstances(&self, run: Asked<'_>) -> Circumstances {
         // Without a language nothing can run anyway.
-        let planned = self.language(Some(id)).map(|language| run::plan(&*language, text, part));
-        Circumstances { read_only: self.is_read_only(id), planned: planned.unwrap_or_default() }
+        let planned = self.language(Some(run.profile)).map(|language| {
+            run::plan(&*language, run.text, run.part, run.values, &|statement, place| {
+                self.value_hint(&*language, run.profile, run.schema, statement, place)
+            })
+        });
+        let planned = planned.unwrap_or(Ok(Vec::new()));
+        Circumstances { read_only: self.is_read_only(run.profile), planned }
+    }
+
+    /// What the schema says about the value of a placeholder.
+    pub fn value_hint(
+        &self,
+        language: &dyn Language,
+        profile: &ProfileId,
+        schema: Option<&str>,
+        statement: &str,
+        place: Span,
+    ) -> ValueHint {
+        let catalog = self.catalog(profile).unwrap_or_default();
+        language.value_hint(statement, place, schema, &catalog)
     }
 
     /// The stricter one, if the switch was changed while connected. If there is
@@ -301,8 +322,7 @@ impl Core {
         stop: Stop,
         request: Request,
     ) -> Result<Progress, ServiceError> {
-        policy::check(&request, |profile, text, part| self.circumstances(profile, text, part))
-            .map_err(ServiceError::Refused)?;
+        policy::check(&request, |run| self.circumstances(run)).map_err(ServiceError::Refused)?;
         match request.command {
             Command::File(command) => self.perform_file(job, command)?,
             Command::Cancel { job } => self.jobs.cancel(job),
@@ -441,9 +461,10 @@ impl Core {
                 }
                 self.jobs.emit(job, EventKind::Completed(list));
             }
-            Command::Run { tab, profile, current_schema, text, part, approved } => {
+            Command::Run { tab, profile, current_schema, text, part, values, approved } => {
                 let limits = request.limits;
-                let run = Run { tab, profile, current_schema, text, part, approved, limits };
+                let run =
+                    Run { tab, profile, current_schema, text, part, values, approved, limits };
                 return self.run(job, stop, run);
             }
             Command::CloseSession { tab } => {

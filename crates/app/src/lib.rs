@@ -25,7 +25,9 @@ mod tabs;
 
 pub use self::core::{Dialect, EngineKind, Timing};
 pub use command::{Actor, Command, JobId, ProfileId, Request, ResultHandle, RunPart, TabId};
-pub use event::{CellValue, Event, EventKind, Inspection, Refusal, ServiceError, TabSession};
+pub use event::{
+    CellValue, Event, EventKind, Inspection, NeededValue, Refusal, ServiceError, TabSession,
+};
 pub use favorites::FavoriteProblem;
 pub use files::{
     FileCommand, FileEvent, KeepText, OpenFile, ReadSettings, Restored, SaveProblem, SaveText,
@@ -45,8 +47,9 @@ pub use raptor_db::{
     RunSummary, Stage, StopReason, ValueKind, Warning,
 };
 pub use raptor_sql::{
-    CompletionItem, CompletionList, CompletionTrigger, Diagnostic, DiagnosticKind, ItemKind, Span,
-    StatementFacts, StatementKind, StatementSpan, Token, TokenKind,
+    CompletionItem, CompletionList, CompletionTrigger, Diagnostic, DiagnosticKind, ItemKind,
+    Literal, Span, StatementFacts, StatementKind, StatementSpan, Token, TokenKind, ValueHint,
+    ValueProblem,
 };
 
 pub use raptor_store::{

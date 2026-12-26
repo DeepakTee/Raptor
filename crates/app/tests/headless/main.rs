@@ -52,6 +52,7 @@ impl FrontEnd {
             current_schema: None,
             text: text.into(),
             part: RunPart::All,
+            values: Vec::new(),
             approved: Vec::new(),
         };
         let events = self.ask(command, limits)?;

@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 
 use raptor_app::{
-    Command, CopyFormat, End, EventKind, Limits, ProfileId, Refusal, ResultHandle, RunPart,
-    ServiceError, StopReason, TabId,
+    Command, CopyFormat, End, EventKind, Limits, Literal, NeededValue, ProfileId, Refusal,
+    ResultHandle, RunPart, ServiceError, StopReason, TabId,
 };
 
 use crate::{Problem, connect};
@@ -14,12 +14,15 @@ struct Options {
     uri: Option<String>,
     schema: Option<String>,
     limits: Limits,
+    /// By the names of the placeholders without `:`, `$` or `?`.
+    values: Vec<(String, Literal)>,
     sql: Option<String>,
 }
 
 fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem> {
     let limits = Limits::default();
-    let mut options = Options { profile: None, uri: None, schema: None, limits, sql: None };
+    let mut options =
+        Options { profile: None, uri: None, schema: None, limits, values: Vec::new(), sql: None };
     while let Some(argument) = arguments.next() {
         let mut value =
             || arguments.next().ok_or(Problem::Usage(format!("`{argument}` needs a value.")));
@@ -27,6 +30,15 @@ fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem>
             "--profile" => options.profile = Some(value()?),
             "--uri" => options.uri = Some(value()?),
             "--schema" => options.schema = Some(value()?),
+            "--value" => {
+                let (name, text) = pair(&value()?, "--value")?;
+                options.values.push((name, Literal::Text(text)));
+            }
+            "--number" => {
+                let (name, number) = pair(&value()?, "--number")?;
+                options.values.push((name, Literal::Number(number)));
+            }
+            "--null" => options.values.push((value()?, Literal::Null)),
             "--no-limit" => options.limits.rows = None,
             "--limit" => {
                 let rows = value()?.parse();
@@ -43,6 +55,42 @@ fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem>
     Ok(options)
 }
 
+/// Reads `NAME=VALUE`. Never repeats the value.
+fn pair(argument: &str, option: &str) -> Result<(String, String), Problem> {
+    let found = argument.split_once('=').filter(|(name, _)| !name.is_empty());
+    let (name, value) =
+        found.ok_or_else(|| Problem::Usage(format!("`{option}` needs NAME=VALUE.")))?;
+    Ok((name.to_owned(), value.to_owned()))
+}
+
+/// Finds the value for each placeholder. Every one must be given, and no other.
+fn fit(
+    given: &[(String, Literal)],
+    needed: &[NeededValue],
+) -> Result<Vec<(String, Literal)>, Problem> {
+    let is_for = |name: &str, needed: &NeededValue| needed.name.get(1..) == Some(name);
+    for (at, (name, _)) in given.iter().enumerate() {
+        if !needed.iter().any(|needed| is_for(name, needed)) {
+            return Err(Problem::Usage(format!("The SQL has no placeholder `{name}`.")));
+        }
+        if given[..at].iter().any(|(other, _)| other == name) {
+            return Err(Problem::Usage(format!("There are two values for `{name}`.")));
+        }
+    }
+    let values = needed.iter().map(|needed| {
+        let value = given.iter().find(|(name, _)| is_for(name, needed));
+        value.map(|(_, value)| (needed.name.clone(), value.clone())).ok_or(&*needed.name)
+    });
+    let missing: Vec<_> = values.clone().filter_map(Result::err).collect();
+    if !missing.is_empty() {
+        let missing = missing.join(", ");
+        return Err(Problem::Usage(format!(
+            "Values are missing for {missing}. Give them with --value, --number or --null."
+        )));
+    }
+    Ok(values.filter_map(Result::ok).collect())
+}
+
 pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> Result<(), Problem> {
     let options = read(arguments)?;
     let text = options.sql.ok_or_else(|| Problem::Usage("The SQL is missing.".into()))?;
@@ -54,6 +102,7 @@ pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> R
     };
     let tab = TabId(1);
     let mut approved = Vec::new();
+    let mut values = Vec::new();
     loop {
         // Printed once a statement has ended, in order.
         let results = RefCell::new(Vec::<(ResultHandle, End)>::new());
@@ -63,6 +112,7 @@ pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> R
             current_schema: options.schema.clone(),
             text: text.clone(),
             part: RunPart::All,
+            values: values.clone(),
             approved: approved.clone(),
         };
         let mut failed = None;
@@ -86,10 +136,20 @@ pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> R
             return Err(problem);
         }
         match ended {
-            Ok(()) => break,
-            Err(ServiceError::Refused(Refusal::NeedsConfirmation { spans })) => {
-                let found: Vec<_> =
-                    spans.iter().map(|span| text[span.range()].to_owned()).collect();
+            Ok(()) => {
+                if values.is_empty() && !options.values.is_empty() {
+                    eprintln!("The SQL has no placeholders, so no value was used.");
+                }
+                break;
+            }
+            Err(ServiceError::Refused(Refusal::NeedsValues { values: needed })) => {
+                let found = fit(&options.values, &needed)?;
+                if found == values {
+                    return Err(Problem::Failed("The values do not fit the SQL.".into()));
+                }
+                values = found;
+            }
+            Err(ServiceError::Refused(Refusal::NeedsConfirmation { texts: found, .. })) => {
                 eprintln!("This changes every row of the table:\n{}", found.join("\n"));
                 eprint!("Type `yes` to run it: ");
                 if connect::read_line().ok().is_none_or(|answer| answer.trim() != "yes") {

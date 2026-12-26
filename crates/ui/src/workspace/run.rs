@@ -4,7 +4,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use raptor_app::{
-    CopyFormat, DbError, Limits, Refusal, RunPart, ServiceError, Span, TabId, TabSession,
+    CopyFormat, DbError, Limits, NeededValue, Refusal, RunPart, ServiceError, Span, TabId,
+    TabSession,
 };
 
 use super::*;
@@ -12,6 +13,7 @@ use crate::{
     connections::ConnectionsEvent,
     results::{ResultsEvent, Sent, counted, grouped, start_of},
     status::Link,
+    values::{ValuesEvent, ValuesForm},
 };
 
 /// The limits to choose from.
@@ -85,6 +87,7 @@ impl Workspace {
     pub(super) fn tab_closed(&mut self, tab: TabId, cx: &mut Context<Self>) {
         self.results.update(cx, |results, cx| results.forget(tab, cx));
         self.sessions.remove(&tab);
+        self.values.remove(&tab);
         Backend::send(cx, Command::CloseSession { tab }, |_, _| {});
     }
 
@@ -140,8 +143,9 @@ impl Workspace {
             text: editor.text(cx).into(),
             part,
             limit: self.results.read(cx).limit(),
+            values: Vec::new(),
             approved: Vec::new(),
-            version: editor.version(),
+            version: Some(editor.version()),
         };
         self.send_run(sent, window, cx);
     }
@@ -158,6 +162,7 @@ impl Workspace {
             current_schema: sent.schema.clone(),
             text: sent.text.to_string(),
             part: sent.part,
+            values: sent.values.clone(),
             approved: sent.approved.clone(),
         };
         let limits = Limits { rows: sent.limit, ..Limits::default() };
@@ -185,9 +190,9 @@ impl Workspace {
     ) {
         let editor = self.tabs.read(cx).editor_of(sent.tab).cloned();
         // Places in a text that has changed since would be wrong.
-        let editor = editor.filter(|editor| editor.read(cx).version() == sent.version);
+        let editor = editor.filter(|editor| Some(editor.read(cx).version()) == sent.version);
         match &event {
-            EventKind::StatementStarted { span } => {
+            EventKind::StatementStarted { span, .. } => {
                 if let Some(editor) = &editor {
                     editor.update(cx, |editor, cx| editor.mark(*span, cx));
                 }
@@ -219,8 +224,11 @@ impl Workspace {
         let started = self.results.read(cx).has_begun(sent.tab, job);
         if let EventKind::Failed(error) = &event {
             match error {
-                ServiceError::Refused(Refusal::NeedsConfirmation { spans }) => {
-                    self.ask_to_run(sent.clone(), spans, window, cx);
+                ServiceError::Refused(Refusal::NeedsConfirmation { texts, .. }) => {
+                    self.ask_to_run(sent.clone(), texts, window, cx);
+                }
+                ServiceError::Refused(Refusal::NeedsValues { values }) => {
+                    self.ask_for_values(sent.clone(), values.clone(), window, cx);
                 }
                 ServiceError::Database(DbError { position: Some(at), message, .. }) => {
                     if let Some(editor) = &editor {
@@ -231,7 +239,9 @@ impl Workspace {
             }
             let asked = matches!(
                 error,
-                ServiceError::Refused(Refusal::NeedsConfirmation { .. }) | ServiceError::Cancelled
+                ServiceError::Refused(
+                    Refusal::NeedsConfirmation { .. } | Refusal::NeedsValues { .. }
+                ) | ServiceError::Cancelled
             );
             // The last results stay, because nothing has replaced them.
             if !started && !asked {
@@ -258,12 +268,10 @@ impl Workspace {
     fn ask_to_run(
         &mut self,
         mut sent: Sent,
-        spans: &[Span],
+        texts: &[String],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let texts = spans.iter().filter_map(|span| sent.text.get(span.range()));
-        let texts: Vec<String> = texts.map(Into::into).collect();
         let mut lines: Vec<String> = texts.iter().take(5).map(|text| start_of(text)).collect();
         if texts.len() > lines.len() {
             lines.push(format!("and {} more", texts.len() - lines.len()));
@@ -273,7 +281,7 @@ impl Workspace {
             1 => "This statement changes every row of the table",
             _ => "These statements change every row of their tables",
         };
-        sent.approved = texts;
+        sent.approved = texts.to_vec();
         let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
             Dialog::new(title, ["Cancel", "Run Anyway"], 0, window, cx).details(lines)
         };
@@ -289,6 +297,36 @@ impl Workspace {
             }
         };
         self.ask(dialog, Rc::new(answered), window, cx);
+    }
+
+    /// Opens the form for the values that statements wait for.
+    fn ask_for_values(
+        &mut self,
+        sent: Sent,
+        needed: Vec<NeededValue>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sheet.is_some() {
+            // It may hold something that the user has typed.
+            return self.tell("Close the open form first, then run the statement again.", cx);
+        }
+        self.before_sheet = window.focused(cx);
+        let last = self.values.get(&sent.tab).cloned().unwrap_or_default();
+        let form = cx.new(|cx| ValuesForm::new(needed, &last, window, cx));
+        cx.subscribe_in(&form, window, move |this, _, event, window, cx| {
+            this.close_sheet(window, cx);
+            let ValuesEvent::Given { values, entered } = event else { return };
+            // Nothing runs for a tab that was closed in the meantime.
+            if this.tabs.read(cx).all().get(sent.tab).is_some() {
+                this.values.entry(sent.tab).or_default().extend(entered.iter().cloned());
+                let sent = Sent { values: values.clone(), ..sent.clone() };
+                this.send_run(sent, window, cx);
+            }
+        })
+        .detach();
+        self.sheet = Some(Sheet::Values(form));
+        cx.notify();
     }
 
     /// A cancel has had no effect.
@@ -320,10 +358,10 @@ impl Workspace {
     }
 
     fn load_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Exactly the statement that ran, even if the text has changed since.
         let Some((mut sent, span)) = self.results.read(cx).limited() else {
             return self.tell("The result has no more rows to load.", cx);
         };
-        // Exactly the statement that ran, even if the text has changed since.
         (sent.part, sent.limit) = (RunPart::Selection(span), None);
         let lines = [
             start_of(sent.text.get(span.range()).unwrap_or_default()),

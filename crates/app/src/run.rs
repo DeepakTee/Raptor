@@ -10,12 +10,15 @@ use raptor_db::{
     DbError, ErrorKind, Limits, ResultPart, RowLimitUse, RunId, RunSummary, Session, Statement,
     sleep, spawn, timeout,
 };
-use raptor_sql::{Language, RowLimit, Span, StatementFacts, StatementKind, StatementSpan};
+use raptor_sql::{
+    Filled, Language, Literal, RowLimit, Span, StatementFacts, StatementKind, StatementSpan,
+    ValueHint,
+};
 use raptor_store::{PastEnd, PastRun, Profile};
 
 use crate::{
-    Answer, End, EventKind, JobId, ProfileId, Question, Refusal, RunPart, ServiceError, TabId,
-    TabSession,
+    Answer, End, EventKind, JobId, NeededValue, ProfileId, Question, Refusal, RunPart,
+    ServiceError, TabId, TabSession,
     connection::Connection,
     core::Core,
     jobs::{Progress, Stop, lock, panicked},
@@ -40,6 +43,7 @@ pub(crate) struct Run {
     pub current_schema: Option<String>,
     pub text: String,
     pub part: RunPart,
+    pub values: Vec<(String, Literal)>,
     pub approved: Vec<String>,
     pub limits: Limits,
 }
@@ -51,7 +55,19 @@ pub(crate) struct Planned {
     pub span: Span,
     /// Where the next one starts.
     end: usize,
+    /// What the text with its values can do.
     pub facts: StatementFacts,
+    /// The text with its values, if it has any.
+    filled: Option<Filled>,
+    /// The names and places of its placeholders.
+    waits: Vec<(String, Span)>,
+}
+
+impl Planned {
+    /// What is sent to the server.
+    pub fn text<'a>(&'a self, document: &'a str) -> &'a str {
+        self.filled.as_ref().map_or(&document[self.span.range()], |filled| &filled.text)
+    }
 }
 
 /// The statement that people mean with the cursor at a place, if there is one.
@@ -74,8 +90,15 @@ pub fn statement_at(
     chosen.copied()
 }
 
-/// Finds what to run.
-pub(crate) fn plan(language: &dyn Language, text: &str, part: RunPart) -> Vec<Planned> {
+/// Finds what to run, and puts the values in. `hint` says what fits a place in a
+/// statement.
+pub(crate) fn plan(
+    language: &dyn Language,
+    text: &str,
+    part: RunPart,
+    values: &[(String, Literal)],
+    hint: &dyn Fn(&str, Span) -> ValueHint,
+) -> Result<Vec<Planned>, Refusal> {
     let (offset, inside) = match part {
         RunPart::Selection(span) => (span.start, text.get(span.range()).unwrap_or_default()),
         _ => (0, text),
@@ -84,10 +107,67 @@ pub(crate) fn plan(language: &dyn Language, text: &str, part: RunPart) -> Vec<Pl
     if let RunPart::At(cursor) = part {
         found = statement_at(text, &found, cursor).into_iter().collect();
     }
-    let planned = found.into_iter().map(|statement| Planned {
-        span: Span::new(statement.text.start + offset, statement.text.end + offset),
-        end: statement.extent.end + offset,
-        facts: language.inspect(&inside[statement.text.range()]),
+    let mut needed = Vec::<NeededValue>::new();
+    let mut marks = 0;
+    let mut waiting = Vec::with_capacity(found.len());
+    for statement in &found {
+        let piece = &inside[statement.text.range()];
+        let start = statement.text.start + offset;
+        let mut waits = Vec::new();
+        for place in language.placeholders(piece) {
+            // Each `?` is another value.
+            let name = if place.name == "?" {
+                marks += 1;
+                format!("?{marks}")
+            } else {
+                place.name
+            };
+            let span = Span::new(start + place.span.start, start + place.span.end);
+            let known = needed.iter().position(|value| value.name == name);
+            let at = known.unwrap_or_else(|| {
+                let (name, places) = (name.clone(), Vec::new());
+                needed.push(NeededValue { name, places, hint: ValueHint::default() });
+                needed.len() - 1
+            });
+            needed[at].places.push(span);
+            waits.push((name, span));
+        }
+        waiting.push(waits);
+    }
+    let value = |name: &str| values.iter().find(|(given, _)| given == name).map(|(_, v)| v);
+    // A `?` too many means that the values were given for other places.
+    let more = value(&format!("?{}", marks + 1)).is_some();
+    if !needed.is_empty() && (more || needed.iter().any(|n| value(&n.name).is_none())) {
+        for (statement, waits) in found.iter().zip(&waiting) {
+            let start = statement.text.start + offset;
+            for (name, span) in waits {
+                let place = Span::new(span.start - start, span.end - start);
+                // The first place where something is known.
+                if let Some(value) = needed.iter_mut().find(|value| value.name == *name)
+                    && value.hint == ValueHint::default()
+                {
+                    value.hint = hint(&inside[statement.text.range()], place);
+                }
+            }
+        }
+        return Err(Refusal::NeedsValues { values: needed });
+    }
+    let planned = found.into_iter().zip(waiting).map(|(statement, waits)| {
+        let piece = &inside[statement.text.range()];
+        let given: Vec<_> = waits.iter().filter_map(|(name, _)| value(name).cloned()).collect();
+        let filled = match waits.is_empty() {
+            true => None,
+            false => Some(language.fill(piece, &given).map_err(|(number, problem)| {
+                Refusal::BadValue { name: waits[number].0.clone(), problem }
+            })?),
+        };
+        Ok(Planned {
+            span: Span::new(statement.text.start + offset, statement.text.end + offset),
+            end: statement.extent.end + offset,
+            facts: language.inspect(filled.as_ref().map_or(piece, |filled| &filled.text)),
+            filled,
+            waits,
+        })
     });
     planned.collect()
 }
@@ -268,10 +348,20 @@ impl Work {
             at += 1;
             let now = self.open()?.language.clone();
             if !Arc::ptr_eq(&now, &language) && at < planned.len() {
-                planned = self.plan(&*now, self.run.part)?;
+                let waits = |planned: &[Planned]| {
+                    planned.iter().flat_map(|p| p.waits.clone()).collect::<Vec<_>>()
+                };
+                let before = waits(&planned[at..]);
+                planned = match self.plan(&*now, self.run.part) {
+                    Err(ServiceError::Refused(Refusal::NeedsValues { .. })) => {
+                        return Err(ServiceError::MeaningChanged);
+                    }
+                    planned => planned?,
+                };
                 // It must go on exactly where this one has ended.
                 at = planned.iter().take_while(|p| p.end <= next.end).count();
-                if at == 0 || planned[at - 1].end != next.end {
+                // A value belongs to the place that the user saw.
+                if at == 0 || planned[at - 1].end != next.end || waits(&planned[at..]) != before {
                     return Err(ServiceError::MeaningChanged);
                 }
             }
@@ -286,7 +376,13 @@ impl Work {
 
     /// Finds the statements and asks the gate.
     fn plan(&self, language: &dyn Language, part: RunPart) -> Result<Vec<Planned>, ServiceError> {
-        let planned = plan(language, &self.run.text, part);
+        let profile = &self.run.profile;
+        let schema = self.state.open.as_ref().and_then(|open| open.schema.as_deref());
+        let hint = |statement: &str, place| {
+            self.core.value_hint(language, profile, schema, statement, place)
+        };
+        let planned = plan(language, &self.run.text, part, &self.run.values, &hint)
+            .map_err(ServiceError::Refused)?;
         let read_only = self.core.is_read_only(&self.run.profile)
             || self.state.open.as_ref().is_some_and(|open| open.connection.profile.read_only);
         policy::check_statements(&self.run.text, &planned, read_only, &self.run.approved)
@@ -391,11 +487,13 @@ impl Work {
     /// Runs one statement, and follows what it changes.
     async fn statement(&mut self, planned: &Planned) -> Result<RunSummary, ServiceError> {
         let Planned { span, facts, .. } = *planned;
-        self.core.jobs.emit(self.job, EventKind::StatementStarted { span });
+        let text = planned.text(&self.run.text).to_owned();
+        let filled = planned.filled.is_some().then(|| text.clone());
+        self.core.jobs.emit(self.job, EventKind::StatementStarted { span, filled });
         let transaction = self.open()?.session.in_transaction();
         let schema = self.open()?.schema.clone();
         let (at, clock) = (SystemTime::now(), Instant::now());
-        let result = self.send(span, facts).await;
+        let result = self.send(&text, facts).await;
         if !facts.holds_password {
             let returned = result.as_ref().ok().and_then(|(_, returned)| *returned);
             // The time that the messages show, too.
@@ -411,7 +509,7 @@ impl Work {
                 }
                 _ => PastEnd::Cancelled,
             };
-            self.remember(span, schema, at, took, returned, end);
+            self.remember(&text, schema, at, took, returned, end);
         }
         let result = result.map(|(result, _)| result);
         let open = self.open()?;
@@ -425,7 +523,10 @@ impl Work {
                 } else {
                     self.show();
                 }
-                error.position = error.position.map(|position| position + span.start);
+                error.position = error.position.map(|position| {
+                    let filled = planned.filled.as_ref();
+                    span.start + filled.map_or(position, |filled| filled.original(position))
+                });
                 let cancelled = error.kind == ErrorKind::Cancelled;
                 let database = ServiceError::Database(error);
                 return Err(if cancelled { ServiceError::Cancelled } else { database });
@@ -440,8 +541,7 @@ impl Work {
         self.core.jobs.emit(self.job, event);
         if facts.kind == StatementKind::Ddl {
             let schema = self.open()?.schema.clone();
-            let text = &self.run.text[span.range()];
-            self.core.refresh_changed(&self.run.profile, schema, text);
+            self.core.refresh_changed(&self.run.profile, schema, &text);
         }
         if facts.changes_context {
             self.follow().await?;
@@ -454,7 +554,7 @@ impl Work {
     /// fail, and nothing waits for it.
     fn remember(
         &self,
-        span: Span,
+        statement: &str,
         schema: Option<String>,
         at: SystemTime,
         took: Duration,
@@ -471,7 +571,7 @@ impl Work {
             profile: self.run.profile.0.clone(),
             profile_name: self.connection.profile.name.clone(),
             schema,
-            statement: self.run.text[span.range()].to_owned(),
+            statement: statement.to_owned(),
             end,
             took: milliseconds(took),
             first: returned.map(|returned| milliseconds(returned.first.min(took))),
@@ -514,13 +614,13 @@ impl Work {
     /// if there was a result. Fails if the tab closes.
     async fn send(
         &mut self,
-        span: Span,
+        text: &str,
         facts: StatementFacts,
     ) -> Result<(Result<RunSummary, DbError>, Option<Returned>), ServiceError> {
         let run = RunId(self.core.next_run());
         let statement = Statement {
             run,
-            text: self.run.text[span.range()].to_owned(),
+            text: text.to_owned(),
             row_limit: match facts.row_limit {
                 RowLimit::Applies => RowLimitUse::Cut,
                 RowLimit::Own => RowLimitUse::Ignore,
@@ -634,11 +734,15 @@ mod tests {
 
     use super::*;
 
+    fn plan(text: &str, part: RunPart) -> Vec<Planned> {
+        super::plan(&MySql::default(), text, part, &[], &|_, _| ValueHint::default()).unwrap()
+    }
+
     /// Runs with the cursor at `|`, and returns what would run.
     fn at_cursor(marked: &str) -> Option<String> {
         let cursor = marked.find('|').unwrap();
         let text = marked.replacen('|', "", 1);
-        let planned = plan(&MySql::default(), &text, RunPart::At(cursor));
+        let planned = plan(&text, RunPart::At(cursor));
         assert!(planned.len() <= 1);
         planned.first().map(|p| text[p.span.range()].to_owned())
     }
@@ -675,7 +779,7 @@ mod tests {
         let text = "SELECT 1; SELECT é, 2 FROM t; SELECT 3";
         let run = |from: &str, to: &str| {
             let span = Span::new(text.find(from).unwrap(), text.find(to).unwrap() + to.len());
-            let planned = plan(&MySql::default(), text, RunPart::Selection(span));
+            let planned = plan(text, RunPart::Selection(span));
             planned.iter().map(|p| &text[p.span.range()]).collect::<Vec<_>>()
         };
         assert_eq!(run("SELECT é", "2"), ["SELECT é, 2"]);
@@ -683,7 +787,7 @@ mod tests {
         assert_eq!(run("; SELECT é", ";"), [""; 0]);
         // Half a letter, or beyond the end.
         for span in [Span::new(18, 19), Span::new(0, 999)] {
-            assert_eq!(plan(&MySql::default(), text, RunPart::Selection(span)), []);
+            assert_eq!(plan(text, RunPart::Selection(span)), []);
         }
     }
 }

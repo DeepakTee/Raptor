@@ -2,7 +2,9 @@ use std::{fmt, time::SystemTime};
 
 use raptor_catalog::{CatalogVersion, ObjectDef};
 use raptor_db::{ColumnMeta, DbError, RunSummary};
-use raptor_sql::{CompletionList, Diagnostic, Span, StatementKind, StatementSpan, Token};
+use raptor_sql::{
+    CompletionList, Diagnostic, Span, StatementKind, StatementSpan, Token, ValueHint, ValueProblem,
+};
 use raptor_store::{Favorite, PastRun, Profile};
 use serde::{Deserialize, Serialize};
 
@@ -88,6 +90,8 @@ pub enum EventKind {
     StatementStarted {
         /// Where it is in the text of the command.
         span: Span,
+        /// What was sent, if values were filled in.
+        filled: Option<String>,
     },
     /// A statement has ended well.
     StatementFinished {
@@ -315,6 +319,11 @@ impl fmt::Display for ServiceError {
             Self::Refused(Refusal::NeedsConfirmation { .. }) => {
                 f.write_str("This changes every row of the table.")
             }
+            Self::Refused(Refusal::NeedsValues { values }) => {
+                let names: Vec<_> = values.iter().map(|value| &*value.name).collect();
+                write!(f, "Values are missing for {}.", names.join(", "))
+            }
+            Self::Refused(Refusal::BadValue { name, problem }) => write!(f, "{name}: {problem}"),
             Self::Refused(Refusal::OpenTransaction) => {
                 f.write_str("The tab has an open transaction on another connection.")
             }
@@ -343,8 +352,27 @@ impl fmt::Display for ServiceError {
 
 impl std::error::Error for ServiceError {}
 
+/// A value that statements wait for.
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct NeededValue {
+    /// `:name` or `$1` as it is written, or `?1`, `?2` and so on: each `?` has a
+    /// value of its own.
+    pub name: String,
+    /// Where it is in the text of the command.
+    pub places: Vec<Span>,
+    /// What fits there.
+    pub hint: ValueHint,
+}
+
+impl fmt::Debug for NeededValue {
+    /// Leaves out the name, which comes from the user's SQL (SEC-2).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NeededValue").field("places", &self.places).finish_non_exhaustive()
+    }
+}
+
 /// Why the policy gate said no.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Refusal {
     /// This kind of front end may not ask for it.
     NotAllowed,
@@ -360,8 +388,45 @@ pub enum Refusal {
     NeedsConfirmation {
         /// Where they are in the text of the command.
         spans: Vec<Span>,
+        /// What would run, with the values filled in.
+        texts: Vec<String>,
+    },
+    /// Statements have placeholders. Ask, then send the command again with a value
+    /// for each name (PAR-6).
+    NeedsValues {
+        /// All that are needed, in the order of the text.
+        values: Vec<NeededValue>,
+    },
+    /// A value does not fit.
+    BadValue {
+        /// The name of its placeholder.
+        name: String,
+        /// Why.
+        problem: ValueProblem,
     },
     /// The tab has an open transaction on another profile. Ask, then close its
     /// session.
     OpenTransaction,
+}
+
+impl fmt::Debug for Refusal {
+    /// Leaves out names and SQL (SEC-2).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAllowed => f.write_str("NotAllowed"),
+            Self::ReadOnlyProfile { kind, span } => {
+                f.debug_struct("ReadOnlyProfile").field("kind", kind).field("span", span).finish()
+            }
+            Self::NeedsConfirmation { spans, .. } => {
+                f.debug_struct("NeedsConfirmation").field("spans", spans).finish_non_exhaustive()
+            }
+            Self::NeedsValues { values } => {
+                f.debug_struct("NeedsValues").field("values", values).finish()
+            }
+            Self::BadValue { problem, .. } => {
+                f.debug_struct("BadValue").field("problem", problem).finish_non_exhaustive()
+            }
+            Self::OpenTransaction => f.write_str("OpenTransaction"),
+        }
+    }
 }

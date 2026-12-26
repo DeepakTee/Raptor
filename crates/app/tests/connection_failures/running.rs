@@ -9,6 +9,7 @@ fn command(profile: &Profile, tab: u64, text: &str) -> Command {
         current_schema: None,
         text: text.into(),
         part: RunPart::All,
+        values: Vec::new(),
         approved: Vec::new(),
     }
 }

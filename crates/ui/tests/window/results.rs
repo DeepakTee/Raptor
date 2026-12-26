@@ -40,12 +40,12 @@ fn returning(rows: SampleRows) -> SampleAnswer {
     SampleAnswer { results: vec![rows], summary, ..SampleAnswer::default() }
 }
 
-fn ran(server: &SampleServer) -> Vec<String> {
+pub(crate) fn ran(server: &SampleServer) -> Vec<String> {
     server.with(|state| state.ran.clone())
 }
 
 /// An app with this text in the editor.
-fn with_text(server: &SampleServer, text: &str) -> App {
+pub(crate) fn with_text(server: &SampleServer, text: &str) -> App {
     let mut app = connected(server);
     app.put(text);
     app
@@ -62,7 +62,7 @@ pub(crate) fn showing(rows: usize) -> App {
 }
 
 impl App {
-    fn put(&mut self, text: &str) {
+    pub(crate) fn put(&mut self, text: &str) {
         let editor = self.view.read_with(self.cx, |view, cx| view.editor(cx).unwrap());
         let text = text.to_owned();
         self.cx.update(|window, cx| {
@@ -92,12 +92,12 @@ impl App {
     }
 
     /// Waits until nothing runs in the tab in front.
-    fn over(&mut self) {
+    pub(crate) fn over(&mut self) {
         self.wait("the end of the run", |view, cx| !Self::is_running(view, cx));
         self.draw();
     }
 
-    fn rows(&mut self) -> Option<usize> {
+    pub(crate) fn rows(&mut self) -> Option<usize> {
         self.look(|view, cx| Some(view.results().read(cx).grid()?.read(cx).rows(cx)))
     }
 
@@ -116,7 +116,7 @@ impl App {
         self.look(|view, _| view.status().result.to_string())
     }
 
-    fn messages(&mut self) -> String {
+    pub(crate) fn messages(&mut self) -> String {
         self.look(|view, cx| view.results().read(cx).messages())
     }
 
@@ -132,14 +132,14 @@ impl App {
     }
 
     /// Chooses a command from the palette, as a user without a mouse does.
-    fn command(&mut self, name: &str) {
+    pub(crate) fn command(&mut self, name: &str) {
         self.keys("cmd-shift-p");
         self.type_text(name);
         self.keys("enter");
         self.draw();
     }
 
-    fn asked(&mut self, title: &str) {
+    pub(crate) fn asked(&mut self, title: &str) {
         self.wait("a question", |view, cx| {
             view.dialog().is_some_and(|d| d.read(cx).title().contains(title))
         });

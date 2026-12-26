@@ -505,6 +505,7 @@ fn ddl_refreshes_what_it_names() {
             current_schema: Some("shop".into()),
             text: text.into(),
             part: RunPart::All,
+            values: Vec::new(),
             approved: Vec::new(),
         })
     };

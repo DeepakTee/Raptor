@@ -120,6 +120,7 @@ fn every_command_survives_serialization() {
             current_schema: Some("shop".into()),
             text: "SELECT 1".into(),
             part: RunPart::Selection(Span::new(0, 8)),
+            values: vec![(":a".into(), Literal::Text("x".into()))],
             approved: vec!["DELETE FROM t".into()],
         },
         Command::CloseSession { tab: TabId(1) },
@@ -179,7 +180,7 @@ fn every_event_survives_serialization() {
             ..CompletionList::default()
         }),
         EventKind::Described(Box::new(ObjectDef::new(ObjectKind::View, "v"))),
-        EventKind::StatementStarted { span: Span::new(1, 2) },
+        EventKind::StatementStarted { span: Span::new(1, 2), filled: Some("SELECT 'x'".into()) },
         EventKind::StatementFinished { span: Span::new(1, 2), summary: RunSummary::default() },
         EventKind::SessionChanged {
             tab: TabId(1),
@@ -242,6 +243,7 @@ fn debug_output_holds_no_user_data() {
         current_schema: Some("MARKER".into()),
         text: "SELECT 'MARKER'".into(),
         part: RunPart::All,
+        values: vec![(":MARKER".into(), Literal::Text("MARKER".into()))],
         approved: vec!["MARKER".into()],
     });
     let state = TabSession { current_schema: Some("MARKER".into()), ..TabSession::default() };

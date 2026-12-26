@@ -34,6 +34,7 @@ use crate::{
     status::{Status, status_bar},
     tabs::{TabStrip, TabsEvent},
     theme::{self, ActiveLook as _, SYSTEM},
+    values::Entered,
 };
 
 pub use connect::Sheet;
@@ -87,6 +88,9 @@ pub struct Workspace {
     results: Entity<ResultsPane>,
     /// The database sessions of the tabs.
     sessions: HashMap<TabId, TabSession>,
+    /// The last values that each tab was given for placeholders. Never written
+    /// anywhere (PAR-9).
+    values: HashMap<TabId, HashMap<String, Entered>>,
     /// The app is about to end, or asks whether it may.
     leaving: bool,
     columns: Entity<ResizableState>,
@@ -186,6 +190,7 @@ impl Workspace {
             before_sheet: None,
             results,
             sessions: HashMap::new(),
+            values: HashMap::new(),
             leaving: false,
             columns,
             halves,
@@ -793,6 +798,7 @@ impl Render for Workspace {
                     Sheet::Form(form) => form.into_any_element(),
                     Sheet::Details(details) => details.into_any_element(),
                     Sheet::Favorite(form) => form.into_any_element(),
+                    Sheet::Values(form) => form.into_any_element(),
                 };
                 this.child(
                     deferred(
