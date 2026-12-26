@@ -19,8 +19,8 @@ use crate::{
 /// The limits to choose from.
 const ROW_LIMITS: [u64; 5] = [100, 500, 1000, 10_000, 100_000];
 
-/// The formats to copy in, and whether they begin with the columns' names.
-const COPY_FORMATS: [(&str, CopyFormat, bool); 7] = [
+/// The formats to copy and export in, and whether they begin with the columns' names.
+const FORMATS: [(&str, CopyFormat, bool); 7] = [
     ("CSV with column names", CopyFormat::Csv, true),
     ("CSV without column names", CopyFormat::Csv, false),
     ("TSV with column names", CopyFormat::Tabs, true),
@@ -42,6 +42,9 @@ impl Workspace {
             cx.observe(results, |this, _, cx| this.show_run(cx)),
             cx.subscribe_in(results, window, |this, _, event, window, cx| match event {
                 ResultsEvent::Tell(text) => this.tell(text.clone(), cx),
+                ResultsEvent::Open { text, profile, schema } => {
+                    this.open_on(text.to_string(), profile, schema.clone(), window, cx);
+                }
                 ResultsEvent::Show { at, version } => {
                     this.focus_editor(window, cx);
                     let Some(editor) = this.editor(cx) else { return };
@@ -554,7 +557,7 @@ impl Workspace {
             None => (grid.rows(cx) as u64, grid.result().columns().len()),
         };
         let size = format!("{}, {}", counted(rows, "row"), counted(columns as u64, "column"));
-        let mut formats = COPY_FORMATS;
+        let mut formats = FORMATS;
         // The last choice comes first, so that Enter repeats it.
         formats.sort_by_key(|(_, format, names)| results.last_copy() != Some((*format, *names)));
         let pane = self.results.clone();
@@ -570,6 +573,30 @@ impl Workspace {
             None if grid.is_filtered(cx) => "Copy the rows that are shown as",
             None => "Copy the whole result as",
         };
+        self.pick(hint, "There is no such format.", items.collect(), window, cx);
+    }
+
+    /// Asks for a format, and then for the file.
+    fn choose_export(&mut self, _: &ExportAs, window: &mut Window, cx: &mut Context<Self>) {
+        let results = self.results.read(cx);
+        let Some(front) = results.grid().cloned() else {
+            return self.tell("There is no result to export.", cx);
+        };
+        let grid = front.read(cx);
+        let size = counted(grid.rows(cx) as u64, "row");
+        let hint = match grid.is_filtered(cx) {
+            true => "Export the rows that are shown as",
+            false => "Export the result as",
+        };
+        let mut formats = FORMATS;
+        formats.sort_by_key(|(_, format, names)| results.last_export() != Some((*format, *names)));
+        let pane = self.results.clone();
+        let items = formats.into_iter().map(|(name, format, names)| {
+            let (pane, front) = (pane.clone(), front.clone());
+            Item::new(name, size.clone(), move |window, cx| {
+                pane.update(cx, |pane, cx| pane.export_as(&front, format, names, window, cx));
+            })
+        });
         self.pick(hint, "There is no such format.", items.collect(), window, cx);
     }
 
@@ -595,6 +622,7 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &CancelQuery, window, cx| this.cancel_run(window, cx)))
             .on_action(cx.listener(Self::choose_limit))
+            .on_action(cx.listener(Self::choose_export))
             .on_action(cx.listener(|this, _: &CopyAs, window, cx| {
                 this.choose_format(false, window, cx);
             }))

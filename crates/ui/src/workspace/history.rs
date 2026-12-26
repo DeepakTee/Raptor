@@ -76,10 +76,21 @@ impl Workspace {
     /// it (RUN-7).
     fn use_again(&mut self, run: &PastRun, window: &mut Window, cx: &mut Context<Self>) {
         let id = ProfileId(run.profile.clone());
-        let exists = self.connections.read(cx).get(&id).is_some();
+        self.open_on(run.statement.clone(), &id, run.schema.clone(), window, cx);
+    }
+
+    /// Opens a statement in a new tab, on a connection if that still exists.
+    pub(super) fn open_on(
+        &mut self,
+        text: String,
+        profile: &ProfileId,
+        schema: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let exists = self.connections.read(cx).get(profile).is_some();
         let (profile, schema) =
-            if exists { (Some(id), run.schema.clone()) } else { self.front_source(cx) };
-        let text = run.statement.clone();
+            if exists { (Some(profile.clone()), schema) } else { self.front_source(cx) };
         self.tabs.update(cx, |tabs, cx| {
             tabs.act(window, cx, |tabs, _, _| tabs.new_tab_with(text, profile, schema));
         });

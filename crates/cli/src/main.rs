@@ -24,10 +24,12 @@ Commands:
       Prints what the name at the `|` stands for: a table, column or routine, or
       the line and column where the SQL introduces it. SOURCE is as for `complete`.
   run (--profile NAME | --uri URI) [--schema NAME] [--limit ROWS | --no-limit]
-      [--value NAME=TEXT | --number NAME=NUMBER | --null NAME]... SQL
-      Runs statements until one fails, and prints their rows as CSV. Shows at
-      most 500 rows of each unless told otherwise. Asks before it changes every
-      row of a table.
+      [--value NAME=TEXT | --number NAME=NUMBER | --null NAME]...
+      [--format csv|tsv|json|markdown|insert] [--no-names] SQL
+      Runs statements until one fails, and prints their rows, as CSV unless told
+      otherwise. --no-names leaves out the line with the names in CSV and TSV.
+      Shows at most 500 rows of each unless told otherwise. Asks before it
+      changes every row of a table.
       SQL can hold placeholders: `:name`, and `?` in MySQL or `$1` in PostgreSQL.
       Each needs a value. NAME is without the `:`, or the number of the `$1` or
       `?`. Other programs can see arguments, and the shell and the query history

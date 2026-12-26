@@ -382,3 +382,31 @@ fn a_plan_is_printed_and_nothing_runs() {
         }
     }
 }
+
+#[test]
+fn rows_are_printed_in_a_format_to_choose() {
+    let mysql = home(&profile("127.0.0.1", lab::port("MYSQL84"), ""));
+    let postgres = home(&postgres_profile("localhost", lab::port("PG14"), ""));
+    let print = |home: &TempDir, sql: &str, options: &[&str]| {
+        let arguments = [&["run", "--profile", "Lab"], options, &[sql]].concat();
+        output(home.path(), &[lab::APP.1], &arguments).1
+    };
+    let sql = "SELECT 1 AS id, NULL AS note";
+    assert_eq!(print(&mysql, sql, &["--format", "tsv"]), "id\tnote\n1\t\n");
+    assert_eq!(print(&mysql, sql, &["--no-names"]), "1,\n");
+    assert_eq!(
+        print(&postgres, sql, &["--format", "json"]),
+        "[\n  {\"id\": 1, \"note\": null}\n]\n"
+    );
+    // Names and bytes as the server of the rows writes them.
+    let insert = ["--format", "insert"];
+    assert_eq!(
+        print(&mysql, "SELECT x'00FF' AS `two words`", &insert),
+        "INSERT INTO table_name (`two words`) VALUES\n  (X'00FF');\n"
+    );
+    let sql = "SELECT '\\x00ff'::bytea AS \"two words\"";
+    let expected = "INSERT INTO table_name (\"two words\") VALUES\n  (E'\\\\x00ff'::bytea);\n";
+    assert_eq!(print(&postgres, sql, &insert), expected);
+    let wrong = ["run", "--profile", "Lab", "--format", "xml", "SELECT 1"];
+    assert!(output(mysql.path(), &[], &wrong).2.contains("one of csv, tsv"));
+}

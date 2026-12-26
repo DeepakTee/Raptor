@@ -273,6 +273,16 @@ pub enum Command {
     CloseResult {
         /// The result.
         result: ResultHandle,
+        /// Leave it alone if it is pinned. For making room for the next run (PIN-1).
+        unless_pinned: bool,
+    },
+    /// Keep a result when its tab runs something else, or no longer. It counts
+    /// toward the memory limit like any other (PIN-1).
+    PinResult {
+        /// The result.
+        result: ResultHandle,
+        /// Whether to keep it.
+        pinned: bool,
     },
     /// Sort the rows that a result holds now, or go back to the server's order. The
     /// answer is `Arranged`.
@@ -310,7 +320,8 @@ pub enum Command {
         /// CSV, because the other formats always have the names.
         names: bool,
     },
-    /// Write the rows that a result shows to a CSV file.
+    /// Write the rows that a result shows to a file, with the same bytes as for the
+    /// clipboard (OUT-1).
     ExportResult {
         /// The result.
         result: ResultHandle,
@@ -319,6 +330,10 @@ pub enum Command {
         /// The view that the user sees, as in [`Selection`]. `None` takes the one of
         /// now.
         view: Option<u64>,
+        /// How to write them.
+        format: CopyFormat,
+        /// As for [`CopyResult`](Self::CopyResult).
+        names: bool,
     },
 }
 
@@ -369,6 +384,7 @@ impl fmt::Debug for Command {
             Self::DeleteFavorite { .. } => "DeleteFavorite",
             Self::FetchRows { .. } => "FetchRows",
             Self::CloseResult { .. } => "CloseResult",
+            Self::PinResult { .. } => "PinResult",
             Self::SortResult { .. } => "SortResult",
             Self::SearchResult { .. } => "SearchResult",
             Self::FilterResult { .. } => "FilterResult",

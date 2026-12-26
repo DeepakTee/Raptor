@@ -32,7 +32,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 | `Capabilities` | Gets `explain` and `guards_every_plan`; later `edit_rows` and `design_tables` | M6, M10, M11 |
 | `ColumnMeta`, `Session` | `ColumnMeta` gets `origin`: the schema, table and column name, or the server's numbers for them. `Session` gets `origins`, which looks them up | M7, M10 |
 | `Language` | Gets `row_source`, which checks an origin against the text | M7, M10 |
-| `Command::ExportResult` | Gets `format` and `names`, like `CopyResult` | M7 |
+| `Command` | `ExportResult` gets `format` and `names`, like `CopyResult`. New is `PinResult`, and `CloseResult` gets `unless_pinned` | M7 |
 | `Actor` | Gets `Agent` | M9 |
 
 - **CTR-1:** A new `Command` also needs its name in the `Debug` output, which must not show SQL or values (SEC-2).
@@ -90,7 +90,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 
 - **OUT-1:** Clipboard and file use the same writers in `app/src/results/copy.rs`. Files are written in pieces, never built in memory.
 - **OUT-2:** Write beside the target, then rename. A failed export leaves the older file as it was.
-- **PIN-1:** A pin belongs to `app`: closing results for the next run skips pinned handles. The caps of RES-2 count them.
+- **PIN-1:** A pin belongs to `app`: closing results for the next run (`CloseResult` with `unless_pinned`) skips pinned handles. `PinResult` takes effect when it is sent, because the next run may come right behind it. The caps of RES-2 count them.
 - **PIN-2:** At the cap, the message names the pinned results as something the user can close.
 - **ORG-1:** The origin of a column comes from the protocol, not from reading the query. MySQL sends schema, table and column names. PostgreSQL sends the number of a table and column, which must be looked up. Do that when it is needed, not for every result.
 - **ORG-2:** No origin, no feature. Expressions, unions and views have none, or name the view.

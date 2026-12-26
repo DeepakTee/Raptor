@@ -17,6 +17,9 @@ struct Options {
     /// By the names of the placeholders without `:`, `$` or `?`.
     values: Vec<(String, Literal)>,
     sql: Option<String>,
+    /// How to print rows, and whether CSV and TSV begin with the names.
+    format: CopyFormat,
+    names: bool,
     /// Really run the statement that is explained.
     measured: bool,
     /// Print the server's own answer.
@@ -32,6 +35,8 @@ fn read(mut arguments: impl Iterator<Item = String>, explains: bool) -> Result<O
         limits,
         values: Vec::new(),
         sql: None,
+        format: CopyFormat::Csv,
+        names: true,
         measured: false,
         text: false,
     };
@@ -53,6 +58,20 @@ fn read(mut arguments: impl Iterator<Item = String>, explains: bool) -> Result<O
             "--null" => options.values.push((value()?, Literal::Null)),
             "--run" if explains => options.measured = true,
             "--text" if explains => options.text = true,
+            "--no-names" if !explains => options.names = false,
+            "--format" if !explains => {
+                options.format = match value()?.as_str() {
+                    "csv" => CopyFormat::Csv,
+                    "tsv" => CopyFormat::Tabs,
+                    "json" => CopyFormat::Json,
+                    "markdown" => CopyFormat::Markdown,
+                    "insert" => CopyFormat::Insert,
+                    _ => {
+                        let text = "`--format` is one of csv, tsv, json, markdown and insert.";
+                        return Err(Problem::Usage(text.into()));
+                    }
+                };
+            }
             "--no-limit" if !explains => options.limits.rows = None,
             "--limit" if !explains => {
                 let rows = value()?.parse();
@@ -119,7 +138,7 @@ pub fn run(
         (None, Some(uri)) => connect::from_uri(&service, &uri)?,
         _ => return Err(Problem::Usage("Choose one of --profile and --uri.".into())),
     };
-    let tab = TabId(1);
+    let (tab, format) = (TabId(1), (options.format, options.names));
     let mut approved = Vec::new();
     let mut values = Vec::new();
     loop {
@@ -164,7 +183,7 @@ pub fn run(
                 if shown.is_empty() {
                     eprintln!("{} rows changed.", summary.affected_rows);
                 }
-                failed = failed.take().or(print(&service, &shown).err());
+                failed = failed.take().or(print(&service, &shown, format).err());
                 for warning in summary.warnings {
                     eprintln!("Warning {}: {}", warning.code, warning.message);
                 }
@@ -172,7 +191,7 @@ pub fn run(
             _ => {}
         })?;
         // What came before the error.
-        print(&service, &results.take())?;
+        print(&service, &results.take(), format)?;
         if let Some(problem) = failed {
             return Err(problem);
         }
@@ -219,10 +238,10 @@ pub fn run(
 fn print(
     service: &dyn raptor_app::Service,
     results: &[(ResultHandle, End)],
+    (format, names): (CopyFormat, bool),
 ) -> Result<(), Problem> {
     for (result, end) in results {
-        let format = CopyFormat::Csv;
-        let copy = Command::CopyResult { result: *result, selection: None, format, names: true };
+        let copy = Command::CopyResult { result: *result, selection: None, format, names };
         connect::perform(service, copy, |event| {
             if let EventKind::Copied(text) = event {
                 print!("{text}");
@@ -233,7 +252,11 @@ fn print(
             End::Done(StopReason::RowLimit) => eprintln!("There are more rows."),
             _ => eprintln!("The result is incomplete."),
         }
-        connect::perform(service, Command::CloseResult { result: *result }, |_| {})?;
+        connect::perform(
+            service,
+            Command::CloseResult { result: *result, unless_pinned: false },
+            |_| {},
+        )?;
     }
     Ok(())
 }

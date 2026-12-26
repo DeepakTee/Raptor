@@ -7,6 +7,7 @@ use super::*;
 use crate::{
     connections::{ConnectionForm, Connections, ConnectionsEvent, FormEvent},
     favorites::FavoriteForm,
+    results::{counted, sized},
     schema_tree::{Closed as DetailsClosed, Details, TreeEvent, relations},
     status::Link,
     values::ValuesForm,
@@ -161,6 +162,7 @@ impl Workspace {
         let name = self.connections.read(cx).of_job(job).map(|profile| profile.name.clone());
         let name = name.map(|name| format!("Connection: {name}"));
         let asked = question.clone();
+        let pinned = self.results.read(cx).pinned(cx);
         let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| match asked {
             Question::HostKey { message, fingerprint } => {
                 // Nothing stands out, and Enter does no harm.
@@ -177,8 +179,18 @@ impl Workspace {
                 let title = "The open results take a lot of memory";
                 let taken = format!("Together they take {} MB.", bytes / (1024 * 1024));
                 let advice = "Close results that you no longer need, or let this one take more.";
+                let mut lines = vec![taken, advice.to_owned()];
+                if !pinned.is_empty() {
+                    let bytes: u64 = pinned.iter().map(|(_, bytes)| bytes).sum();
+                    let count = counted(pinned.len() as u64, "pinned result");
+                    let verb = if pinned.len() == 1 { "takes" } else { "take" };
+                    lines
+                        .push(format!("{count} {verb} {} of it, and can be closed:", sized(bytes)));
+                    let named = pinned.iter().take(3);
+                    lines.extend(named.map(|(start, bytes)| format!("{}: {start}", sized(*bytes))));
+                }
                 Dialog::new(title, ["Stop the Query", "Use More Memory"], 1, window, cx)
-                    .details([taken, advice.into()])
+                    .details(lines)
             }
             Question::Secret(kind) => {
                 let title = match kind {

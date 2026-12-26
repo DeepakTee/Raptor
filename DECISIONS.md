@@ -233,6 +233,14 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 187. **Before an origin is used, MySQL is asked whether the table is a temporary one** (`SHOW CREATE TABLE`), in the session of the tab. The protocol sends the same for a temporary table and for the one that it hides. If the server does not answer, there is no origin.
 188. **Columns of one table may show different rows of it**, as in a join with itself. PostgreSQL does not say so. Where several columns must belong to one row, the statement must read the table only once.
 
+### Export and pins
+
+189. **A result knows its statement and how its server reads SQL.** So `INSERT` statements quote names, texts and bytes for the server that the rows are from. Before, they were always written for MySQL, also for rows from PostgreSQL.
+190. **"Export As…" replaces "Export as CSV…"**, and asks for the format first, like "Copy As…". The format chosen last comes first, and copying and exporting each remember their own.
+191. **Pins stand before the results of the last run**, and their tabs show the time of their run. A result that is no longer pinned stays until the next run, so unpinning never makes something vanish.
+192. **The command-line tool prints rows in every format** (`run --format`, `--no-names`). It has no pins, because it prints a result and forgets it (CTR-3).
+193. **`jiff` tells the time on a clock.** It is the version that `gpui-kit` already uses, so no crate is new.
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.

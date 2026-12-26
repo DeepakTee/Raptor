@@ -691,3 +691,162 @@ fn a_statement_from_the_history_opens_in_a_new_tab() {
     app.wait("the history", |view, _| view.picker().is_some());
     assert_eq!(app.labels(), [""; 0]);
 }
+
+impl App {
+    fn caption(&mut self) -> Option<(String, String)> {
+        let caption = self.look(|view, cx| view.results().read(cx).caption(cx));
+        caption.map(|(when, statement)| (when.to_string(), statement.to_string()))
+    }
+
+    fn results(&mut self) -> usize {
+        self.look(|view, cx| view.results().read(cx).count())
+    }
+
+    fn run(&mut self, text: &str) {
+        self.put(text);
+        self.keys("cmd-enter");
+        self.over();
+    }
+}
+
+#[test]
+fn a_pinned_result_stays_beside_the_next_one() {
+    let server = SampleServer::default();
+    answers(&server, "SELECT 1", returning(orders(1)));
+    answers(&server, "SELECT 2", returning(orders(2)));
+    let mut app = with_text(&server, "SELECT 1");
+    app.run("SELECT 1");
+    assert_eq!(app.caption(), None);
+    app.keys("cmd-3 down");
+    app.command("sort by column");
+    app.settle();
+    app.keys("cmd-alt-p");
+    let (when, statement) = app.caption().unwrap();
+    assert!(when.starts_with("Pinned, run at "), "{when}");
+    assert_eq!(statement, "SELECT 1");
+
+    app.run("SELECT 2");
+    assert_eq!((app.results(), app.rows(), app.caption()), (2, Some(2), None), "the new one");
+    app.keys("cmd-alt-[");
+    assert_eq!((app.rows(), app.sentence()), (Some(1), "1 row, 12 ms".into()));
+    assert_eq!(app.caption().unwrap().1, "SELECT 1");
+    let sorted = |view: &Workspace, cx: &gpui_kit::App| {
+        view.results().read(cx).grid().unwrap().read(cx).sort(cx).is_some()
+    };
+    assert!(app.look(sorted), "with its order");
+
+    // A run without rows, one that fails and one that never begins leave it alone.
+    app.run("UPDATE orders SET a = 1 WHERE b");
+    assert_eq!((app.results(), app.rows()), (1, None), "its message is in front");
+    let error = DbError::new(Stage::Statement, "no");
+    answers(&server, "SELECT no", SampleAnswer { error: Some(error), ..SampleAnswer::default() });
+    app.run("SELECT no");
+    assert_eq!((app.results(), app.rows()), (1, None));
+    app.run("-- nothing");
+    assert_eq!(app.results(), 1);
+
+    // No longer pinned, it stays until the next run.
+    app.keys("cmd-alt-]");
+    assert_eq!(app.rows(), Some(1));
+    app.keys("cmd-alt-p");
+    assert!(app.caption().unwrap().0.starts_with("Run at "), "it is still not the last run");
+    app.run("SELECT 2");
+    assert_eq!((app.results(), app.rows()), (1, Some(2)));
+}
+
+#[test]
+fn pins_end_with_their_tab_or_when_they_are_closed() {
+    let mut app = showing(3);
+    let service = app.cx.update(|_, cx| Backend::service(cx));
+    let handle = |app: &mut App| {
+        app.look(|view, cx| view.results().read(cx).grid().unwrap().read(cx).handle())
+    };
+    let first = handle(&mut app);
+    app.keys("cmd-alt-p");
+    app.run(QUERY);
+    let second = handle(&mut app);
+    app.keys("cmd-alt-p");
+    app.run(QUERY);
+    assert_eq!(app.results(), 3);
+    assert_eq!(app.look(|view, cx| view.results().read(cx).pinned(cx).len()), 2);
+    app.keys("cmd-3 cmd-alt-]");
+    assert_eq!(handle(&mut app), first, "pins come first, the oldest before the others");
+    app.command("close result");
+    app.settle();
+    assert_eq!(app.results(), 2);
+    assert!(service.result(first).is_none());
+    assert!(service.result(second).is_some());
+    app.keys("cmd-w");
+    app.settle();
+    assert!(service.result(second).is_none());
+}
+
+#[test]
+fn the_question_about_memory_names_the_pins() {
+    let server = SampleServer::default();
+    let root = tempfile::tempdir().unwrap();
+    let mut setup = server.setup(root.path()).unwrap();
+    setup.timing.results = 100_000;
+    answers(&server, "SELECT * FROM big", returning(orders(400)));
+    answers(&server, "SELECT more", returning(orders(400)));
+    let mut app = start_with(root, setup);
+    let id = save(&mut app, "local-dev");
+    app.view.update(app.cx, |view, cx| view.choose(id, cx));
+    app.wait_for(&Link::On);
+    app.run("SELECT * FROM big");
+    let asked = |view: &Workspace, _: &gpui_kit::App| view.dialog().is_some();
+    while !app.look(asked) {
+        app.keys("cmd-alt-p");
+        app.put("SELECT more");
+        app.keys("cmd-enter");
+        app.wait("the end or a question", move |view, cx| {
+            asked(view, cx) || !App::is_running(view, cx)
+        });
+        app.draw();
+    }
+    let before = app.look(|view, cx| view.results().read(cx).pinned(cx).len());
+    let lines = app.look(|view, cx| view.dialog().unwrap().read(cx).lines().join("\n"));
+    assert!(lines.contains("pinned result") && lines.contains("SELECT more"), "{lines}");
+    app.keys("enter");
+    app.over();
+    let after = app.look(|view, cx| view.results().read(cx).pinned(cx).len());
+    assert_eq!(before, after, "nothing is freed without asking");
+}
+
+#[test]
+fn a_result_is_exported_in_a_format_to_choose() {
+    let mut app = showing(2);
+    let folder = tempfile::tempdir().unwrap();
+    for (choice, name, start) in [
+        ("json", "result.json", "[\n  {\"id\": 2"),
+        ("tsv without", "result.tsv", "2\tExample 0\t\n"),
+        ("insert", "result.sql", "INSERT INTO orders (id, name, note) VALUES\n"),
+    ] {
+        app.command("export as");
+        app.wait("the formats", |view, _| view.picker().is_some());
+        app.type_text(choice);
+        app.keys("enter");
+        assert!(app.cx.did_prompt_for_new_path());
+        let path = folder.path().join(name);
+        let chosen = path.clone();
+        app.cx.simulate_new_path_selection(move |_| Some(chosen));
+        app.settle();
+        app.wait("the file", move |_, _| path.exists());
+        let text = std::fs::read_to_string(folder.path().join(name)).unwrap();
+        assert!(text.starts_with(start), "{text}");
+        assert_eq!(app.told().unwrap(), format!("2 rows written to {name}."));
+    }
+    app.command("export as");
+    app.wait("the formats", |view, _| view.picker().is_some());
+    assert_eq!(app.labels()[0], "INSERT statements", "the last one comes first");
+}
+
+#[test]
+fn the_statement_of_a_result_opens_in_a_tab() {
+    let mut app = showing(2);
+    app.put("something else");
+    app.command("open statement of result");
+    app.wait("the tab", |view, cx| view.tabs().read(cx).titles().len() == 2);
+    app.draw();
+    assert_eq!(app.text(), QUERY);
+}

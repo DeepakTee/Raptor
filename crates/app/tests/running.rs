@@ -40,6 +40,15 @@ fn rows(count: usize) -> SampleRows {
     SampleRows::new(&columns, (0..count).map(row).collect())
 }
 
+fn csv(result: ResultHandle, path: &std::path::Path, view: Option<u64>) -> Command {
+    let (path, format) = (path.to_owned(), CopyFormat::Csv);
+    Command::ExportResult { result, path, view, format, names: true }
+}
+
+fn close(result: ResultHandle) -> Command {
+    Command::CloseResult { result, unless_pinned: false }
+}
+
 impl App {
     fn save(&self) {
         let secrets = vec![(SecretKind::DatabasePassword, "".into())];
@@ -459,7 +468,11 @@ fn full_memory_asks_and_frees_nothing() {
         loop {
             let event = app.next();
             match event.kind {
-                EventKind::ResultStarted { result, .. } => kept.push(result),
+                EventKind::ResultStarted { result, .. } => {
+                    // Pinned ones count, too.
+                    app.send(Command::PinResult { result, pinned: kept.len() % 2 == 0 });
+                    kept.push(result);
+                }
                 EventKind::Asked(Question::ResultsFull { bytes }) => {
                     assert!(bytes >= 100_000);
                     asked = true;
@@ -495,16 +508,64 @@ fn results_are_sorted_copied_exported_and_closed() {
     let expected = "INSERT INTO orders (id, name) VALUES\n  (499, NULL),\n  (498, 'name 498');\n";
     assert_eq!(app.all(copy)[0], EventKind::Copied(expected.into()));
     let path = app.folder.path().join("out.csv");
-    let events = app.all(Command::ExportResult { result, path: path.clone(), view: None });
+    let events = app.all(csv(result, &path, None));
     assert_eq!(events[0], EventKind::Exported { rows: 500, hidden: 0, complete: false });
     let text = std::fs::read_to_string(path).unwrap();
     assert!(text.starts_with("id,name\n499,\n498,name 498\n"), "{}", &text[..40]);
     let missing = app.folder.path().join("missing/out.csv");
-    let events = app.all(Command::ExportResult { result, path: missing, view: None });
+    let events = app.all(csv(result, &missing, None));
     assert!(matches!(error(&events), ServiceError::Files(_)));
-    app.all(Command::CloseResult { result });
+    app.all(close(result));
     let gone = app.all(Command::FetchRows { result, start: 0, count: 1 });
     assert_eq!(error(&gone), &ServiceError::NotFound);
+}
+
+#[test]
+fn every_format_can_be_exported() {
+    let app = app();
+    app.answers("SELECT 1", SampleAnswer { results: vec![rows(20)], ..Default::default() });
+    let result = results(&app.run("SELECT 1"))[0];
+    let path = app.folder.path().join("out");
+    let formats = [
+        CopyFormat::Csv,
+        CopyFormat::Tabs,
+        CopyFormat::Json,
+        CopyFormat::Markdown,
+        CopyFormat::Insert,
+    ];
+    for (format, names) in formats.into_iter().flat_map(|f| [(f, true), (f, false)]) {
+        let copy = Command::CopyResult { result, selection: None, format, names };
+        let EventKind::Copied(copied) = app.all(copy).remove(0) else { panic!("no copy") };
+        let export =
+            Command::ExportResult { result, path: path.clone(), view: None, format, names };
+        let expected = EventKind::Exported { rows: 20, hidden: 0, complete: true };
+        assert_eq!(app.all(export)[0], expected);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), copied, "{format:?} {names}");
+    }
+}
+
+#[test]
+fn a_pinned_result_stays_until_somebody_closes_it() {
+    let app = app();
+    app.answers("SELECT 1", SampleAnswer { results: vec![rows(3)], ..Default::default() });
+    let result = results(&app.run("SELECT 1"))[0];
+    let stored = app.service.result(result).unwrap();
+    assert_eq!(stored.statement(), "SELECT 1");
+    let making_room = || app.all(Command::CloseResult { result, unless_pinned: true });
+    // Even if that comes right behind it.
+    app.send(Command::PinResult { result, pinned: true });
+    making_room();
+    assert!(app.service.result(result).is_some_and(|stored| stored.is_pinned()));
+    app.all(Command::PinResult { result, pinned: false });
+    making_room();
+    assert!(app.service.result(result).is_none());
+    let gone = app.all(Command::PinResult { result, pinned: true });
+    assert_eq!(error(&gone), &ServiceError::NotFound);
+
+    let result = results(&app.run("SELECT 1"))[0];
+    app.all(Command::PinResult { result, pinned: true });
+    app.all(close(result));
+    assert!(app.service.result(result).is_none(), "the user may close it");
 }
 
 #[test]
@@ -525,7 +586,7 @@ fn results_are_searched_and_filtered() {
     let EventKind::Copied(copied) = &app.all(copy)[0] else { panic!("no copy") };
     assert_eq!(copied.lines().count(), 5, "takes what is shown");
     let path = app.folder.path().join("out.csv");
-    let export = |view| Command::ExportResult { result, path: path.clone(), view };
+    let export = |view| csv(result, &path, view);
     assert_eq!(error(&app.all(export(Some(0)))), &ServiceError::Rearranged);
     assert!(!path.exists());
     let expected = EventKind::Exported { rows: 5, hidden: 495, complete: false };

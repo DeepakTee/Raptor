@@ -161,8 +161,12 @@ entries! {
     CopyCsv, "Copy as CSV", Query, [];
     /// Copies the selected cells as statements.
     CopyInsert, "Copy as INSERT", Query, [];
-    /// Writes the result to a file.
-    ExportCsv, "Export as CSV…", Query, [];
+    /// Writes the result to a file in a format to choose.
+    ExportAs, "Export As…", Query, [];
+    /// Keeps the result when the next statement runs, or no longer.
+    PinResult, "Pin or Unpin Result", Query, ["cmd-alt-p"];
+    /// Opens the statement of the result in a new tab.
+    OpenStatement, "Open Statement of Result", Query, [];
     /// Frees the memory of the result.
     CloseResult, "Close Result", Query, [];
 
@@ -318,6 +322,7 @@ mod tests {
             ("Show Completion", "ctrl-space"),
             ("Show Completion", "alt-escape"),
             ("Go to Definition", "f12"),
+            ("Pin or Unpin Result", "cmd-alt-p"),
             ("New Tab", "cmd-t"),
             ("Close Tab", "cmd-w"),
             ("Reopen Closed Tab", "cmd-shift-t"),

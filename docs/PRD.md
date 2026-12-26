@@ -31,7 +31,7 @@ Version 1 covers connecting, browsing the schema, writing SQL and reading result
 | Connection | Connection form, optional JDBC URI, TLS, SSH tunnel, saved profiles | Cloud IAM login, SSH one-time codes, multi-host JDBC URIs |
 | Schema | Tables, views, columns, keys, indexes, routines, triggers | Visual table designer, ER diagrams |
 | Editor | Tabs, highlighting, autocomplete, find and replace | SQL formatter, refactoring, AI features |
-| Results | Virtualized grid, copy in several formats, sort of loaded rows, CSV export, query history, favorite queries | Editing cells, charts |
+| Results | Virtualized grid, copy in several formats, sort of loaded rows, export in the same formats, pinned results, query history, favorite queries | Editing cells, charts |
 | App | Light and dark themes, well-known themes, a choice of font, user theme files, session restore | Windows, Linux, Intel Macs, plugins, sync, accounts, telemetry |
 
 Do not build anything in the right-hand column, even if it looks quick. Record the idea in the repository’s `LATER.md` instead.
@@ -349,6 +349,8 @@ The user can run the statement at the cursor, the selection or the whole file, a
 - Show `NULL` distinctly from an empty string. Show `BIGINT` and `DECIMAL` exactly, dates as the server sent them, and binary data as hex with its size.
 - Truncate long cells in the grid and show the full value in a side viewer, with JSON indented.
 - Select cells, rows or ranges. Copy them or the whole result as CSV, TSV, JSON, a Markdown table or `INSERT` statements. CSV and TSV with or without column names.
+- **Export As…** writes all shown rows to a file in any of these formats. The file is complete or absent, and an older one stays until then.
+- **Pin** keeps a result when the tab runs something else, with its order and filter. It says when it was run and what its statement is, which can be opened in a new tab. Pins count toward the memory limit of all results, and the question about that limit names them. They end with their tab, or when the user closes them.
 - **Query history:** list the statements that were run, latest first, with connection, outcome, duration and age. For the selected one, also the time until the first result, the time to read the rows and their size. Search by text. Choosing one opens it in a new tab and never runs it. The user can clear the list.
 - **Favorite queries:** keep the selection or the current statement under a name and an alias of one word. Typing the alias where a statement begins offers the query by its name, with its text beside it, and accepting inserts all of it. A list finds favorites by name, alias or text and opens one in a new tab. Nothing runs by itself. Favorites can be changed and deleted. Each is for one kind of database or for all, and its alias is offered only there.
 - Clicking a header sorts the loaded rows only. Label it that way when the result is limited.
@@ -408,6 +410,7 @@ Follow macOS conventions, including the standard menu bar. macOS may reserve Ctr
 | Command palette | Cmd+Shift+P |
 | Find, in the query or in the results / toggle comment | Cmd+F / Cmd+/ |
 | Next / previous match in the results | Cmd+G / Cmd+Shift+G |
+| Pin a result, or unpin it | Cmd+Option+P |
 | Show or hide schema tree | Cmd+B |
 
 Every action must be reachable by keyboard, with visible focus.

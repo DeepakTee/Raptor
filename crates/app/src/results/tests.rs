@@ -13,6 +13,10 @@ fn column(name: &str, kind: ValueKind) -> ColumnMeta {
     ColumnMeta { name: name.into(), kind, table: Some("t".into()), ..ColumnMeta::default() }
 }
 
+fn made() -> Made {
+    Made { language: Arc::new(MySql::default()), statement: "SELECT * FROM t".into() }
+}
+
 fn batch(rows: &[Row<'_>]) -> RowBatch {
     let mut batch = RowBatch::new(rows.first().map_or(0, |row| row.len()));
     rows.iter().for_each(|row| batch.push(row.iter().copied()));
@@ -23,7 +27,7 @@ fn result(kinds: &[ValueKind], rows: &[Row<'_>]) -> Arc<StoredResult> {
     let results = Results::new(u64::MAX);
     let names = ["a", "b", "c", "d"];
     let columns = kinds.iter().zip(names).map(|(kind, name)| column(name, *kind)).collect();
-    let (_, result) = results.open(columns);
+    let (_, result) = results.open(columns, made());
     results.push(&result, batch(rows));
     results.end(&result, End::Done(StopReason::Complete));
     result
@@ -52,7 +56,7 @@ fn write(result: &StoredResult, format: CopyFormat) -> String {
 fn write_with(result: &StoredResult, format: CopyFormat, names: bool) -> String {
     let mut out = Vec::new();
     let writer = Writer::new(result, Selection::all(result)).unwrap();
-    writer.write(format, names, &MySql::default(), &mut out, NEVER).unwrap();
+    writer.write(format, names, &mut out, NEVER).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -182,7 +186,7 @@ fn inserts_quote_what_needs_it() {
     );
     // Names too, and a result of no table or of several gets a stand-in.
     let columns = vec![ColumnMeta { name: "count(*)".into(), ..ColumnMeta::default() }];
-    let (_, result) = Results::new(0).open(columns);
+    let (_, result) = Results::new(0).open(columns, made());
     result.change(|rows| rows.push(batch(&[&[Some(b"1")]])));
     let insert = write(&result, CopyFormat::Insert);
     assert!(insert.starts_with("INSERT INTO table_name (`count(*)`) VALUES\n"), "{insert}");
@@ -221,7 +225,7 @@ fn json_loses_nothing() {
     assert_eq!(write(&result(&[Integer], &[]), CopyFormat::Json), "[]\n");
     // Two tables in a join often have the same names.
     let columns = ["id", "id", "id_2"].map(|name| column(name, Integer));
-    let (_, joined) = Results::new(0).open(columns.into());
+    let (_, joined) = Results::new(0).open(columns.into(), made());
     joined.change(|rows| rows.push(batch(&[&[Some(b"1"), Some(b"2"), Some(b"3")]])));
     let text = write(&joined, CopyFormat::Json);
     assert_eq!(text, "[\n  {\"id\": 1, \"id_3\": 2, \"id_2\": 3}\n]\n");
@@ -254,7 +258,7 @@ fn a_selection_is_copied_in_its_order() {
     let selection = Selection { rows: vec![0..1, 2..9], columns: vec![1, 0, 7], view: None };
     let mut out = Vec::new();
     let writer = Writer::new(&result, selection).unwrap();
-    let count = writer.write(CopyFormat::Tabs, false, &MySql::default(), &mut out, NEVER).unwrap();
+    let count = writer.write(CopyFormat::Tabs, false, &mut out, NEVER).unwrap();
     assert_eq!((count, out.as_slice()), (2, &b"z\t3\nx\t1\n"[..]));
 }
 
@@ -305,7 +309,7 @@ fn equal_rows_stay_in_order_and_the_order_can_be_undone() {
 #[test]
 fn small_groups_become_full_blocks() {
     let results = Results::new(u64::MAX);
-    let (handle, result) = results.open(vec![column("a", ValueKind::Integer)]);
+    let (handle, result) = results.open(vec![column("a", ValueKind::Integer)], made());
     for number in 0..3000 {
         let text = number.to_string();
         let total = results.push(&result, batch(&[&[Some(text.as_bytes())]]));
@@ -332,7 +336,7 @@ fn the_total_is_counted_and_nothing_is_freed() {
     let text = vec![b'x'; 400_000];
     let mut handles = Vec::new();
     for full in [false, false, true] {
-        let (handle, result) = results.open(vec![column("a", ValueKind::Text)]);
+        let (handle, result) = results.open(vec![column("a", ValueKind::Text)], made());
         results.push(&result, batch(&[&[Some(&text)]]));
         assert_eq!(results.is_full(), full);
         handles.push(handle);
@@ -360,7 +364,7 @@ fn json_is_indented_and_keeps_every_letter() {
 fn large(results: &Results) -> Arc<StoredResult> {
     let kinds = [ValueKind::Integer, ValueKind::Decimal, ValueKind::Text, ValueKind::Temporal];
     let columns = (0..8).map(|ix| column(&format!("c{ix}"), kinds[ix % 4])).collect();
-    let (_, result) = results.open(columns);
+    let (_, result) = results.open(columns, made());
     for first in (0..100_000_u64).step_by(1024) {
         let mut rows = RowBatch::new(8);
         for row in first..(first + 1024).min(100_000) {
@@ -396,7 +400,7 @@ fn sorting_and_exporting_do_not_hold_up_readers() {
             let start = Instant::now();
             let writer = Writer::new(&result, Selection::all(&result)).unwrap();
             let format = CopyFormat::Csv;
-            let count = export(&writer, format, &MySql::default(), &path, NEVER).unwrap();
+            let count = export(&writer, format, true, &path, NEVER).unwrap();
             println!("export: {:?}", start.elapsed());
             count
         })
@@ -424,16 +428,94 @@ fn sorting_and_exporting_do_not_hold_up_readers() {
     assert!(csv.iter().all(|row| row.len() == 8));
 }
 
+const FORMATS: [CopyFormat; 5] =
+    [CopyFormat::Csv, CopyFormat::Tabs, CopyFormat::Json, CopyFormat::Markdown, CopyFormat::Insert];
+
 #[test]
-fn a_stopped_export_leaves_no_file() {
+fn a_file_gets_the_same_bytes_as_the_clipboard() {
+    let long = "x\"y, ".repeat(300_000);
+    let large = [Some(&b"4"[..]), Some(long.as_bytes()), Some(b""), Some(b"[]")];
+    let rows: [Row<'_>; 4] = [
+        &[Some(b"2"), Some(b"pear"), Some(b"\0\xff"), None],
+        &[Some(b"1"), None, None, Some(b"{\"a\": 1.0}")],
+        &large,
+        &[None, Some(b""), Some(b"\xff"), None],
+    ];
+    let kinds = [ValueKind::Integer, ValueKind::Text, ValueKind::Binary, ValueKind::Json];
+    let result = result(&kinds, &rows);
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("out");
+    let wishes = [
+        Wish::Sort(None),
+        Wish::Sort(Some(SortBy { column: 0, descending: true })),
+        Wish::Filter(text("x")),
+        Wish::Filter(text("nothing has this")),
+    ];
+    for wish in wishes {
+        arrange(&result, wish);
+        for (format, names) in FORMATS.into_iter().flat_map(|f| [(f, true), (f, false)]) {
+            let writer = Writer::new(&result, Selection::all(&result)).unwrap();
+            let count = export(&writer, format, names, &path, NEVER).unwrap();
+            assert_eq!(count, result.view().len(&result), "{format:?}");
+            let file = std::fs::read(&path).unwrap();
+            assert!(file == write_with(&result, format, names).as_bytes(), "{format:?} {names}");
+        }
+    }
+}
+
+#[test]
+fn a_stopped_or_failed_export_leaves_the_older_file() {
     let results = Results::new(u64::MAX);
     let result = large(&results);
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("a.csv");
+    let path = folder.path().join("a");
+    std::fs::write(&path, "older").unwrap();
     let writer = Writer::new(&result, Selection::all(&result)).unwrap();
-    let stopped = export(&writer, CopyFormat::Csv, &MySql::default(), &path, &|| true);
-    assert_eq!(stopped.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
-    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    let files = || std::fs::read_dir(folder.path()).unwrap().count();
+    for format in FORMATS {
+        // Halfway, when much of it is written.
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() == 50
+        };
+        let stopped = export(&writer, format, true, &path, &stop);
+        assert_eq!(stopped.unwrap_err().kind(), std::io::ErrorKind::Interrupted, "{format:?}");
+        assert_eq!((std::fs::read_to_string(&path).unwrap(), files()), ("older".into(), 1));
+    }
+    // A folder is there under that name, so it cannot be replaced.
+    let folder_there = folder.path().join("b");
+    std::fs::create_dir(&folder_there).unwrap();
+    assert!(export(&writer, CopyFormat::Json, true, &folder_there, NEVER).is_err());
+    assert_eq!(files(), 2);
+}
+
+/// Looks at the file while it is written: all but a little of the text is there.
+#[test]
+fn a_file_is_written_in_pieces() {
+    const WAITING: u64 = 1024 * 1024;
+    let results = Results::new(u64::MAX);
+    let result = large(&results);
+    let folder = tempfile::tempdir().unwrap();
+    let writer = Writer::new(&result, Selection::all(&result)).unwrap();
+    for format in FORMATS {
+        let path = folder.path().join("a");
+        let sizes = std::cell::RefCell::new(Vec::new());
+        let look = || {
+            let files = std::fs::read_dir(folder.path()).unwrap().map(|f| f.unwrap());
+            let new = files.filter(|f| f.file_name() != "a").map(|f| f.metadata().unwrap().len());
+            sizes.borrow_mut().push(new.sum::<u64>());
+            false
+        };
+        export(&writer, format, true, &path, &look).unwrap();
+        let (sizes, whole) = (sizes.take(), std::fs::metadata(&path).unwrap().len());
+        assert!(whole > 10 * WAITING, "{format:?} {whole}");
+        assert!(sizes.len() == 100, "{}", sizes.len());
+        for (at, size) in sizes.iter().enumerate() {
+            let written = whole * at as u64 / 100;
+            assert!(size + WAITING > written, "{format:?}: {size} of {written} after {at}");
+        }
+    }
 }
 
 fn text(text: &str) -> Option<Find> {
@@ -599,7 +681,7 @@ fn a_copy_never_takes_other_rows_than_those_shown() {
     let copy = |selection| -> Result<String, ServiceError> {
         let writer = Writer::new(&result, selection)?;
         let mut out = Vec::new();
-        writer.write(CopyFormat::Tabs, false, &MySql::default(), &mut out, NEVER).unwrap();
+        writer.write(CopyFormat::Tabs, false, &mut out, NEVER).unwrap();
         Ok(String::from_utf8(out).unwrap())
     };
     let one = 1..2;
@@ -619,7 +701,7 @@ fn a_copy_never_takes_other_rows_than_those_shown() {
     assert_eq!(copy(second(&result.view())).unwrap(), "3");
     // A copy that has begun goes on with what was shown then.
     let mut out = Vec::new();
-    let count = writer.write(CopyFormat::Csv, false, &MySql::default(), &mut out, NEVER).unwrap();
+    let count = writer.write(CopyFormat::Csv, false, &mut out, NEVER).unwrap();
     assert_eq!((count, writer.hidden()), (2, 3));
     assert_eq!(out, b"3,apple\n5,Pineapple 1\n");
 }
@@ -629,7 +711,7 @@ fn rows_that_arrive_later_are_searched_too() {
     let results = Results::new(u64::MAX);
     let kinds = [ValueKind::Integer, ValueKind::Text, ValueKind::Text];
     let columns = kinds.iter().map(|kind| column("a", *kind)).collect();
-    let (_, result) = results.open(columns);
+    let (_, result) = results.open(columns, made());
     let is_match = |row: u64| row.is_multiple_of(7) || row.is_multiple_of(64);
     let push = |from: u64, to: u64| {
         let mut rows = RowBatch::new(3);

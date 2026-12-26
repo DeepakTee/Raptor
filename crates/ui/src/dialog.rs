@@ -133,6 +133,11 @@ impl Dialog {
         });
     }
 
+    /// The lines below the question.
+    pub fn lines(&self) -> &[SharedString] {
+        &self.details
+    }
+
     /// The question.
     pub fn title(&self) -> &SharedString {
         &self.title

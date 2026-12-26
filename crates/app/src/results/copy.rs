@@ -12,7 +12,7 @@ use raptor_db::{ColumnMeta, ValueKind};
 use raptor_sql::Language;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
-use super::{Rows, StoredResult, View};
+use super::{Made, Rows, StoredResult, View};
 use crate::ServiceError;
 
 /// Rows in one `INSERT` statement.
@@ -71,6 +71,7 @@ pub(crate) fn table_of(columns: &[ColumnMeta], selected: &[usize]) -> Option<Str
 /// Writes rows in a format.
 pub(crate) struct Writer<'a> {
     columns: &'a [ColumnMeta],
+    made: &'a Made,
     rows: Rows,
     view: Arc<View>,
     /// How many rows are shown.
@@ -90,7 +91,7 @@ impl<'a> Writer<'a> {
         }
         let total = view.len(result);
         // After the view, which knows only rows that are there.
-        Ok(Self { columns, rows: result.snapshot(), view, total, selection })
+        Ok(Self { columns, made: &result.made, rows: result.snapshot(), view, total, selection })
     }
 
     /// How many rows the filter leaves out.
@@ -108,7 +109,6 @@ impl<'a> Writer<'a> {
         &self,
         format: CopyFormat,
         names: bool,
-        language: &dyn Language,
         out: &mut dyn Write,
         stopped: &dyn Fn() -> bool,
     ) -> io::Result<u64> {
@@ -126,7 +126,7 @@ impl<'a> Writer<'a> {
             CopyFormat::Csv => self.separated(b',', names, out, stopped),
             CopyFormat::Json => self.json(out, stopped),
             CopyFormat::Markdown => self.markdown(out, stopped),
-            CopyFormat::Insert => self.inserts(language, out, stopped),
+            CopyFormat::Insert => self.inserts(out, stopped),
         }
     }
 
@@ -261,12 +261,9 @@ impl<'a> Writer<'a> {
         Ok(count)
     }
 
-    fn inserts(
-        &self,
-        language: &dyn Language,
-        out: &mut dyn Write,
-        stopped: &dyn Fn() -> bool,
-    ) -> io::Result<u64> {
+    fn inserts(&self, out: &mut dyn Write, stopped: &dyn Fn() -> bool) -> io::Result<u64> {
+        // Of the server that the rows are from, because it knows their names.
+        let language = &*self.made.language;
         let columns = &self.selection.columns;
         let table = table_of(self.columns, columns);
         let table = language.quote_name(table.as_deref().unwrap_or("table_name"));
@@ -313,13 +310,13 @@ impl<'a> Writer<'a> {
 pub(crate) fn export(
     writer: &Writer<'_>,
     format: CopyFormat,
-    language: &dyn Language,
+    names: bool,
     path: &Path,
     stopped: &dyn Fn() -> bool,
 ) -> io::Result<u64> {
     let mut count = 0;
     raptor_store::export(path, |out| {
-        count = writer.write(format, true, language, out, stopped)?;
+        count = writer.write(format, names, out, stopped)?;
         Ok(())
     })?;
     Ok(count)

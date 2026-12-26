@@ -203,7 +203,10 @@ fn copying_all_and_exporting_say_what_is_hidden() {
                 The statement may return more than these.";
     assert_eq!(app.told().unwrap(), told);
     let path = app.path().join("out.csv");
-    app.command("export as csv");
+    app.command("export as");
+    app.wait("the formats", |view, _| view.picker().is_some());
+    app.type_text("csv with column");
+    app.keys("enter");
     app.cx.simulate_new_path_selection(|_| Some(path.clone()));
     app.calm();
     let told = app.told().unwrap();

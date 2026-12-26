@@ -23,6 +23,7 @@ use crate::{
     core::Core,
     jobs::{Progress, Stop, lock, panicked},
     policy::{self, Plans, Purpose},
+    results::Made,
 };
 
 /// Groups of rows that may wait to be stored.
@@ -697,7 +698,9 @@ impl Work {
         let (sender, parts) = async_channel::bounded(WAITING_GROUPS);
         let (core, job) = (self.core.clone(), self.job);
         let storing = if self.run.purpose == Purpose::Run {
-            spawn(store(core, job, self.stop.clone(), parts))
+            let language = self.open()?.language.clone();
+            let made = Made { language, statement: statement.text.as_str().into() };
+            spawn(store(core, job, self.stop.clone(), made, parts))
         } else {
             let engine = self.open()?.connection.kind.engine.clone();
             spawn(show_plan(core, job, span, engine, parts))
@@ -805,6 +808,7 @@ async fn store(
     core: Arc<Core>,
     job: JobId,
     stop: Stop,
+    made: Made,
     parts: async_channel::Receiver<ResultPart>,
 ) -> Option<Returned> {
     let begun = Instant::now();
@@ -814,7 +818,7 @@ async fn store(
     while let Ok(part) = parts.recv().await {
         match (part, &current) {
             (ResultPart::Columns(columns), _) => {
-                let (result, stored) = results.open(columns.clone());
+                let (result, stored) = results.open(columns.clone(), made.clone());
                 core.jobs.emit(job, EventKind::ResultStarted { result, columns });
                 returned.get_or_insert(Returned { rows: 0, bytes: 0, first: begun.elapsed() });
                 current = Some((result, stored));

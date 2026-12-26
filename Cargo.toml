@@ -20,6 +20,8 @@ raptor-store = { path = "crates/store" }
 # TRD "Pinned stack". gpui-kit pins gpui exactly; upgrade them together and only
 # between milestones.
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+# The version that gpui-kit uses. Only for the time on a clock.
+jiff = "=1.1.1"
 lsp-types = "=0.97.0"
 keyring = "=4.2.0"
 mysql_async = { version = "=0.37.1", default-features = false, features = ["default-rustls-ring"] }

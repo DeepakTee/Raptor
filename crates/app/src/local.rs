@@ -24,8 +24,8 @@ use raptor_store::{
 };
 
 use crate::{
-    Command, CopyFormat, EventKind, EventStream, Inspection, JobId, PRODUCT_NAME, ProfileId,
-    Request, ResultHandle, Secret, Selection, Service, ServiceError, StoredResult, Timing,
+    Command, EventKind, EventStream, Inspection, JobId, PRODUCT_NAME, ProfileId, Request,
+    ResultHandle, Secret, Selection, Service, ServiceError, StoredResult, Timing,
     connection::{Connection, Todo, Work},
     core::{Core, EngineKind, Files, Known},
     jobs::{Progress, Stop, lock, panicked},
@@ -218,6 +218,12 @@ impl Service for LocalService {
             && let Some(result) = core.results.get(result)
         {
             result.ask(wish, job, stop.clone());
+        }
+        // The next run may come right behind it.
+        if let Command::PinResult { result, pinned } = request.command
+            && let Some(result) = core.results.get(result)
+        {
+            result.pin(pinned);
         }
         // At once, because what these are for may keep the threads busy.
         if let Command::Cancel { .. } | Command::Answer { .. } | Command::Suspend = request.command
@@ -570,7 +576,14 @@ impl Core {
                 let rows = stored.rows(start..end);
                 self.jobs.emit(job, EventKind::Rows { result, start, rows });
             }
-            Command::CloseResult { result } => self.results.close(result),
+            Command::CloseResult { result, unless_pinned } => {
+                let stays = |stored: Arc<StoredResult>| unless_pinned && stored.is_pinned();
+                if !self.results.get(result).is_some_and(stays) {
+                    self.results.close(result);
+                }
+            }
+            // Done when it was sent.
+            Command::PinResult { result, .. } => drop(self.result(result)?),
             // What they want was noted when they were sent.
             Command::SortResult { result, .. } | Command::FilterResult { result, .. } => {
                 let stored = self.result(result)?;
@@ -586,22 +599,20 @@ impl Core {
                 let stored = self.result(result)?;
                 let selection = selection.unwrap_or_else(|| Selection::all(&stored));
                 let mut text = Vec::new();
-                let language = self.language(None).ok_or(ServiceError::NotFound)?;
                 Writer::new(&stored, selection)?
-                    .write(format, names, &*language, &mut text, &|| stop.is_set())
+                    .write(format, names, &mut text, &|| stop.is_set())
                     .map_err(|_| ServiceError::Cancelled)?;
                 // The writer writes only text.
                 let text = String::from_utf8_lossy(&text).into_owned();
                 self.jobs.emit(job, EventKind::Copied(text));
             }
-            Command::ExportResult { result, path, view } => {
+            Command::ExportResult { result, path, view, format, names } => {
                 let stored = self.result(result)?;
-                let language = self.language(None).ok_or(ServiceError::NotFound)?;
                 let all = Selection { view, ..Selection::all(&stored) };
-                let (writer, format) = (Writer::new(&stored, all)?, CopyFormat::Csv);
+                let writer = Writer::new(&stored, all)?;
                 let complete = stored.is_complete();
                 let stopped = || stop.is_set();
-                let rows = results::export(&writer, format, &*language, &path, &stopped);
+                let rows = results::export(&writer, format, names, &path, &stopped);
                 let rows = rows.map_err(|error| match error.kind() {
                     std::io::ErrorKind::Interrupted => ServiceError::Cancelled,
                     _ => ServiceError::Files(format!("The file cannot be written: {error}.")),

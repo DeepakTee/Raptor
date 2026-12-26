@@ -35,4 +35,27 @@ Restoring pins after a restart, marking the differences between two results, and
 
 ## Report
 
-Not started.
+Built on 26 Dec 2026. Choices are in `DECISIONS.md` entries 189 to 193.
+
+- `Command::ExportResult` has `format` and `names`. The writers were there and wrote in pieces already, so clipboard and file share all of them.
+- `Command::PinResult` marks a stored result. The window carries pinned results over to the next run, with their search bar, and shows a line with the time of the run and the statement above them. "Open in Tab" there opens the statement.
+- The command-line tool has `run --format` and `--no-names`.
+
+Checked:
+
+- For all five formats, with and without names, the bytes in the file are those on the clipboard: as the server sent the rows, sorted, filtered, and with a filter that leaves nothing. The rows have `NULL`, empty texts, bytes, JSON and a text of 1.8 MB.
+- An export that is stopped halfway or cannot replace its target leaves the older file and no other.
+- **In pieces:** with 100,000 rows of eight columns, the growing file was looked at 100 times for each format. It was never more than 1 MB behind what had been written, for files of more than 10 MB.
+- Pins across runs with rows, without rows, with an error and without a statement, across tabs, and at the limit of all results. The question names the largest three, and nothing was freed.
+- `scripts/check.sh` and the lab tests pass.
+
+Found and corrected: `INSERT` statements from PostgreSQL rows had MySQL's quotes (entry 189).
+
+What remains open:
+
+- While the question about memory is open, the user has to stop the query or allow more before they can close a pin.
+- The line above a pinned result was not looked at on a real screen, nor with VoiceOver.
+
+For later tasks:
+
+- **M7-3:** `Page` in `crates/ui/src/results/mod.rs` has a run and a statement of its own, and the line above it is there for any result that is not from the last run.

@@ -10,7 +10,7 @@ mod support;
 use std::time::{Duration, Instant};
 
 use gpui_kit::ClipboardItem;
-use raptor_app::{Command, EventKind, Profile, ProfileId, Secret, SecretKind, TabId};
+use raptor_app::{Command, CopyFormat, EventKind, Profile, ProfileId, Secret, SecretKind, TabId};
 use raptor_ui::{backend::Backend, status::Link};
 
 use support::App;
@@ -121,7 +121,9 @@ fn exact_values_survive_display_copy_and_export() {
         let result = app.view.read_with(app.cx, |view, cx| {
             view.results().read(cx).grid().unwrap().read(cx).handle()
         });
-        let command = Command::ExportResult { result, path: path.clone(), view: None };
+        let (path_now, format) = (path.clone(), CopyFormat::Csv);
+        let command =
+            Command::ExportResult { result, path: path_now, view: None, format, names: true };
         app.cx.update(|_, cx| {
             Backend::send(cx, command, |event, _| {
                 assert!(!matches!(event, EventKind::Failed(_)), "{event:?}");

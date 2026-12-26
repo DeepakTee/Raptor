@@ -20,6 +20,7 @@ use gpui_kit::{
     prelude::{FluentBuilder as _, *},
     *,
 };
+use jiff::ZonedDateTime;
 use raptor_app::{
     Command, CopyFormat, End, ErrorKind, EventKind, JobId, Literal, ProfileId, ResultHandle,
     RunPart, RunSummary, Selection, ServiceError, SortBy, Span, StopReason, TabId, Warning,
@@ -27,9 +28,10 @@ use raptor_app::{
 
 use crate::{
     actions::{
-        CancelQuery, ChooseLimit, CloseResult, CopyAllAs, CopyCsv, CopyInsert, ExportCsv,
-        FilterByValue, FilterResults, Find, FindInResults, FindNext, FindPrevious, FocusEditor,
-        LoadAllRows, NextResult, PreviousResult, Run, ShowPlanText, ShowValue, SortColumn,
+        CancelQuery, ChooseLimit, CloseResult, CopyAllAs, CopyCsv, CopyInsert, FilterByValue,
+        FilterResults, Find, FindInResults, FindNext, FindPrevious, FocusEditor, LoadAllRows,
+        NextResult, OpenStatement, PinResult, PreviousResult, Run, ShowPlanText, ShowValue,
+        SortColumn,
     },
     backend::Backend,
     controls::{TextButton, empty_state},
@@ -44,7 +46,7 @@ pub use viewer::{Value, ValueEvent};
 pub use words::{counted, grouped, lasted, sized, start_of};
 
 use search::LeaveSearch;
-use words::{changed, held, shown_of};
+use words::{changed, clock, held, shown_of};
 
 /// Messages that are drawn. A file may have thousands of statements.
 const MESSAGES: usize = 200;
@@ -108,6 +110,11 @@ struct Page {
     grid: Entity<Grid>,
     /// The bar to find and filter, if it is open.
     search: Option<Entity<SearchBar>>,
+    /// The run that it is from. A pinned one can be older than the messages.
+    job: JobId,
+    sent: Sent,
+    /// When its statement began.
+    at: ZonedDateTime,
     /// The statement that returned it.
     span: Span,
     /// The same with its values, if it has any.
@@ -129,6 +136,7 @@ struct Message {
 struct Outcome {
     job: JobId,
     sent: Sent,
+    /// The results, after those that are pinned from earlier runs.
     pages: Vec<Page>,
     messages: Vec<Message>,
     /// The plan, if one was wanted and there is one.
@@ -140,8 +148,9 @@ struct Outcome {
     /// Something is there that only the messages tell.
     news: bool,
     statements: usize,
-    /// The statement that was sent last.
+    /// The statement that was sent last, and when.
     started: Span,
+    at: ZonedDateTime,
     /// The same with its values, if it has any.
     filled: Option<SharedString>,
 }
@@ -151,6 +160,11 @@ impl Outcome {
     fn statement(&self) -> &str {
         let written = || self.sent.text.get(self.started.range()).unwrap_or_default();
         self.filled.as_deref().unwrap_or_else(written)
+    }
+
+    /// Whether the run itself has returned rows.
+    fn has_rows(&self) -> bool {
+        self.pages.iter().any(|page| page.job == self.job)
     }
 }
 
@@ -172,6 +186,15 @@ pub enum ResultsEvent {
         /// The version.
         version: u64,
     },
+    /// Open a statement in a new tab.
+    Open {
+        /// The statement.
+        text: SharedString,
+        /// The connection that it was for.
+        profile: ProfileId,
+        /// The schema.
+        schema: Option<String>,
+    },
 }
 
 /// The area for results.
@@ -183,6 +206,8 @@ pub struct ResultsPane {
     limit: Option<u64>,
     /// The format chosen last, and whether it was with names.
     last_copy: Option<(CopyFormat, bool)>,
+    /// The same for files.
+    last_export: Option<(CopyFormat, bool)>,
     value: Option<Entity<Value>>,
     halves: Entity<ResizableState>,
     /// How wide the value is.
@@ -209,6 +234,7 @@ impl ResultsPane {
             tab: None,
             limit: raptor_app::Limits::default().rows,
             last_copy: None,
+            last_export: None,
             value: None,
             halves: cx.new(|_| ResizableState::default()),
             value_width: px(340.),
@@ -246,6 +272,10 @@ impl ResultsPane {
         self.outcome()?.plan.as_ref()
     }
 
+    fn has_plan(&self) -> bool {
+        self.outcome().is_some_and(|outcome| outcome.plan.is_some())
+    }
+
     /// How many results the tab in front has.
     pub fn count(&self) -> usize {
         self.outcome().map_or(0, |outcome| outcome.pages.len())
@@ -264,6 +294,38 @@ impl ResultsPane {
     /// The format that the user has chosen last, and whether it was with names.
     pub fn last_copy(&self) -> Option<(CopyFormat, bool)> {
         self.last_copy
+    }
+
+    /// The same for files.
+    pub fn last_export(&self) -> Option<(CopyFormat, bool)> {
+        self.last_export
+    }
+
+    /// The pinned results of all tabs, with the start of their statements and the
+    /// memory they take. The largest comes first.
+    pub fn pinned(&self, cx: &App) -> Vec<(String, u64)> {
+        let outcomes = self.slots.values().filter_map(|slot| slot.outcome.as_ref());
+        let results = outcomes.flat_map(|o| &o.pages).map(|page| page.grid.read(cx).result());
+        let pinned = results.filter(|result| result.is_pinned());
+        let mut pinned: Vec<_> =
+            pinned.map(|result| (start_of(result.statement()), result.memory())).collect();
+        pinned.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
+        pinned
+    }
+
+    /// What is said about the result in front if it does not belong to the last run,
+    /// or is not meant to: when it was run, and its statement.
+    pub fn caption(&self, cx: &App) -> Option<(SharedString, SharedString)> {
+        let page = self.page()?;
+        let result = page.grid.read(cx).result();
+        let shown = result.is_pinned() || page.job != self.outcome()?.job;
+        let at = clock(&page.at, &ZonedDateTime::now());
+        let when = if result.is_pinned() {
+            format!("Pinned, run at {at}")
+        } else {
+            format!("Run at {at}")
+        };
+        shown.then(|| (when.into(), start_of(result.statement()).into()))
     }
 
     /// Changes the limit for the next runs.
@@ -300,7 +362,7 @@ impl ResultsPane {
     pub fn limited(&self) -> Option<(Sent, Span)> {
         let page = self.page()?;
         let limited = page.end == Some(End::Done(StopReason::RowLimit));
-        let sent = self.outcome().filter(|_| limited)?.sent.clone();
+        let sent = limited.then(|| page.sent.clone())?;
         Some(match page.filled.clone() {
             // It has its values, and its places are none of the editor's.
             Some(text) => {
@@ -359,7 +421,7 @@ impl ResultsPane {
     /// A tab is closed.
     pub fn forget(&mut self, tab: TabId, cx: &mut Context<Self>) {
         if let Some(outcome) = self.slots.remove(&tab).and_then(|slot| slot.outcome) {
-            free(outcome, cx);
+            outcome.pages.iter().for_each(|page| free(page, false, cx));
         }
         cx.notify();
     }
@@ -414,7 +476,7 @@ impl ResultsPane {
             EventKind::StatementStarted { span, filled } => {
                 if let Some(outcome) = self.outcome_of(job, sent, cx) {
                     outcome.statements += 1;
-                    outcome.started = span;
+                    (outcome.started, outcome.at) = (span, ZonedDateTime::now());
                     outcome.filled = filled.map(Into::into);
                 }
             }
@@ -430,7 +492,11 @@ impl ResultsPane {
                 let known = self.slots.contains_key(&sent.tab);
                 let Some(stored) = stored.filter(|_| known) else {
                     // The tab was closed while the event was on its way.
-                    Backend::send(cx, Command::CloseResult { result }, |_, _| {});
+                    Backend::send(
+                        cx,
+                        Command::CloseResult { result, unless_pinned: false },
+                        |_, _| {},
+                    );
                     return;
                 };
                 let grid = cx.new(|cx| Grid::new(result, stored, window, cx));
@@ -440,7 +506,10 @@ impl ResultsPane {
                 .detach();
                 if let Some(outcome) = self.outcome_of(job, sent, cx) {
                     let (span, filled) = (outcome.started, outcome.filled.clone());
-                    let page = Page { grid, search: None, span, filled, end: None, summary: None };
+                    let at = outcome.at.clone();
+                    let (sent, search) = (sent.clone(), None);
+                    let (end, summary) = (None, None);
+                    let page = Page { grid, search, job, sent, at, span, filled, end, summary };
                     outcome.pages.push(page);
                     if !outcome.chosen && outcome.front.is_none() {
                         outcome.front = Some(outcome.pages.len() - 1);
@@ -497,7 +566,7 @@ impl ResultsPane {
                     outcome.news = true;
                     // Rows of a cancelled query are still worth a look.
                     let cancelled = matches!(error, ServiceError::Cancelled);
-                    if !(outcome.chosen || cancelled && !outcome.pages.is_empty()) {
+                    if !(outcome.chosen || cancelled && outcome.has_rows()) {
                         outcome.front = None;
                     }
                 }
@@ -532,7 +601,7 @@ impl ResultsPane {
         }
         let mut rows = Vec::new();
         for page in outcome.pages.iter_mut().rev() {
-            if page.summary.is_some() {
+            if page.summary.is_some() || page.job != job {
                 break;
             }
             page.summary = Some(summary.clone());
@@ -563,10 +632,13 @@ impl ResultsPane {
     ) -> Option<&mut Outcome> {
         let slot = self.slots.get_mut(&sent.tab)?;
         if slot.outcome.as_ref().is_none_or(|outcome| outcome.job != job) {
-            let new = Outcome {
+            let old = slot.outcome.take().map_or_else(Vec::new, |old| old.pages);
+            let (pages, over): (Vec<_>, Vec<_>) =
+                old.into_iter().partition(|page| page.grid.read(cx).result().is_pinned());
+            slot.outcome = Some(Outcome {
                 job,
                 sent: sent.clone(),
-                pages: Vec::new(),
+                pages,
                 messages: Vec::new(),
                 plan: None,
                 front: None,
@@ -574,11 +646,10 @@ impl ResultsPane {
                 news: false,
                 statements: 0,
                 started: Span::new(0, 0),
+                at: ZonedDateTime::now(),
                 filled: None,
-            };
-            if let Some(old) = slot.outcome.replace(new) {
-                free(old, cx);
-            }
+            });
+            over.iter().for_each(|page| free(page, true, cx));
             if self.tab == Some(sent.tab) {
                 self.value = None;
             }
@@ -854,23 +925,71 @@ impl ResultsPane {
         });
     }
 
-    fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(grid) = self.grid().cloned() else { return };
+    /// Keeps the result in front when the next statement runs, or no longer.
+    fn pin(&mut self, cx: &mut Context<Self>) {
+        let Some(grid) = self.grid().map(|grid| grid.read(cx)) else {
+            return cx.emit(ResultsEvent::Tell("Only a result with rows can be pinned.".into()));
+        };
+        let (result, pinned) = (grid.handle(), !grid.result().is_pinned());
+        let this = cx.weak_entity();
+        Backend::send(cx, Command::PinResult { result, pinned }, move |event, cx| {
+            if let EventKind::Failed(error) = event {
+                tell(&this, error.to_string(), cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Opens the statement of the result in front in a new tab.
+    fn open_statement(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = self.page() else {
+            return cx.emit(ResultsEvent::Tell("There is no result here.".into()));
+        };
+        let text = page.grid.read(cx).result().statement().to_owned().into();
+        let (profile, schema) = (page.sent.profile.clone(), page.sent.schema.clone());
+        cx.emit(ResultsEvent::Open { text, profile, schema });
+    }
+
+    /// Asks for a file, and writes everything that is shown to it.
+    pub fn export_as(
+        &mut self,
+        grid: &Entity<Grid>,
+        format: CopyFormat,
+        names: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.last_export = Some((format, names));
+        let grid = grid.clone();
         let folder = std::env::home_dir().unwrap_or_default().join("Downloads");
-        let answer = cx.prompt_for_new_path(&folder, Some("result.csv"));
+        let ending = match format {
+            CopyFormat::Csv => "csv",
+            CopyFormat::Tabs => "tsv",
+            CopyFormat::Json => "json",
+            CopyFormat::Markdown => "md",
+            CopyFormat::Insert => "sql",
+        };
+        let answer = cx.prompt_for_new_path(&folder, Some(&format!("result.{ending}")));
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = answer.await.ok().and_then(Result::ok).flatten() else { return };
-            let _ = this.update(cx, |this, cx| this.export_to(&grid, path, cx));
+            let _ = this.update(cx, |this, cx| this.export_to(&grid, path, format, names, cx));
         })
         .detach();
     }
 
-    fn export_to(&mut self, grid: &Entity<Grid>, path: std::path::PathBuf, cx: &mut Context<Self>) {
+    fn export_to(
+        &mut self,
+        grid: &Entity<Grid>,
+        path: std::path::PathBuf,
+        format: CopyFormat,
+        names: bool,
+        cx: &mut Context<Self>,
+    ) {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let (this, grid) = (cx.weak_entity(), grid.read(cx));
         // The rows that the user sees, or none if that changes before.
         let (result, view) = (grid.handle(), Some(grid.view(cx).number()));
-        let command = Command::ExportResult { result, path, view };
+        let command = Command::ExportResult { result, path, view, format, names };
         Backend::send(cx, command, move |event, cx| match event {
             EventKind::Exported { rows, hidden, complete } => {
                 let mut text = format!("{} written to {name}.", counted(rows, "row"));
@@ -913,13 +1032,15 @@ impl ResultsPane {
     }
 
     fn close_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(result) = self.grid().map(|grid| grid.read(cx).handle()) else { return };
+        if self.page().is_none() {
+            return;
+        }
         let front = self.outcome().and_then(|outcome| outcome.front).unwrap_or_default();
         let slot = self.tab.and_then(|tab| self.slots.get_mut(&tab));
         let Some(outcome) = slot.and_then(|slot| slot.outcome.as_mut()) else { return };
-        outcome.pages.remove(front);
+        let page = outcome.pages.remove(front);
         let next = outcome.pages.len().checked_sub(1).map(|last| front.min(last));
-        Backend::send(cx, Command::CloseResult { result }, |_, _| {});
+        free(&page, false, cx);
         self.choose(next, window, cx);
         self.focus_handle(cx).focus(window, cx);
     }
@@ -964,8 +1085,9 @@ impl ResultsPane {
         .on_action(window.listener_for(this, |this, _: &CopyInsert, _, cx| {
             this.copy(CopyFormat::Insert, cx);
         }))
-        .on_action(window.listener_for(this, |this, _: &ExportCsv, window, cx| {
-            this.export(window, cx);
+        .on_action(window.listener_for(this, |this, _: &PinResult, _, cx| this.pin(cx)))
+        .on_action(window.listener_for(this, |this, _: &OpenStatement, _, cx| {
+            this.open_statement(cx);
         }))
         .on_action(window.listener_for(this, |this, _: &NextResult, window, cx| {
             this.step(true, window, cx);
@@ -1008,8 +1130,18 @@ impl ResultsPane {
         let front = outcome.and_then(|outcome| outcome.front);
         let mut tabs = Vec::new();
         if pages + usize::from(messages) > 1 {
-            tabs.extend((0..pages).map(|ix| (format!("Result {}", ix + 1), Some(ix))));
-            tabs.extend(messages.then(|| ("Messages".to_owned(), None)));
+            let (mut number, now) = (0, ZonedDateTime::now());
+            for (ix, page) in outcome.iter().flat_map(|outcome| &outcome.pages).enumerate() {
+                let name = if page.grid.read(cx).result().is_pinned() {
+                    format!("Pinned {}", clock(&page.at, &now))
+                } else {
+                    number += 1;
+                    format!("Result {number}")
+                };
+                tabs.push((name, Some(ix)));
+            }
+            let rest = if self.has_plan() { "Plan" } else { "Messages" };
+            tabs.extend(messages.then(|| (rest.to_owned(), None)));
         }
         let tabs = tabs.into_iter().enumerate().map(|(at, (name, ix))| {
             div()
@@ -1090,6 +1222,45 @@ impl ResultsPane {
             })
     }
 
+    /// Tells what a result is that does not belong to the last run.
+    fn caption_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (when, statement) = self.caption(cx)?;
+        let look = cx.look();
+        let colors = look.theme.colors;
+        let pinned = self.grid().is_some_and(|grid| grid.read(cx).result().is_pinned());
+        Some(
+            div()
+                .id("caption")
+                .test_support()
+                .role(Role::Group)
+                .aria_label(when.clone())
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .h(BAR)
+                .px_3()
+                .border_b_1()
+                .border_color(colors.line)
+                .child(div().flex_shrink_0().text_color(colors.muted).child(when))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(look.code_font.clone())
+                        .child(statement),
+                )
+                .child(TextButton::new("open-statement", "Open in Tab").on_click(|window, cx| {
+                    window.dispatch_action(Box::new(OpenStatement), cx);
+                }))
+                .children(pinned.then(|| {
+                    TextButton::new("unpin", "Unpin")
+                        .on_click(|window, cx| window.dispatch_action(Box::new(PinResult), cx))
+                })),
+        )
+    }
+
     fn message_list(&self, outcome: &Outcome, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let look = cx.look().clone();
         let colors = look.theme.colors;
@@ -1157,15 +1328,13 @@ fn seen(grid: &Entity<Grid>, cx: &App) -> (Option<u64>, u64) {
 impl Outcome {
     /// Whether the messages say more than the results do.
     fn has_messages(&self) -> bool {
-        self.news || self.statements > 1 || self.pages.is_empty()
+        self.news || self.statements > 1 || !self.has_rows()
     }
 }
 
-fn free(outcome: Outcome, cx: &mut App) {
-    for page in outcome.pages {
-        let result = page.grid.read(cx).handle();
-        Backend::send(cx, Command::CloseResult { result }, |_, _| {});
-    }
+fn free(page: &Page, unless_pinned: bool, cx: &mut App) {
+    let result = page.grid.read(cx).handle();
+    Backend::send(cx, Command::CloseResult { result, unless_pinned }, |_, _| {});
 }
 
 fn tell(this: &WeakEntity<ResultsPane>, text: String, cx: &mut App) {
@@ -1216,6 +1385,7 @@ impl Render for ResultsPane {
                 this.close_search(window, cx);
             }))
             .child(self.bar(cx))
+            .children(self.caption_bar(cx))
             .children(self.search().cloned())
             .child(div().flex_1().min_h_0().child(content))
     }

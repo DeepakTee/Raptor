@@ -15,11 +15,12 @@ use std::{
     ops::Range,
     sync::{
         Arc, Mutex, RwLock,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
 use raptor_db::{ColumnMeta, RowBatch, StopReason, ValueKind};
+use raptor_sql::Language;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -94,9 +95,20 @@ impl Rows {
     }
 }
 
+/// What a result is the answer to.
+#[derive(Clone)]
+pub(crate) struct Made {
+    /// How that server read the statement.
+    pub language: Arc<dyn Language>,
+    /// The statement as it was sent.
+    pub statement: Arc<str>,
+}
+
 /// One result set.
 pub struct StoredResult {
     columns: Vec<ColumnMeta>,
+    pub(crate) made: Made,
+    pinned: AtomicBool,
     rows: RwLock<Rows>,
     view: RwLock<Arc<View>>,
     search: RwLock<Option<Arc<Matches>>>,
@@ -136,9 +148,11 @@ fn set<T>(lock: &RwLock<T>, new: T) {
 }
 
 impl StoredResult {
-    fn new(columns: Vec<ColumnMeta>) -> Self {
+    fn new(columns: Vec<ColumnMeta>, made: Made) -> Self {
         Self {
             columns,
+            made,
+            pinned: AtomicBool::new(false),
             rows: RwLock::default(),
             view: RwLock::default(),
             search: RwLock::default(),
@@ -157,6 +171,20 @@ impl StoredResult {
     /// Its columns.
     pub fn columns(&self) -> &[ColumnMeta] {
         &self.columns
+    }
+
+    /// The statement that returned it, with its values, as it was sent.
+    pub fn statement(&self) -> &str {
+        &self.made.statement
+    }
+
+    /// Whether it stays when its tab runs something else (PIN-1).
+    pub fn is_pinned(&self) -> bool {
+        self.pinned.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn pin(&self, pinned: bool) {
+        self.pinned.store(pinned, Ordering::Relaxed);
     }
 
     /// How many rows it holds now.
@@ -406,9 +434,9 @@ impl Results {
     }
 
     /// A new result without rows.
-    pub fn open(&self, columns: Vec<ColumnMeta>) -> (ResultHandle, Arc<StoredResult>) {
+    pub fn open(&self, columns: Vec<ColumnMeta>, made: Made) -> (ResultHandle, Arc<StoredResult>) {
         let handle = ResultHandle(self.last.fetch_add(1, Ordering::Relaxed) + 1);
-        let result = Arc::new(StoredResult::new(columns));
+        let result = Arc::new(StoredResult::new(columns, made));
         lock(&self.open).insert(handle, result.clone());
         (handle, result)
     }

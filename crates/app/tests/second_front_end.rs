@@ -145,7 +145,14 @@ fn every_command_survives_serialization() {
             format: CopyFormat::Insert,
             names: false,
         },
-        Command::ExportResult { result: ResultHandle(1), path: "/x.csv".into(), view: Some(3) },
+        Command::ExportResult {
+            result: ResultHandle(1),
+            path: "/x.csv".into(),
+            view: Some(3),
+            format: CopyFormat::Json,
+            names: true,
+        },
+        Command::PinResult { result: ResultHandle(1), pinned: true },
         Command::Cancel { job: JobId(4) },
         Command::ListHistory,
         Command::ClearHistory,
@@ -153,7 +160,7 @@ fn every_command_survives_serialization() {
         Command::SaveFavorite { favorite: Box::new(Favorite::new("n", "a", "SELECT 1")) },
         Command::DeleteFavorite { id: "1".into() },
         Command::FetchRows { result: ResultHandle(1), start: 0, count: 100 },
-        Command::CloseResult { result: ResultHandle(1) },
+        Command::CloseResult { result: ResultHandle(1), unless_pinned: true },
     ] {
         round_trip(&request(command));
     }

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use jiff::ZonedDateTime;
 use raptor_app::{End, RunSummary, StopReason, Tally};
 
 /// `1234567` as `1,234,567`.
@@ -54,6 +55,12 @@ pub fn sized(bytes: u64) -> String {
         unit += 1;
     }
     format!("{size:.1} {}", UNITS[unit])
+}
+
+/// When something was, on a clock. With the day if that was not today.
+pub fn clock(at: &ZonedDateTime, now: &ZonedDateTime) -> String {
+    let format = if at.date() == now.date() { "%H:%M:%S" } else { "%-d %b, %H:%M:%S" };
+    at.strftime(format).to_string()
 }
 
 /// What a search has found, and where it looked if that is not everything.
@@ -144,6 +151,14 @@ mod tests {
         assert_eq!(held(None, 2, Some(End::Broken)), "2 rows, incomplete");
         let limit = Some(End::Done(StopReason::RowLimit));
         assert_eq!(held(Some(12), 1500, limit), "12 of 1,500 rows, limit reached");
+    }
+
+    #[test]
+    fn a_clock_names_the_day_if_it_is_another_one() {
+        let at = |text: &str| text.parse::<ZonedDateTime>().unwrap();
+        let run = at("2026-02-03T09:05:06+01:00[Europe/Berlin]");
+        assert_eq!(clock(&run, &at("2026-02-03T23:59:00+01:00[Europe/Berlin]")), "09:05:06");
+        assert_eq!(clock(&run, &at("2026-02-04T00:01:00+01:00[Europe/Berlin]")), "3 Feb, 09:05:06");
     }
 
     #[test]

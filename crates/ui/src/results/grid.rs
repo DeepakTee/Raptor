@@ -21,8 +21,8 @@ use super::{
 };
 use crate::{
     actions::{
-        CopyAllAs, CopyAs, CopyCsv, CopyInsert, ExportCsv, FilterByValue, FindInResults,
-        FocusEditor, ShowValue, SortColumn,
+        CopyAllAs, CopyAs, CopyCsv, CopyInsert, ExportAs, FilterByValue, FindInResults,
+        FocusEditor, PinResult, ShowValue, SortColumn,
     },
     controls::{TextButton, empty_state},
     theme::{ActiveLook as _, ROW},
@@ -691,6 +691,7 @@ impl TableDelegate for Cells {
             .menu("Filter by This Value", Box::new(FilterByValue))
             .menu("Find in Results…", Box::new(FindInResults))
             .separator()
-            .menu("Export as CSV…", Box::new(ExportCsv))
+            .menu("Export As…", Box::new(ExportAs))
+            .menu("Pin or Unpin Result", Box::new(PinResult))
     }
 }
