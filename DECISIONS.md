@@ -253,6 +253,7 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 ### Builds of branches
 
 200. **A disk image is named after its tag or branch** (owner, 27 Dec 2026), so that builds can be told apart. The branch `version-2.0` gives `raptor-v2.0.dmg`, and so does the artifact on GitHub. The version inside the app still comes from `Cargo.toml`.
+201. **The app's version is 2.0.0** (owner, 27 Dec 2026), to go with the branch `version-2.0`. A tag for it has to be `v2.0.0`.
 
 ## Open for the owner
 

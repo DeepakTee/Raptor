@@ -6664,7 +6664,7 @@ checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 
 [[package]]
 name = "raptor-app"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "async-channel",
  "async-lock",
@@ -6682,7 +6682,7 @@ dependencies = [
 
 [[package]]
 name = "raptor-catalog"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "arc-swap",
  "proptest",
@@ -6693,7 +6693,7 @@ dependencies = [
 
 [[package]]
 name = "raptor-cli"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "raptor-app",
  "rustix",
@@ -6703,7 +6703,7 @@ dependencies = [
 
 [[package]]
 name = "raptor-db"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -6730,7 +6730,7 @@ dependencies = [
 
 [[package]]
 name = "raptor-sql"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "criterion",
  "proptest",
@@ -6741,7 +6741,7 @@ dependencies = [
 
 [[package]]
 name = "raptor-store"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "crc32fast",
  "keyring",
@@ -6757,7 +6757,7 @@ dependencies = [
 
 [[package]]
 name = "raptor-ui"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "async-channel",
  "core-text",

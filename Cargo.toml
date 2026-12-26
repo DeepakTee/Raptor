@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["trials", "crates/sql/fuzz", "crates/db/fuzz"]
 
 [workspace.package]
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 # The version in rust-toolchain.toml. gpui 0.3.0 does not build on 1.92.
 rust-version = "1.100"

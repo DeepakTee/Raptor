@@ -104,7 +104,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "raptor-catalog"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "arc-swap",
  "serde",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "raptor-sql"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "raptor-catalog",
  "serde",
