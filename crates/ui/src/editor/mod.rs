@@ -21,7 +21,7 @@ use raptor_app::{
 
 use self::{highlight::Colored, popup::Popup, provider::Shared};
 use crate::{
-    actions::{Find, ShowCompletion, ToggleComment},
+    actions::{Find, GoToDefinition, ShowCompletion, ToggleComment},
     backend::Backend,
     theme::ActiveLook as _,
 };
@@ -229,6 +229,11 @@ impl SqlEditor {
         self.state.update(cx, |state, cx| state.replace(text.to_owned(), window, cx));
     }
 
+    /// Where a part of the text is in the window, for tests.
+    pub fn place_of(&self, range: Range<usize>, cx: &App) -> Option<Bounds<Pixels>> {
+        self.state.read(cx).range_to_bounds(&range)
+    }
+
     /// The first line that is shown.
     pub fn first_line(&self, cx: &App) -> usize {
         self.state.read(cx).visible_row_range().map_or(0, |rows| rows.start)
@@ -263,6 +268,11 @@ impl SqlEditor {
             (self.profile, self.schema) = (profile, schema);
             self.refresh(cx);
         }
+    }
+
+    /// What [`Self::set_source`] has set last.
+    pub fn source(&self) -> (Option<ProfileId>, Option<String>) {
+        (self.profile.clone(), self.schema.clone())
     }
 
     /// The statements in the text. Empty while the last change is not looked at.
@@ -625,6 +635,22 @@ impl SqlEditor {
         self.ask(text, cursor, CompletionTrigger::Invoked, false, cx);
     }
 
+    /// Cmd+click goes to a definition (DEF-3). Not before the button is up again, or
+    /// moving the mouse would select from the new place.
+    fn mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let (at, _) = state.index_for_mouse_position(event.position);
+        if event.button == MouseButton::Left
+            && event.click_count == 1
+            && event.modifiers == Modifiers::command()
+            && self.popup.is_none()
+            // Pressing the button has put the cursor there.
+            && state.selected_range() == (at..at)
+        {
+            window.dispatch_action(Box::new(GoToDefinition), cx);
+        }
+    }
+
     // Editing
 
     fn toggle_comment(&mut self, _: &ToggleComment, window: &mut Window, cx: &mut Context<Self>) {
@@ -699,6 +725,7 @@ impl Render for SqlEditor {
             .on_action(cx.listener(Self::show))
             .on_action(cx.listener(Self::toggle_comment))
             .on_action(cx.listener(Self::find))
+            .capture_any_mouse_up(cx.listener(Self::mouse_up))
             .font_family(look.code_font)
             .text_size(look.code_size)
             .child(Editor::new(&self.state).h(relative(1.)).appearance(false).aria_label("Query"))

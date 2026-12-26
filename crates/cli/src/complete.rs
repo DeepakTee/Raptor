@@ -1,8 +1,9 @@
-//! `raptor-cli complete`
+//! `raptor-cli complete` and `raptor-cli define`
 
 use raptor_app::{
-    Command, CompletionItem, CompletionList, CompletionTrigger, EventKind, ItemKind, LocalService,
-    ProfileId, Setup,
+    Command, CompletionItem, CompletionList, CompletionTrigger, Definition, EventKind, ItemKind,
+    LocalService, ProfileId, Setup,
+    catalog::ObjectKind,
     catalog::test_support::{large, shop_and_billing, snapshot},
 };
 
@@ -39,7 +40,12 @@ fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem>
     Ok(options)
 }
 
-pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> Result<(), Problem> {
+/// Prints suggestions, or what the name at the cursor stands for.
+pub fn run(
+    arguments: impl Iterator<Item = String>,
+    folder: Option<String>,
+    define: bool,
+) -> Result<(), Problem> {
     let options = read(arguments)?;
     let usage = |text: &str| Problem::Usage(text.into());
     let sql = options.sql.ok_or_else(|| usage("The SQL is missing."))?;
@@ -68,30 +74,74 @@ pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> R
         }
         _ => return Err(usage("Choose one of --profile, --uri and --catalog.")),
     };
-    let command = Command::Complete {
-        profile: Some(profile.clone()),
-        current_schema: options.schema.or(schema),
-        text: format!("{before}{after}"),
-        cursor: before.len(),
-        document_version: 1,
-        trigger: CompletionTrigger::Invoked,
-    };
-    let mut found = None;
-    connect::perform(&service, command, |event| {
-        if let EventKind::Completed(list) = event {
-            found = Some(list);
+    let (schema, text) = (options.schema.or(schema), format!("{before}{after}"));
+    let command = if define {
+        Command::Define {
+            profile: Some(profile.clone()),
+            current_schema: schema,
+            text: text.clone(),
+            cursor: before.len(),
         }
+    } else {
+        Command::Complete {
+            profile: Some(profile.clone()),
+            current_schema: schema,
+            text: text.clone(),
+            cursor: before.len(),
+            document_version: 1,
+            trigger: CompletionTrigger::Invoked,
+        }
+    };
+    let (mut list, mut definition) = (CompletionList::default(), None);
+    connect::perform(&service, command, |event| match event {
+        EventKind::Completed(found) => list = found,
+        EventKind::Defined(found) => definition = found,
+        _ => {}
     })?;
     // Waits until the schema is on disk, for the next time.
     connect::perform(&service, Command::Disconnect { profile }, |_| {})?;
-    let list = found.unwrap_or_default();
-    if options.json {
-        let text = serde_json::to_string_pretty(&list);
-        println!("{}", text.map_err(|e| Problem::Failed(e.to_string()))?);
+    let json = if define {
+        let Some(definition) = definition else {
+            return Err(Problem::Failed("It is not certain what this name stands for.".into()));
+        };
+        if !options.json {
+            println!("{}", describe(&definition, &text));
+            return Ok(());
+        }
+        serde_json::to_string_pretty(&definition)
     } else {
-        print(&list);
-    }
+        if !options.json {
+            print(&list);
+            return Ok(());
+        }
+        serde_json::to_string_pretty(&list)
+    };
+    println!("{}", json.map_err(|e| Problem::Failed(e.to_string()))?);
     Ok(())
+}
+
+fn describe(definition: &Definition, text: &str) -> String {
+    match definition {
+        Definition::Place(place) => {
+            let before = &text[..place.start];
+            let line = before.matches('\n').count() + 1;
+            let column = before.chars().rev().take_while(|&c| c != '\n').count() + 1;
+            format!("{} at line {line}, column {column}", &text[place.range()])
+        }
+        Definition::Object { schema, object, column: Some(column) } => {
+            format!("column {schema}.{}.{column}", object.name)
+        }
+        Definition::Object { schema, object, column: None } => {
+            let kind = match object.kind {
+                ObjectKind::Table => "table",
+                ObjectKind::View => "view",
+                ObjectKind::Procedure => "procedure",
+                ObjectKind::Function => "function",
+                ObjectKind::Trigger => "trigger",
+            };
+            format!("{kind} {schema}.{}", object.name)
+        }
+    }
 }
 
 fn print(list: &CompletionList) {

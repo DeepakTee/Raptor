@@ -114,6 +114,12 @@ fn every_command_survives_serialization() {
             document_version: 3,
             trigger: CompletionTrigger::Invoked,
         },
+        Command::Define {
+            profile: None,
+            current_schema: Some("shop".into()),
+            text: "SELECT 1".into(),
+            cursor: 0,
+        },
         Command::Run {
             tab: TabId(1),
             profile,

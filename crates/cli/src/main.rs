@@ -20,6 +20,9 @@ Commands:
                           or postgresql://db.example.com/shop
         --catalog NAME    a sample catalog, `shop` or `large`
       Passwords that are not saved are asked for, never taken from arguments.
+  define SOURCE [--schema NAME] [--json] SQL
+      Prints what the name at the `|` stands for: a table, column or routine, or
+      the line and column where the SQL introduces it. SOURCE is as for `complete`.
   run (--profile NAME | --uri URI) [--schema NAME] [--limit ROWS | --no-limit]
       [--value NAME=TEXT | --number NAME=NUMBER | --null NAME]... SQL
       Runs statements until one fails, and prints their rows as CSV. Shows at
@@ -69,7 +72,8 @@ fn main() -> ExitCode {
             println!("{PRODUCT_NAME} {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Some("complete") => complete::run(arguments, folder),
+        Some("complete") => complete::run(arguments, folder, false),
+        Some("define") => complete::run(arguments, folder, true),
         Some("run") => run::run(arguments, folder, false),
         Some("explain") => run::run(arguments, folder, true),
         Some("profiles") => connect::list(arguments, folder),

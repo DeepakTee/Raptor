@@ -41,6 +41,8 @@ pub struct Details {
     profile: ProfileId,
     schema: String,
     object: ObjectName,
+    /// The column that the user asked for.
+    column: Option<String>,
     lines: Vec<(SharedString, SharedString)>,
     source: Option<SharedString>,
     /// Why there is no definition.
@@ -58,6 +60,7 @@ impl Details {
         profile: ProfileId,
         schema: String,
         object: ObjectName,
+        column: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -67,6 +70,7 @@ impl Details {
             profile,
             schema,
             object,
+            column,
             lines: Vec::new(),
             source: None,
             problem: None,
@@ -128,14 +132,19 @@ impl Details {
 
     fn look(&mut self, cx: &App) {
         let Some(catalog) = Backend::service(cx).catalog(&self.profile) else { return };
-        let found = describe(&catalog, &self.schema, &self.object);
+        let found = describe(&catalog, &self.schema, &self.object, self.column.as_deref());
         (self.lines, self.source) = found.unwrap_or_default();
     }
 }
 
 type Described = (Vec<(SharedString, SharedString)>, Option<SharedString>);
 
-fn describe(catalog: &Arc<CatalogSnapshot>, schema: &str, name: &ObjectName) -> Option<Described> {
+fn describe(
+    catalog: &Arc<CatalogSnapshot>,
+    schema: &str,
+    name: &ObjectName,
+    column: Option<&str>,
+) -> Option<Described> {
     let object = catalog.schema(schema)?.object(name)?;
     let mut lines: Vec<(SharedString, SharedString)> = Vec::new();
     let mut add = |name: &str, value: &str| {
@@ -143,6 +152,12 @@ fn describe(catalog: &Arc<CatalogSnapshot>, schema: &str, name: &ObjectName) -> 
             lines.push((name.to_owned().into(), value.to_owned().into()));
         }
     };
+    if let Some(column) = column.and_then(|name| object.columns().find(|c| c.name() == name)) {
+        let null = if column.is_nullable() { "" } else { " not null" };
+        add("Column", &format!("{}, {}{null}", column.name(), column.type_name()));
+        add("Column default", column.default().unwrap_or_default());
+        add("Column comment", column.comment());
+    }
     add("Comment", object.comment());
     add("Table", object.parent().unwrap_or_default());
     add("Returns", object.returns().unwrap_or_default());

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{ClipboardItem, Entity};
+use gpui_kit::{ClipboardItem, Entity, Modifiers, MouseButton};
 use raptor_app::{
     ProfileId, Setup,
     catalog::{CatalogDelta, SchemaChange, test_support},
@@ -10,6 +10,7 @@ use raptor_app::{
 use raptor_ui::{
     backend::Backend,
     editor::{Color, SqlEditor},
+    workspace::Sheet,
 };
 
 use crate::support::{App, start_with};
@@ -383,4 +384,102 @@ fn an_accepted_suggestion_ranks_higher_next_time() {
     app.cx.executor().advance_clock(Duration::from_millis(50));
     app.write(";\nSELECT * FROM ");
     assert_eq!(app.selected().as_deref(), Some("products"));
+}
+
+impl App {
+    /// The open details, a line for each.
+    fn details(&mut self) -> Option<Vec<String>> {
+        self.view.read_with(self.cx, |view, cx| match view.sheet() {
+            Some(Sheet::Details(details)) => {
+                let lines = details.read(cx).lines().iter();
+                Some(lines.map(|(name, value)| format!("{name}: {value}")).collect())
+            }
+            _ => None,
+        })
+    }
+
+    /// Clicks into the text with Cmd held down.
+    fn command_click(&mut self, at: usize) {
+        let editor = editor(self);
+        let place = editor.read_with(self.cx, |editor, cx| editor.place_of(at..at + 1, cx));
+        let place = place.expect("the text is drawn");
+        // The left half, so that the cursor goes before the letter.
+        let point = place.origin + gpui_kit::point(place.size.width * 0.2, place.size.height * 0.5);
+        self.cx.simulate_click(point, Modifiers::command());
+        self.quiet();
+    }
+}
+
+#[test]
+fn f12_goes_to_a_definition() {
+    let mut app = shop();
+    let text = "WITH x AS (SELECT o.total AS t FROM orders o)\nSELECT x.t, nothing FROM x ";
+    app.write(text);
+    for (at, marked) in [
+        (text.rfind('x').unwrap(), "WITH |x AS"),
+        (text.find("x.t").unwrap() + 3, "SELECT o.total AS |t"),
+        (text.find("o.total").unwrap(), "orders |o"),
+    ] {
+        app.cursor(at);
+        app.keys("f12");
+        app.quiet();
+        assert!(app.marked().contains(marked), "{at}: {}", app.marked());
+        assert_eq!((app.details(), app.told()), (None, None));
+    }
+
+    app.cursor(text.find("total").unwrap() + 2);
+    app.keys("f12");
+    app.quiet();
+    let lines = app.details().expect("the details of the table");
+    assert!(lines.contains(&"Column: total, decimal(10,2)".into()), "{lines:?}");
+    app.keys("escape");
+    assert_eq!(app.details(), None);
+    app.type_text("!");
+    assert!(app.marked().contains("to!|tal"), "the editor has the focus again");
+
+    let changed = app.text();
+    app.cursor(changed.find("nothing").unwrap());
+    app.keys("f12");
+    app.quiet();
+    assert_eq!(app.told().as_deref(), Some("It is not certain what this name stands for."));
+    assert_eq!(app.details(), None);
+}
+
+#[test]
+fn a_click_with_cmd_goes_to_a_definition() {
+    let mut app = shop();
+    let text = "SELECT o.id FROM orders o WHERE nothing = 1 ";
+    app.write(text);
+    app.command_click(7);
+    assert_eq!(app.marked(), "SELECT o.id FROM orders |o WHERE nothing = 1 ");
+    app.command_click(text.find("nothing").unwrap() + 2);
+    assert_eq!(app.told().as_deref(), Some("It is not certain what this name stands for."));
+    app.command_click(text.find("orders").unwrap() + 2);
+    assert!(app.details().is_some());
+    app.keys("escape");
+
+    // Without Cmd it only moves the cursor.
+    let editor = editor(&mut app);
+    let place = editor.read_with(app.cx, |editor, cx| editor.place_of(7..8, cx)).unwrap();
+    let point = place.origin + gpui_kit::point(place.size.width * 0.2, place.size.height * 0.5);
+    app.cx.simulate_mouse_down(point, MouseButton::Left, Modifiers::none());
+    app.cx.simulate_mouse_up(point, MouseButton::Left, Modifiers::none());
+    app.quiet();
+    assert_eq!(app.marked(), "SELECT |o.id FROM orders o WHERE nothing = 1 ");
+}
+
+#[test]
+fn a_late_definition_is_dropped() {
+    let mut app = shop();
+    app.write("SELECT o.id FROM orders o ");
+    let editor = editor(&mut app);
+    editor.update(app.cx, |editor, cx| editor.select(7..7, cx));
+    app.draw();
+    // The cursor moves on before the answer can arrive.
+    app.cx.update(|window, cx| {
+        window.dispatch_action(Box::new(raptor_ui::actions::GoToDefinition), cx);
+        editor.update(cx, |editor, cx| editor.select(3..3, cx));
+    });
+    app.quiet();
+    assert_eq!(app.marked(), "SEL|ECT o.id FROM orders o ");
 }

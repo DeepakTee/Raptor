@@ -1,6 +1,7 @@
 //! The main window: where everything is, and what the actions do.
 
 mod connect;
+mod define;
 mod favorites;
 mod history;
 mod run;
@@ -717,6 +718,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::add_favorite))
             .on_action(cx.listener(Self::show_favorites))
             .on_action(cx.listener(Self::edit_favorite))
+            .on_action(cx.listener(Self::go_to_definition))
             .map(|root| self.tab_actions(root, cx))
             .map(|root| self.connection_actions(root, cx))
             .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {

@@ -1,7 +1,7 @@
 //! What the window does about connections: which one the tab in front uses, the
 //! form, and what the service asks while connecting.
 
-use raptor_app::{Answer, JobId, Question, Secret, SecretKind};
+use raptor_app::{Answer, JobId, Question, Secret, SecretKind, catalog::ObjectName};
 
 use super::*;
 use crate::{
@@ -50,17 +50,10 @@ impl Workspace {
             cx.subscribe_in(tree, window, |this, _, event, window, cx| match event {
                 TreeEvent::Tell(text) => this.tell(text.clone(), cx),
                 TreeEvent::Details { profile, schema, object } => {
-                    let (profile, schema, object) =
-                        (profile.clone(), schema.clone(), object.clone());
-                    let details = cx.new(|cx| Details::new(profile, schema, object, window, cx));
-                    cx.subscribe_in(&details, window, |this, _, _: &DetailsClosed, window, cx| {
-                        this.close_sheet(window, cx);
-                    })
-                    .detach();
+                    let what = (profile.clone(), schema.clone(), object.clone(), None);
                     // The tree had the focus, and gets it back.
-                    this.before_sheet = Some(this.tree.focus_handle(cx));
-                    this.sheet = Some(Sheet::Details(details));
-                    cx.notify();
+                    let back = Some(this.tree.focus_handle(cx));
+                    this.open_details(what, back, window, cx);
                 }
             }),
             cx.observe_window_activation(window, |this, window, cx| {
@@ -74,6 +67,25 @@ impl Workspace {
                 Backend::send(cx, Command::Suspend, |_, _| {});
             }),
         ]
+    }
+
+    /// Shows an object, and one of its columns if that is what the user asked for.
+    /// `back` gets the focus in the end.
+    pub(super) fn open_details(
+        &mut self,
+        (profile, schema, object, column): (ProfileId, String, ObjectName, Option<String>),
+        back: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let details = cx.new(|cx| Details::new(profile, schema, object, column, window, cx));
+        cx.subscribe_in(&details, window, |this, _, _: &DetailsClosed, window, cx| {
+            this.close_sheet(window, cx);
+        })
+        .detach();
+        self.before_sheet = back;
+        self.sheet = Some(Sheet::Details(details));
+        cx.notify();
     }
 
     /// The connections.

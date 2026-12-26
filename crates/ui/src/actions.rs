@@ -87,6 +87,8 @@ entries! {
     ToggleComment, "Toggle Comment", Edit, ["cmd-/"];
     /// Shows suggestions.
     ShowCompletion, "Show Completion", Edit, ["ctrl-space", "alt-escape"];
+    /// Shows what the name at the cursor stands for.
+    GoToDefinition, "Go to Definition", Edit, ["f12"];
 
     /// Shows or hides the schema tree.
     ToggleTree, "Show or Hide Schema", View, ["cmd-b"];
@@ -315,6 +317,7 @@ mod tests {
             ("Cancel Query", "cmd-."),
             ("Show Completion", "ctrl-space"),
             ("Show Completion", "alt-escape"),
+            ("Go to Definition", "f12"),
             ("New Tab", "cmd-t"),
             ("Close Tab", "cmd-w"),
             ("Reopen Closed Tab", "cmd-shift-t"),

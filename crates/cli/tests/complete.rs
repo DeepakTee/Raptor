@@ -39,6 +39,21 @@ fn the_table_shows_type_and_owner() {
 }
 
 #[test]
+fn define_says_what_a_name_stands_for() {
+    for (sql, expected) in [
+        ("SELECT o.to|tal FROM orders o", "column shop.orders.total"),
+        ("SELECT * FROM billing.inv|oices", "table billing.invoices"),
+        ("SELECT o|.total\nFROM orders o", "o at line 2, column 13"),
+    ] {
+        let output = run(&["define", "--catalog", "shop", sql]);
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+    let output = run(&["define", "--catalog", "shop", "SELECT * FROM noth|ing"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not certain"));
+}
+
+#[test]
 fn mistakes_on_the_command_line_are_explained() {
     for (arguments, expected) in [
         (&["nonsense"][..], "no command `nonsense`"),
