@@ -112,6 +112,18 @@ fn nth<'a>(step: &'a mut Step, left: &mut usize) -> Option<&'a mut Step> {
 }
 
 impl Step {
+    /// The operation with its table and index, which some servers name in the
+    /// operation already.
+    pub fn label(&self) -> String {
+        let mut label = self.operation.clone();
+        for (word, name) in [("on", &self.object), ("using", &self.index)] {
+            if let Some(name) = name.as_ref().filter(|name| !self.operation.contains(&***name)) {
+                label.push_str(&format!(" {word} {name}"));
+            }
+        }
+        label
+    }
+
     /// The time of all loops together.
     fn time(&self) -> Option<f64> {
         let measured = self.measured?;

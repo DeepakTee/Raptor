@@ -35,6 +35,20 @@ const RUN: &str = "SELECT * FROM orders ORDER BY created_at DESC;
 UPDATE orders SET note = 'Two lines' WHERE id = 3;
 SELECT * FROM ordrs";
 
+const PLANNED: &str = "SELECT c.name, sum(o.total) FROM orders o \
+JOIN customers c ON c.id = o.customer_id GROUP BY c.name ORDER BY 2 DESC";
+
+/// As MySQL 8.4 answers it.
+const PLAN: &str = r#"{"query_block": {"select_id": 1, "cost_info": {"query_cost": "9431.25"},
+"ordering_operation": {"using_filesort": true, "grouping_operation": {"using_temporary_table": true,
+"nested_loop": [{"table": {"table_name": "o", "access_type": "ALL", "possible_keys": ["by_customer"],
+"rows_examined_per_scan": 48210, "rows_produced_per_join": 48210, "filtered": "100.00",
+"cost_info": {"read_cost": "72.10", "eval_cost": "4821.00", "prefix_cost": "4893.10"},
+"used_columns": ["id", "customer_id", "total"]}}, {"table": {"table_name": "c",
+"access_type": "eq_ref", "possible_keys": ["PRIMARY"], "key": "PRIMARY", "key_length": "8",
+"ref": ["shop.o.customer_id"], "rows_examined_per_scan": 1, "cost_info": {"read_cost": "2650.00",
+"eval_cost": "1888.15", "prefix_cost": "9431.25"}}}]}}}}"#;
+
 fn main() {
     let folder = PathBuf::from(std::env::args_os().nth(1).expect("the folder for the pictures"));
     std::fs::create_dir_all(&folder).expect("a folder that can be written");
@@ -193,6 +207,15 @@ fn main() {
         press("cmd-enter", &mut cx);
         press("x enter", &mut cx);
         take("values", &mut cx);
+        press("escape", &mut cx);
+        let _ = cx.update_window(window.into(), |_, window, cx| {
+            editor.update(cx, |editor, cx| editor.replace_all(PLANNED.into(), window, cx));
+            editor.read(cx).focus_handle(cx).focus(window, cx);
+        });
+        press("cmd-alt-enter cmd-3", &mut cx);
+        take("plan", &mut cx);
+        act(Box::new(actions::ShowPlanText), &mut cx);
+        take("plan-text", &mut cx);
     }
 }
 
@@ -235,6 +258,9 @@ fn answers(server: &SampleServer) {
         for (text, answer) in RUN.split(";\n").zip([query, update, wrong]) {
             state.answers.insert(text.into(), answer);
         }
+        let rows = SampleRows::new(&[("EXPLAIN", ValueKind::Text)], vec![vec![Some(PLAN.into())]]);
+        let plan = SampleAnswer { results: vec![rows], ..SampleAnswer::default() };
+        state.answers.insert(format!("EXPLAIN FORMAT=JSON {PLANNED}"), plan);
     });
 }
 

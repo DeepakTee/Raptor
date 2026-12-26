@@ -162,7 +162,7 @@ fn lines(value: CellValue, kind: ValueKind, letters: usize) -> Vec<SharedString>
 }
 
 /// Breaks lines that are too long. The font gives every letter the same width.
-fn wrap(text: &str, letters: usize) -> Vec<SharedString> {
+pub(super) fn wrap(text: &str, letters: usize) -> Vec<SharedString> {
     let mut lines = Vec::new();
     for line in text.split('\n') {
         // Nothing would draw these at the right width.

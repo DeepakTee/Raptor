@@ -17,6 +17,16 @@ pub fn grouped(number: u64) -> String {
     text
 }
 
+/// An estimate or a time, without digits that say nothing.
+pub fn amount(value: f64) -> String {
+    if value >= 1000. {
+        return grouped(value.round() as u64);
+    }
+    let digits = if value < 1. { 3 } else { 2 };
+    let text = format!("{value:.digits$}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 /// `1 row` or `2 rows`.
 pub fn counted(number: u64, unit: &str) -> String {
     format!("{} {unit}{}", grouped(number), if number == 1 { "" } else { "s" })
@@ -93,6 +103,10 @@ mod tests {
     fn numbers_and_times_are_easy_to_read() {
         assert_eq!([0, 999, 1000, 1_234_567].map(grouped), ["0", "999", "1,000", "1,234,567"]);
         assert_eq!(counted(1, "row"), "1 row");
+        assert_eq!(
+            [0., 0.0357, 0.35, 12.504, 100., 1.5e6].map(amount),
+            ["0", "0.036", "0.35", "12.5", "100", "1,500,000"]
+        );
         assert_eq!(
             [7, 1250, 125_000].map(|ms| lasted(Duration::from_millis(ms))),
             ["7 ms", "1.2 s", "2 min 5 s"]

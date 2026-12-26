@@ -3,6 +3,7 @@
 
 mod grid;
 mod marks;
+mod plan;
 mod viewer;
 mod words;
 
@@ -26,7 +27,8 @@ use raptor_app::{
 use crate::{
     actions::{
         CancelQuery, ChooseLimit, CloseResult, CopyAllAs, CopyCsv, CopyInsert, ExportCsv,
-        FocusEditor, LoadAllRows, NextResult, PreviousResult, Run, ShowValue, SortColumn,
+        FocusEditor, LoadAllRows, NextResult, PreviousResult, Run, ShowPlanText, ShowValue,
+        SortColumn,
     },
     backend::Backend,
     controls::{TextButton, empty_state},
@@ -35,6 +37,7 @@ use crate::{
 
 pub use grid::{Grid, GridEvent};
 pub use marks::Place;
+pub use plan::PlanView;
 pub use viewer::{Value, ValueEvent};
 pub use words::{counted, grouped, lasted, sized, start_of};
 
@@ -47,7 +50,19 @@ const BAR: Pixels = px(36.);
 /// Binds the keys of the grid and the value. Call it after `gpui_kit::init`.
 pub fn init(cx: &mut App) {
     grid::init(cx);
+    plan::init(cx);
     viewer::init(cx);
+}
+
+/// What the user wants to know about a statement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wants {
+    /// What it returns.
+    Results,
+    /// Its plan. It does not run.
+    Plan,
+    /// Its plan, measured while it runs.
+    MeasuredPlan,
 }
 
 /// What was sent to the service.
@@ -55,6 +70,8 @@ pub fn init(cx: &mut App) {
 pub struct Sent {
     /// For which tab.
     pub tab: TabId,
+    /// What for.
+    pub wants: Wants,
     /// On which connection.
     pub profile: ProfileId,
     /// In which schema.
@@ -108,6 +125,8 @@ struct Outcome {
     sent: Sent,
     pages: Vec<Page>,
     messages: Vec<Message>,
+    /// The plan, if one was wanted and there is one.
+    plan: Option<Entity<PlanView>>,
     /// The result in front. `None` is the messages.
     front: Option<usize>,
     /// The user has chosen what is in front.
@@ -169,7 +188,9 @@ impl EventEmitter<ResultsEvent> for ResultsPane {}
 
 impl Focusable for ResultsPane {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.grid().map_or_else(|| self.focus.clone(), |grid| grid.focus_handle(cx))
+        let plan = || self.plan().map(|plan| plan.focus_handle(cx));
+        let grid = self.grid().map(|grid| grid.focus_handle(cx));
+        grid.or_else(plan).unwrap_or_else(|| self.focus.clone())
     }
 }
 
@@ -207,6 +228,11 @@ impl ResultsPane {
     /// The grid in front, unless the messages are.
     pub fn grid(&self) -> Option<&Entity<Grid>> {
         self.page().map(|page| &page.grid)
+    }
+
+    /// The plan in front.
+    pub fn plan(&self) -> Option<&Entity<PlanView>> {
+        self.outcome()?.plan.as_ref()
     }
 
     /// How many results the tab in front has.
@@ -377,6 +403,13 @@ impl ResultsPane {
                     outcome.filled = filled.map(Into::into);
                 }
             }
+            EventKind::Explained { plan, text, .. } => {
+                let new = cx.new(|cx| PlanView::new(plan, text, cx));
+                cx.observe(&new, |_, _, cx| cx.notify()).detach();
+                if let Some(outcome) = self.outcome_of(job, sent, cx) {
+                    outcome.plan = Some(new);
+                }
+            }
             EventKind::ResultStarted { result, .. } => {
                 let stored = Backend::service(cx).result(result);
                 let known = self.slots.contains_key(&sent.tab);
@@ -468,6 +501,20 @@ impl ResultsPane {
         cx: &mut Context<Self>,
     ) {
         let Some(outcome) = self.outcome_of(job, sent, cx) else { return };
+        if outcome.plan.is_some() {
+            let what = match sent.wants {
+                Wants::MeasuredPlan => "Run and explained",
+                _ => "Explained, not run",
+            };
+            outcome.messages.push(Message {
+                statement: start_of(outcome.statement()).into(),
+                text: format!("{what}, {}", lasted(summary.elapsed)).into(),
+                // MySQL "warns" with the statement as it reads it.
+                warnings: Vec::new(),
+                failed: None,
+            });
+            return;
+        }
         let mut rows = Vec::new();
         for page in outcome.pages.iter_mut().rev() {
             if page.summary.is_some() {
@@ -506,6 +553,7 @@ impl ResultsPane {
                 sent: sent.clone(),
                 pages: Vec::new(),
                 messages: Vec::new(),
+                plan: None,
                 front: None,
                 chosen: false,
                 news: false,
@@ -638,7 +686,8 @@ impl ResultsPane {
 
     fn copy(&mut self, format: CopyFormat, cx: &mut Context<Self>) {
         let Some(grid) = self.grid() else {
-            let text = self.messages();
+            let plan = self.plan().map(|plan| plan.read(cx).text().to_owned());
+            let text = plan.unwrap_or_else(|| self.messages());
             if !text.is_empty() {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
@@ -763,6 +812,15 @@ impl ResultsPane {
         root.on_action(window.listener_for(this, |this, _: &ShowValue, window, cx| {
             this.toggle_value(window, cx);
         }))
+        .on_action(window.listener_for(this, |this, _: &ShowPlanText, _, cx| {
+            match this.plan().cloned() {
+                Some(plan) if plan.read(cx).has_tree() => {
+                    plan.update(cx, |plan, cx| plan.switch(cx));
+                }
+                Some(_) => cx.emit(ResultsEvent::Tell("This plan has only the text.".into())),
+                None => cx.emit(ResultsEvent::Tell("There is no plan here.".into())),
+            }
+        }))
         .on_action(window.listener_for(this, |this, _: &SortColumn, _, cx| {
             if let Some(grid) = this.grid().cloned() {
                 grid.update(cx, |grid, cx| grid.sort_here(cx));
@@ -847,6 +905,12 @@ impl ResultsPane {
         let sorted = page.is_some_and(|page| page.grid.read(cx).sort(cx).is_some());
         let warnings: usize =
             page.and_then(|page| page.summary.as_ref()).map_or(0, |summary| summary.warnings.len());
+        let plan = self.plan().map(|plan| plan.read(cx));
+        let switch = plan.filter(|plan| plan.has_tree()).map(|plan| {
+            let label = if plan.shows_text() { "Show Tree" } else { "Show Server's Text" };
+            TextButton::new("plan-text", label)
+                .on_click(|window, cx| window.dispatch_action(Box::new(ShowPlanText), cx))
+        });
         let this = cx.weak_entity();
         div()
             .id("results-bar")
@@ -871,6 +935,7 @@ impl ResultsPane {
                     .overflow_x_scroll()
                     .children(tabs),
             )
+            .children(switch)
             .when(sorted && !whole, |bar| {
                 let text = "Only the loaded rows are sorted";
                 bar.child(div().text_color(colors.muted).truncate().child(text))
@@ -983,6 +1048,7 @@ impl Render for ResultsPane {
                         .children(self.value.clone()),
                 )
                 .into_any_element(),
+            (None, Some(Outcome { plan: Some(plan), .. })) => plan.clone().into_any_element(),
             (None, Some(outcome)) if !outcome.messages.is_empty() => {
                 self.message_list(outcome, cx).into_any_element()
             }
@@ -996,7 +1062,9 @@ impl Render for ResultsPane {
             .id("results-pane")
             .key_context("ResultsPane")
             // With a grid, that is where Tab stops.
-            .track_focus(&self.focus.clone().tab_stop(self.grid().is_none()))
+            .track_focus(
+                &self.focus.clone().tab_stop(self.grid().is_none() && self.plan().is_none()),
+            )
             .size_full()
             .flex()
             .flex_col()

@@ -111,6 +111,12 @@ entries! {
     Run, "Run", Query, ["cmd-enter"];
     /// Runs every statement in the file.
     RunFile, "Run Whole File", Query, ["cmd-shift-enter"];
+    /// Shows the plan of the current statement, without running it.
+    Explain, "Explain", Query, ["cmd-alt-enter"];
+    /// Runs the current statement and shows its plan with measured times.
+    ExplainAndRun, "Explain and Run", Query, [];
+    /// Changes between the tree and the server's text of a plan.
+    ShowPlanText, "Show Plan as Tree or Text", Query, [];
     /// Stops the query.
     CancelQuery, "Cancel Query", Query, ["cmd-."];
     /// Lists the statements that were run.
@@ -295,6 +301,7 @@ mod tests {
         for (name, keys) in [
             ("Run", "cmd-enter"),
             ("Run Whole File", "cmd-shift-enter"),
+            ("Explain", "cmd-alt-enter"),
             ("Cancel Query", "cmd-."),
             ("Show Completion", "ctrl-space"),
             ("Show Completion", "alt-escape"),

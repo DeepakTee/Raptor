@@ -2,6 +2,7 @@
 mod connections;
 mod editor;
 mod favorites;
+mod plan;
 mod results;
 mod shell;
 mod states;

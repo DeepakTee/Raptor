@@ -11,7 +11,7 @@ use raptor_app::{
 use super::*;
 use crate::{
     connections::ConnectionsEvent,
-    results::{ResultsEvent, Sent, counted, grouped, start_of},
+    results::{ResultsEvent, Sent, Wants, counted, grouped, start_of},
     status::Link,
     values::{ValuesEvent, ValuesForm},
 };
@@ -122,7 +122,7 @@ impl Workspace {
 
     // Running
 
-    fn run(&mut self, whole: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn run(&mut self, whole: bool, wants: Wants, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.read(cx).active() else { return };
         let (id, schema) = (tab.id, tab.schema.clone());
         let Some(editor) = self.editor(cx) else { return };
@@ -138,6 +138,7 @@ impl Workspace {
         };
         let sent = Sent {
             tab: id,
+            wants,
             profile,
             schema,
             text: editor.text(cx).into(),
@@ -156,14 +157,26 @@ impl Workspace {
         }
         self.notice = None;
         let tab = sent.tab;
-        let command = Command::Run {
-            tab,
-            profile: sent.profile.clone(),
-            current_schema: sent.schema.clone(),
-            text: sent.text.to_string(),
-            part: sent.part,
-            values: sent.values.clone(),
-            approved: sent.approved.clone(),
+        let (profile, current_schema) = (sent.profile.clone(), sent.schema.clone());
+        let (text, part) = (sent.text.to_string(), sent.part);
+        let (values, approved) = (sent.values.clone(), sent.approved.clone());
+        let command = match sent.wants {
+            Wants::Results => {
+                Command::Run { tab, profile, current_schema, text, part, values, approved }
+            }
+            wants => {
+                let measured = wants == Wants::MeasuredPlan;
+                Command::Explain {
+                    tab,
+                    profile,
+                    current_schema,
+                    text,
+                    part,
+                    values,
+                    measured,
+                    approved,
+                }
+            }
         };
         let limits = Limits { rows: sent.limit, ..Limits::default() };
         // Events come later than the number of the job.
@@ -526,8 +539,18 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let root = root
-            .on_action(cx.listener(|this, _: &Run, window, cx| this.run(false, window, cx)))
-            .on_action(cx.listener(|this, _: &RunFile, window, cx| this.run(true, window, cx)))
+            .on_action(cx.listener(|this, _: &Run, window, cx| {
+                this.run(false, Wants::Results, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RunFile, window, cx| {
+                this.run(true, Wants::Results, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Explain, window, cx| {
+                this.run(false, Wants::Plan, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExplainAndRun, window, cx| {
+                this.run(false, Wants::MeasuredPlan, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &CancelQuery, window, cx| this.cancel_run(window, cx)))
             .on_action(cx.listener(Self::choose_limit))
             .on_action(cx.listener(|this, _: &CopyAs, window, cx| {

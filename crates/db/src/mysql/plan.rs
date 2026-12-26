@@ -271,7 +271,7 @@ mod tests {
         let text = r#"{"query_block": {"select_id": 1, "message": "Hi", "new_operation": {
             "table": {"table_name": "t", "access_type": "ALL", "news": [1, 2], "strange": true}}}}"#;
         let plan = read(text).unwrap();
-        assert_eq!(plan.steps[0].details, ["message: Hi", "select id: 1"]);
+        assert_eq!(plan.steps[0].details, ["select id: 1", "message: Hi"]);
         let new = &plan.steps[0].steps[0];
         assert_eq!(new.operation, "New operation");
         assert!(new.steps[0].full_scan);

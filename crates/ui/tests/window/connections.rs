@@ -94,7 +94,7 @@ impl App {
         form.update(self.cx, |form, cx| form.test(cx));
     }
 
-    fn act(&mut self, name: &str) {
+    pub(crate) fn act(&mut self, name: &str) {
         self.keys("cmd-shift-p");
         self.type_text(name);
         self.keys("enter");

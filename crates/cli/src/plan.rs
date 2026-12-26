@@ -13,15 +13,7 @@ pub fn lines(plan: &Plan) -> String {
 }
 
 fn add(step: &PlanStep, depth: usize, text: &mut String) {
-    let mut line = format!("{}{}", "  ".repeat(depth), step.operation);
-    // Some servers name it in the operation already.
-    let mut also = |word: &str, name: &Option<String>| {
-        if let Some(name) = name.as_ref().filter(|name| !step.operation.contains(name.as_str())) {
-            line += &format!(" {word} {name}");
-        }
-    };
-    also("on", &step.object);
-    also("using", &step.index);
+    let mut line = format!("{}{}", "  ".repeat(depth), step.label());
     let mut facts = Vec::new();
     let mut fact = |name: &str, value: Option<f64>, unit: &str| {
         facts.extend(value.map(|value| format!("{name} {}{unit}", short(value))));

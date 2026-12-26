@@ -24,7 +24,8 @@ russh.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# The details of a plan stay in the order of the server.
+serde_json = { workspace = true, features = ["preserve_order"] }
 socket2.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
