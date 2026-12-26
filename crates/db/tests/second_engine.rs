@@ -120,6 +120,7 @@ fn a_different_engine_connects_runs_cancels_and_introspects() {
             routines: false,
             triggers: false,
             transactions: false,
+            explain: Explains::Nothing,
         }));
         let target =
             HostPort { host: "localhost".into(), port: engine.capabilities().default_port };

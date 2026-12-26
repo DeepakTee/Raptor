@@ -4,7 +4,10 @@ use async_trait::async_trait;
 use raptor_catalog::{CatalogDelta, ObjectName, ServerSettings};
 use serde::{Deserialize, Serialize};
 
-use crate::{ConnectSpec, ConnectionUri, DbError, Limits, ResultSink, Route, RunSummary, UriError};
+use crate::{
+    ConnectSpec, ConnectionUri, DbError, Limits, Plan, ResultSink, Route, RunSummary, Stage,
+    UriError,
+};
 
 /// A kind of database server.
 #[async_trait]
@@ -24,6 +27,19 @@ pub trait Engine: Send + Sync {
 
     /// Writes such a URI, always without the password.
     fn write_uri(&self, _settings: &ConnectionUri) -> Option<String> {
+        None
+    }
+
+    /// Writes the statement that asks for the plan of another (EXP-1). If it is to
+    /// be measured, the server runs that one. With `generic`, parameters stay open.
+    /// `None` if this engine has no plans here.
+    fn explain(&self, _statement: &str, _measured: bool, _generic: bool) -> Option<String> {
+        None
+    }
+
+    /// Reads the answer to such a statement. `None` if it makes no sense here,
+    /// which is no error (EXP-3).
+    fn read_plan(&self, _answer: &str) -> Option<Plan> {
         None
     }
 
@@ -51,6 +67,19 @@ pub trait Session: Send {
         limits: Limits,
         out: ResultSink,
     ) -> Result<RunSummary, DbError>;
+
+    /// Runs a statement that asks for a plan without measuring it, in a way that
+    /// keeps the server from writing anything while it plans. Fails if that cannot
+    /// be promised. The session is afterwards as it was.
+    async fn plan(
+        &mut self,
+        _statement: Statement,
+        _guard: PlanGuard,
+        _limits: Limits,
+        _out: ResultSink,
+    ) -> Result<RunSummary, DbError> {
+        Err(DbError::new(Stage::Statement, "Plans are not available for this kind of database."))
+    }
 
     /// Whether a transaction is open, as of the last statement, failed or not.
     fn in_transaction(&self) -> bool {
@@ -128,6 +157,22 @@ pub struct Statement {
     pub row_limit: RowLimitUse,
 }
 
+/// What is known about a statement that is to be planned and must not write.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PlanGuard {
+    /// Its text only reads. What a view in it does cannot be seen there.
+    pub reads: bool,
+    /// Every name in it, without quotes.
+    pub names: Vec<String>,
+}
+
+impl fmt::Debug for PlanGuard {
+    /// Leaves out the names (SEC-2).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlanGuard").field("reads", &self.reads).finish_non_exhaustive()
+    }
+}
+
 /// How a limit on rows is applied to a statement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum RowLimitUse {
@@ -167,6 +212,20 @@ pub struct Capabilities {
     pub triggers: bool,
     /// Several statements can form a transaction.
     pub transactions: bool,
+    /// What it shows the plan of.
+    pub explain: Explains,
+}
+
+/// Which plans a kind of server shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Explains {
+    /// None.
+    #[default]
+    Nothing,
+    /// Of any statement, and it measures queries only.
+    MeasuresQueries,
+    /// Of any statement, and it measures all of them.
+    MeasuresAll,
 }
 
 /// Which details to read.

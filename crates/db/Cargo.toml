@@ -24,6 +24,7 @@ russh.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 socket2.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -32,7 +33,6 @@ webpki-roots.workspace = true
 [dev-dependencies]
 pollster.workspace = true
 proptest.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 
 [[example]]

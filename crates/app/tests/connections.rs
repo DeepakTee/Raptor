@@ -15,8 +15,8 @@ use raptor_app::{
     *,
 };
 use raptor_db::{
-    Canceller, ConnectSpec, Engine, ResultPart, ResultSink, Route, RowBatch, ServerInfo, Session,
-    Statement, secrecy::ExposeSecret,
+    Canceller, ConnectSpec, Engine, Explains, ResultPart, ResultSink, Route, RowBatch, ServerInfo,
+    Session, Statement, secrecy::ExposeSecret,
 };
 use raptor_sql::mysql::MySql;
 use raptor_store::{MemorySecrets, SecretError, SecretStore};
@@ -72,6 +72,7 @@ impl Engine for FakeEngine {
                 routines: false,
                 triggers: false,
                 transactions: false,
+                explain: Explains::Nothing,
             });
         &NONE
     }

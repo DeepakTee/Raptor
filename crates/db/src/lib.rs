@@ -9,6 +9,7 @@ mod control;
 mod engine;
 mod error;
 pub mod mysql;
+mod plan;
 pub mod postgres;
 mod queue;
 mod result;
@@ -19,10 +20,11 @@ mod uri;
 
 pub use connect::{ConnectSpec, HostPort, TlsMode, TlsSettings};
 pub use engine::{
-    Canceller, Capabilities, Engine, IntrospectScope, IntrospectStep, RowLimitUse, RunId,
-    ServerInfo, Session, SessionContext, Statement,
+    Canceller, Capabilities, Engine, Explains, IntrospectScope, IntrospectStep, PlanGuard,
+    RowLimitUse, RunId, ServerInfo, Session, SessionContext, Statement,
 };
 pub use error::{DbError, ErrorKind, Stage};
+pub use plan::{Measured, Plan, Step};
 pub use queue::LoadQueue;
 pub use result::{
     ColumnMeta, Limits, ResultPart, ResultSink, RowBatch, RunSummary, StopReason, ValueKind,

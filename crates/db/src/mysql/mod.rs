@@ -3,6 +3,7 @@
 mod columns;
 mod error;
 mod introspect;
+mod plan;
 mod run;
 mod session;
 mod system;
@@ -11,8 +12,8 @@ pub mod uri;
 use async_trait::async_trait;
 
 use crate::{
-    Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Route, Session, UriError,
-    uri::starts_with_any,
+    Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Explains, Plan, Route, Session,
+    UriError, uri::starts_with_any,
 };
 
 /// The MySQL engine.
@@ -33,6 +34,7 @@ impl Default for MySqlEngine {
                 routines: true,
                 triggers: true,
                 transactions: true,
+                explain: Explains::MeasuresQueries,
             },
         }
     }
@@ -54,6 +56,14 @@ impl Engine for MySqlEngine {
 
     fn write_uri(&self, settings: &ConnectionUri) -> Option<String> {
         Some(uri::write(settings))
+    }
+
+    fn explain(&self, statement: &str, measured: bool, _: bool) -> Option<String> {
+        Some(plan::statement(statement, measured))
+    }
+
+    fn read_plan(&self, answer: &str) -> Option<Plan> {
+        plan::read(answer)
     }
 
     async fn connect(&self, spec: &ConnectSpec, route: Route) -> Result<Box<dyn Session>, DbError> {

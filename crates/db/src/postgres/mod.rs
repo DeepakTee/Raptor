@@ -4,6 +4,7 @@
 mod columns;
 mod error;
 mod introspect;
+mod plan;
 mod run;
 mod session;
 mod tls;
@@ -13,8 +14,8 @@ mod wire;
 use async_trait::async_trait;
 
 use crate::{
-    Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Route, Session, UriError,
-    uri::starts_with_any,
+    Capabilities, ConnectSpec, ConnectionUri, DbError, Engine, Explains, Plan, Route, Session,
+    UriError, uri::starts_with_any,
 };
 
 /// The PostgreSQL engine.
@@ -35,6 +36,7 @@ impl Default for PostgresEngine {
                 routines: true,
                 triggers: true,
                 transactions: true,
+                explain: Explains::MeasuresAll,
             },
         }
     }
@@ -56,6 +58,14 @@ impl Engine for PostgresEngine {
 
     fn write_uri(&self, settings: &ConnectionUri) -> Option<String> {
         Some(uri::write(settings))
+    }
+
+    fn explain(&self, statement: &str, measured: bool, generic: bool) -> Option<String> {
+        Some(plan::statement(statement, measured, generic))
+    }
+
+    fn read_plan(&self, answer: &str) -> Option<Plan> {
+        plan::read(answer)
     }
 
     async fn connect(&self, spec: &ConnectSpec, route: Route) -> Result<Box<dyn Session>, DbError> {

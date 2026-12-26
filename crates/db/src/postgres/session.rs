@@ -13,7 +13,7 @@ use super::{
     wire::{ServerMessage, Wire},
 };
 use crate::{
-    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits,
+    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits, PlanGuard,
     ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, TlsMode,
     control::{Control, Stopper},
 };
@@ -226,6 +226,40 @@ impl Session for PostgresSession {
         let (wire, result) =
             run::run(wire, &self.control, &mut self.settings, &statement, limits, &out).await;
         self.wire = wire;
+        result
+    }
+
+    /// In a transaction that only reads. If the user has one open, a savepoint takes
+    /// back the setting, and an error does not end the transaction.
+    async fn plan(
+        &mut self,
+        statement: Statement,
+        _: PlanGuard,
+        limits: Limits,
+        out: ResultSink,
+    ) -> Result<RunSummary, DbError> {
+        let open = self.in_transaction();
+        let (before, after) = if open {
+            (
+                "SAVEPOINT raptor_explain; SET LOCAL transaction_read_only = on",
+                "ROLLBACK TO SAVEPOINT raptor_explain; RELEASE SAVEPOINT raptor_explain",
+            )
+        } else {
+            ("BEGIN READ ONLY", "ROLLBACK")
+        };
+        self.query(before).await?;
+        let mut result = self.run(statement, limits, out).await;
+        if self.wire.is_some() {
+            if self.query(after).await.is_err() {
+                // The session could be left where it only reads.
+                self.wire = None;
+                return Err(error::lost());
+            }
+            self.settings.in_transaction = open;
+        }
+        if let Ok(summary) = &mut result {
+            summary.in_transaction = open;
+        }
         result
     }
 

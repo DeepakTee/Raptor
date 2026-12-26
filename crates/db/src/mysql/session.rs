@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use mysql_async::{Conn, OptsBuilder, Row, SslOpts, from_row_opt, prelude::Queryable};
-use raptor_catalog::{CatalogDelta, NameCase, ServerSettings};
+use raptor_catalog::{CatalogDelta, NameCase, ServerSettings, ServerVersion};
 use secrecy::ExposeSecret;
 
 use super::{
@@ -12,7 +12,7 @@ use super::{
     run::{self, KillQuery, Settings},
 };
 use crate::{
-    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits,
+    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits, PlanGuard,
     ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, TlsMode,
     control::{Control, Stopper},
 };
@@ -61,12 +61,48 @@ impl MySqlSession {
         result
     }
 
+    /// Whether one of these names is a view that the statement could mean.
+    async fn has_view(&mut self, names: &[String]) -> Result<bool, DbError> {
+        let mut names: Vec<_> = names.iter().map(|name| name.to_lowercase()).collect();
+        names.sort_unstable();
+        names.dedup();
+        if names.is_empty() {
+            return Ok(false);
+        }
+        let marks = vec!["?"; names.len()].join(", ");
+        let text = format!(
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_type = 'VIEW' \
+             AND LOWER(table_name) IN ({marks}) \
+             AND (table_schema = DATABASE() OR LOWER(table_schema) IN ({marks}))"
+        );
+        let values: Vec<_> = names.iter().chain(&names).map(mysql_async::Value::from).collect();
+        let conn = self.conn.as_mut().ok_or_else(gone)?;
+        let found = conn.exec_first::<u64, _, _>(text, values).await.map_err(error::running);
+        self.close_if_lost(&found);
+        Ok(found?.unwrap_or_default() > 0)
+    }
+
+    /// Whether plans come in the newer JSON, which says nothing about writes.
+    async fn has_new_json(&mut self) -> Result<bool, DbError> {
+        // The setting exists since 8.3.
+        if self.server.settings.version < ServerVersion::new(8, 3, 0) {
+            return Ok(false);
+        }
+        let row = self.query("SELECT @@SESSION.explain_json_format_version").await?;
+        let version = row.into_iter().next().and_then(|row| from_row_opt::<u64>(row).ok());
+        Ok(version == Some(2))
+    }
+
     fn close_if_lost<T>(&mut self, result: &Result<T, DbError>) {
         if result.as_ref().is_err_and(|e| e.kind == ErrorKind::ConnectionLost) {
             self.conn = None;
         }
     }
 }
+
+/// What an old JSON plan has for an `UPDATE` or `DELETE`, and a new one has not.
+const OLD_JSON: &str = "SET SESSION explain_json_format_version = 1";
+const NEW_JSON: &str = "SET SESSION explain_json_format_version = 2";
 
 fn gone() -> DbError {
     DbError::new(Stage::Statement, "The connection to the server was lost.")
@@ -183,6 +219,53 @@ impl Session for MySqlSession {
             run::run(conn, &self.control, &mut self.settings, &statement, limits, &out).await;
         self.conn = conn;
         result
+    }
+
+    /// The server runs some functions while it plans, also those that a view hides
+    /// (seen on 8.0, 8.4 and 9.7). A transaction that only reads stops them. It
+    /// cannot be had for the plan of a write, nor while another one is open. There,
+    /// nothing with a view is planned: only a view could hide a function.
+    async fn plan(
+        &mut self,
+        statement: Statement,
+        guard: PlanGuard,
+        limits: Limits,
+        out: ResultSink,
+    ) -> Result<RunSummary, DbError> {
+        let shielded = guard.reads && !self.in_transaction();
+        let mut after = Vec::new();
+        if shielded {
+            // Only for what comes next. `START TRANSACTION` would end the user's
+            // `LOCK TABLES`.
+            self.query("SET TRANSACTION READ ONLY").await?;
+            // Also takes the setting back if the statement never began.
+            after.push("ROLLBACK AND NO CHAIN NO RELEASE");
+        } else {
+            if self.has_view(&guard.names).await? {
+                let reason = if guard.reads { "in an open transaction" } else { "for a write" };
+                let text = format!(
+                    "This reads a view, and MySQL can run functions of a view while it plans. \
+                     Raptor cannot prevent that {reason}, so there is no plan."
+                );
+                return Err(DbError::new(Stage::Statement, text));
+            }
+            if !guard.reads && self.has_new_json().await? {
+                self.query(OLD_JSON).await?;
+                after.push(NEW_JSON);
+            }
+        }
+        let result = self.run(statement, limits, out).await;
+        for text in after {
+            if self.conn.is_some() && self.query(text).await.is_err() {
+                // The session could be left where it only reads.
+                self.conn = None;
+                return Err(gone());
+            }
+        }
+        if shielded {
+            self.settings.in_transaction = false;
+        }
+        result.map(|summary| RunSummary { in_transaction: self.in_transaction(), ..summary })
     }
 
     fn in_transaction(&self) -> bool {
