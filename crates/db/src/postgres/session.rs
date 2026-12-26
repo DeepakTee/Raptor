@@ -13,8 +13,9 @@ use super::{
     wire::{ServerMessage, Wire},
 };
 use crate::{
-    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits, PlanGuard,
-    ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, TlsMode,
+    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits, Origin,
+    PlanGuard, ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, SourceColumn,
+    Stage, Statement, TlsMode,
     control::{Control, Stopper},
 };
 
@@ -261,6 +262,43 @@ impl Session for PostgresSession {
             summary.in_transaction = open;
         }
         result
+    }
+
+    async fn origins(&mut self, origins: &[Origin]) -> Result<Vec<Option<SourceColumn>>, DbError> {
+        let numbers = origins.iter().filter_map(|origin| match origin {
+            Origin::Numbered { table, column } => Some(format!("({table}, {column})")),
+            Origin::Named(_) => None,
+        });
+        let numbers: Vec<_> = numbers.collect();
+        let mut found = HashMap::new();
+        if !numbers.is_empty() {
+            // Not `regclass`, which leaves out a schema that is searched anyway.
+            let text = format!(
+                "SELECT a.attrelid, a.attnum, n.nspname, c.relname, a.attname
+                   FROM pg_catalog.pg_attribute a
+                   JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                  WHERE (a.attrelid, a.attnum) IN ({}) AND NOT a.attisdropped",
+                numbers.join(", ")
+            );
+            for row in self.query(&text).await? {
+                let row: Option<Vec<String>> = row.into_iter().collect();
+                let Some(Ok([table, number, schema, name, column])) =
+                    row.map(<[String; 5]>::try_from)
+                else {
+                    continue;
+                };
+                if let (Ok(table), Ok(number)) = (table.parse(), number.parse()) {
+                    let source = SourceColumn { schema, table: name, column };
+                    found.insert(Origin::Numbered { table, column: number }, source);
+                }
+            }
+        }
+        let name = |origin: &Origin| match origin {
+            Origin::Named(names) => Some(names.clone()),
+            numbers => found.get(numbers).cloned(),
+        };
+        Ok(origins.iter().map(name).collect())
     }
 
     fn in_transaction(&self) -> bool {

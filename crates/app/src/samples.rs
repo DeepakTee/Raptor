@@ -84,6 +84,7 @@ impl SampleRows {
             type_name: format!("{kind:?}").to_lowercase(),
             kind: *kind,
             table: Some("orders".into()),
+            ..ColumnMeta::default()
         });
         Self { columns: columns.collect(), rows }
     }

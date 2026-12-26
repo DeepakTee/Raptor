@@ -5,8 +5,8 @@ use raptor_catalog::{CatalogDelta, ObjectName, ServerSettings};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ConnectSpec, ConnectionUri, DbError, Limits, Plan, ResultSink, Route, RunSummary, Stage,
-    UriError,
+    ConnectSpec, ConnectionUri, DbError, Limits, Origin, Plan, ResultSink, Route, RunSummary,
+    SourceColumn, Stage, UriError,
 };
 
 /// A kind of database server.
@@ -79,6 +79,14 @@ pub trait Session: Send {
         _out: ResultSink,
     ) -> Result<RunSummary, DbError> {
         Err(DbError::new(Stage::Statement, "Plans are not available for this kind of database."))
+    }
+
+    /// Says which columns these are now. `None` if there is no such column, or if
+    /// it is not certain. May ask the server, so call it only when somebody needs
+    /// it, and in the session that has read the result: temporary tables are known
+    /// only there.
+    async fn origins(&mut self, origins: &[Origin]) -> Result<Vec<Option<SourceColumn>>, DbError> {
+        Ok(vec![None; origins.len()])
     }
 
     /// Whether a transaction is open, as of the last statement, failed or not.

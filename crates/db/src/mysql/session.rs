@@ -1,6 +1,6 @@
 //! One login to a MySQL server.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use mysql_async::{Conn, OptsBuilder, Row, SslOpts, from_row_opt, prelude::Queryable};
@@ -12,8 +12,9 @@ use super::{
     run::{self, KillQuery, Settings},
 };
 use crate::{
-    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits, PlanGuard,
-    ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, TlsMode,
+    Canceller, ConnectSpec, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits, Origin,
+    PlanGuard, ResultSink, Route, RunSummary, ServerInfo, Session, SessionContext, SourceColumn,
+    Stage, Statement, TlsMode,
     control::{Control, Stopper},
 };
 
@@ -82,6 +83,21 @@ impl MySqlSession {
         Ok(found?.unwrap_or_default() > 0)
     }
 
+    /// Whether a name means a table or view that every session sees. No other
+    /// statement tells: `information_schema` leaves temporary tables out.
+    async fn is_lasting(&mut self, schema: &str, table: &str) -> Result<bool, DbError> {
+        let text = format!("SHOW CREATE TABLE {}.{}", quote_name(schema), quote_name(table));
+        match self.query(&text).await {
+            Ok(rows) => {
+                let text = rows.first().and_then(|row| row.get_opt::<String, _>(1)?.ok());
+                Ok(text.is_some_and(|text| !text.starts_with("CREATE TEMPORARY ")))
+            }
+            Err(error) if error.kind == ErrorKind::ConnectionLost => Err(error),
+            // It is gone, or the user may not see it.
+            Err(_) => Ok(false),
+        }
+    }
+
     /// Whether plans come in the newer JSON, which says nothing about writes.
     async fn has_new_json(&mut self) -> Result<bool, DbError> {
         // The setting exists since 8.3.
@@ -103,6 +119,10 @@ impl MySqlSession {
 /// What an old JSON plan has for an `UPDATE` or `DELETE`, and a new one has not.
 const OLD_JSON: &str = "SET SESSION explain_json_format_version = 1";
 const NEW_JSON: &str = "SET SESSION explain_json_format_version = 2";
+
+fn quote_name(name: &str) -> String {
+    format!("`{}`", name.replace('`', "``"))
+}
 
 fn gone() -> DbError {
     DbError::new(Stage::Statement, "The connection to the server was lost.")
@@ -273,6 +293,30 @@ impl Session for MySqlSession {
         result.map(|summary| RunSummary { in_transaction: self.in_transaction(), ..summary })
     }
 
+    /// The names came with the result. But a temporary table hides a table with the
+    /// same name, and the server sends the same for both.
+    async fn origins(&mut self, origins: &[Origin]) -> Result<Vec<Option<SourceColumn>>, DbError> {
+        let mut lasting = HashMap::new();
+        let mut found = Vec::with_capacity(origins.len());
+        for origin in origins {
+            let Origin::Named(names) = origin else {
+                found.push(None);
+                continue;
+            };
+            let table = (names.schema.clone(), names.table.clone());
+            let lasts = match lasting.get(&table) {
+                Some(lasts) => *lasts,
+                None => {
+                    let lasts = self.is_lasting(&table.0, &table.1).await?;
+                    lasting.insert(table, lasts);
+                    lasts
+                }
+            };
+            found.push(lasts.then(|| names.clone()));
+        }
+        Ok(found)
+    }
+
     fn in_transaction(&self) -> bool {
         self.settings.in_transaction && self.conn.is_some()
     }
@@ -289,7 +333,7 @@ impl Session for MySqlSession {
     }
 
     async fn use_schema(&mut self, schema: &str) -> Result<(), DbError> {
-        self.query(&format!("USE `{}`", schema.replace('`', "``"))).await.map(drop)
+        self.query(&format!("USE {}", quote_name(schema))).await.map(drop)
     }
 
     async fn introspect(

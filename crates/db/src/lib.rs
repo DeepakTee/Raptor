@@ -27,8 +27,8 @@ pub use error::{DbError, ErrorKind, Stage};
 pub use plan::{Measured, Plan, Step};
 pub use queue::LoadQueue;
 pub use result::{
-    ColumnMeta, Limits, ResultPart, ResultSink, RowBatch, RunSummary, StopReason, ValueKind,
-    Warning,
+    ColumnMeta, Limits, Origin, ResultPart, ResultSink, RowBatch, RunSummary, SourceColumn,
+    StopReason, ValueKind, Warning,
 };
 pub use runtime::{Stopped, Task, block_on, sleep, spawn, timeout};
 pub use transport::{Direct, Route, Transport};

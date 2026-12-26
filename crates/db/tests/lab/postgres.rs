@@ -17,9 +17,9 @@ use raptor_db::{
 
 use crate::lab;
 
-const VERSIONS: [&str; 4] = ["PG90", "PG96", "PG14", "PG18"];
+pub const VERSIONS: [&str; 4] = ["PG90", "PG96", "PG14", "PG18"];
 
-fn spec(server: &str) -> ConnectSpec {
+pub fn spec(server: &str) -> ConnectSpec {
     let tls = if server == "PG90" {
         TlsSettings { mode: TlsMode::Off, ca_file: None }
     } else {
@@ -45,7 +45,7 @@ fn try_connect(server: &str, spec: &ConnectSpec) -> Result<Box<dyn Session>, DbE
     block_on(PostgresEngine::default().connect(spec, route(server)))
 }
 
-fn connect(server: &str) -> Box<dyn Session> {
+pub fn connect(server: &str) -> Box<dyn Session> {
     try_connect(server, &spec(server)).unwrap_or_else(|e| panic!("{server}: {e}"))
 }
 

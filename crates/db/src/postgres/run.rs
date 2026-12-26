@@ -24,8 +24,8 @@ use super::{
     wire::{CancelKey, ServerMessage, Wire},
 };
 use crate::{
-    ColumnMeta, DbError, ErrorKind, Limits, ResultPart, ResultSink, Route, RowBatch, RowLimitUse,
-    RunSummary, Stage, Statement, StopReason, TlsSettings, ValueKind, Warning,
+    ColumnMeta, DbError, ErrorKind, Limits, Origin, ResultPart, ResultSink, Route, RowBatch,
+    RowLimitUse, RunSummary, Stage, Statement, StopReason, TlsSettings, ValueKind, Warning,
     control::{Control, Kill, Killer, Running, Why},
 };
 
@@ -328,7 +328,11 @@ impl Stream<'_> {
             Some((name, kind)) => (name.to_owned(), kind),
             None => (self.types.get(&oid).cloned().unwrap_or_default(), ValueKind::Text),
         };
-        ColumnMeta { name: field.name().into(), type_name, kind, table: None }
+        // Zero is what the server sends for no table, and columns of the system
+        // have numbers below it.
+        let (table, column) = (field.table_oid(), field.column_id());
+        let origin = (table != 0 && column > 0).then_some(Origin::Numbered { table, column });
+        ColumnMeta { name: field.name().into(), type_name, kind, table: None, origin }
     }
 
     async fn row<'v>(&mut self, rows: &mut Rows, values: impl Iterator<Item = Option<&'v [u8]>>) {

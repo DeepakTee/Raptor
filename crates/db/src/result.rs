@@ -65,8 +65,37 @@ pub struct ColumnMeta {
     pub type_name: String,
     /// What its values are.
     pub kind: ValueKind,
-    /// The table it comes from, if it is a plain column.
+    /// The table it comes from, as the query calls it, if it is a plain column.
     pub table: Option<String>,
+    /// What the server says about where it comes from. `None` for an expression
+    /// and a union. [`Session::origins`](crate::Session::origins) turns it into
+    /// names that are certain.
+    pub origin: Option<Origin>,
+}
+
+/// Where a server says that a result column comes from (ORG-1).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Origin {
+    /// By name.
+    Named(SourceColumn),
+    /// By the server's own numbers, which have to be looked up.
+    Numbered {
+        /// The table.
+        table: u32,
+        /// The column in it.
+        column: i16,
+    },
+}
+
+/// A column of a table or view, by the names that the server has for them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SourceColumn {
+    /// The schema.
+    pub schema: String,
+    /// The table or view.
+    pub table: String,
+    /// The column.
+    pub column: String,
 }
 
 /// Rows stored by column, holding the server's bytes unchanged (RES-1).

@@ -2,7 +2,7 @@
 
 use mysql_async::{Column, consts::ColumnFlags, consts::ColumnType};
 
-use crate::{ColumnMeta, ValueKind};
+use crate::{ColumnMeta, Origin, SourceColumn, ValueKind};
 
 /// The character set number that means "bytes, not text".
 const BINARY: u16 = 63;
@@ -52,5 +52,17 @@ pub(super) fn meta(column: &Column) -> ColumnMeta {
         type_name: if unsigned { format!("{name} unsigned") } else { name.into() },
         kind,
         table: (!table.is_empty()).then(|| table.into_owned()),
+        origin: origin(column),
     }
+}
+
+/// The server looks through derived tables and CTEs, but not through views. An
+/// expression has no names.
+fn origin(column: &Column) -> Option<Origin> {
+    let names = [column.schema_str(), column.org_table_str(), column.org_name_str()];
+    if names.iter().any(|name| name.is_empty()) {
+        return None;
+    }
+    let [schema, table, column] = names.map(std::borrow::Cow::into_owned);
+    Some(Origin::Named(SourceColumn { schema, table, column }))
 }
