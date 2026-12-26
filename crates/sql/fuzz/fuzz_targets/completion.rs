@@ -1,7 +1,7 @@
 #![no_main]
 
 use raptor_catalog::CatalogVersion;
-use raptor_sql::{CompletionRequest, CompletionTrigger};
+use raptor_sql::{CompletionRequest, CompletionTrigger, Definition};
 use raptor_sql_fuzz::SHOP;
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
@@ -33,5 +33,8 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     }
     for problem in dialect.diagnose(text, Some("shop"), &SHOP) {
         assert!(text.get(problem.span.range()).is_some());
+    }
+    if let Some(Definition::Place(place)) = dialect.define(text, cursor, Some("shop"), &SHOP) {
+        assert!(text.get(place.range()).is_some_and(|name| !name.is_empty()));
     }
 });

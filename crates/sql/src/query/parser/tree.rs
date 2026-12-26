@@ -76,6 +76,8 @@ pub(in crate::query) enum Item<'a> {
         name: Cow<'a, str>,
         /// The name was given with an alias.
         aliased: bool,
+        /// Where the name is introduced: the alias, or what stands there instead.
+        span: Span,
         /// The column, if the entry is nothing else.
         column: Option<Vec<Name<'a>>>,
     },
@@ -252,6 +254,19 @@ pub(in crate::query) struct Cursor<'a> {
     pub env: Env,
 }
 
+/// The name that a definition is wanted for, where it is used.
+#[derive(Debug)]
+pub(in crate::query) struct Asked<'a> {
+    pub position: Position<'a>,
+    /// All of its parts, as in `schema.table.column`.
+    pub names: Vec<Name<'a>>,
+    /// Which part is meant.
+    pub at: usize,
+    /// The token behind the last part.
+    pub next: &'a str,
+    pub env: Env,
+}
+
 #[derive(Debug, Default)]
 pub(in crate::query) struct Tree<'a> {
     pub blocks: Vec<Block<'a>>,
@@ -263,6 +278,8 @@ pub(in crate::query) struct Tree<'a> {
     pub gaps: usize,
     /// None if the parser never reached the cursor.
     pub cursor: Option<Cursor<'a>>,
+    /// None if [`super::Input::asked`] is no name that refers to something.
+    pub asked: Option<Asked<'a>>,
 }
 
 impl<'a> Tree<'a> {

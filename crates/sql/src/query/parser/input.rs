@@ -30,6 +30,9 @@ pub(in crate::query) struct Input {
     pub tokens: Vec<Token>,
     /// The token at the cursor. It has no length if the cursor is between words.
     pub cursor: Option<usize>,
+    /// Where the name starts that a definition is wanted for. Unlike the cursor, it
+    /// changes nothing about how the statement is read.
+    pub asked: Option<usize>,
     pub typed: Typed,
     pub grammar: Grammar,
     /// Past the limits, so not to be parsed.

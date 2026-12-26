@@ -28,6 +28,7 @@ struct Parser<'a> {
     /// nothing refers to itself.
     close: Vec<Option<usize>>,
     cursor: Option<usize>,
+    asked: Option<usize>,
     at: usize,
     env: Env,
     tree: Tree<'a>,
@@ -48,6 +49,7 @@ pub(super) fn parse<'a>(text: &'a str, input: &'a Input) -> Tree<'a> {
         tokens: &input.tokens,
         close,
         cursor: input.cursor,
+        asked: input.asked,
         at: 0,
         env: Env::default(),
         tree: Tree::default(),
@@ -299,6 +301,7 @@ impl<'a> Parser<'a> {
         loop {
             if self.is_name(self.at) {
                 let mut dotted = self.dotted();
+                self.ask(position, &dotted);
                 if dotted.cursor.is_some() {
                     self.note_dotted(position.clone(), &dotted);
                 } else if let Some(name) = dotted.names.pop() {
@@ -374,7 +377,19 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Notes what the name that a definition is wanted for is used as. Call it right
+    /// after reading a name.
+    fn ask(&mut self, position: &Position<'a>, dotted: &Dotted<'a>) {
+        let Some(start) = self.asked else { return };
+        if let Some(at) = dotted.names.iter().position(|name| name.span.start == start) {
+            let (names, next) = (dotted.names.clone(), self.piece(self.at));
+            let position = position.clone();
+            self.tree.asked = Some(Asked { position, names, at, next, env: self.env });
+        }
+    }
+
     fn note_dotted(&mut self, position: Position<'a>, dotted: &Dotted<'a>) {
+        self.ask(&position, dotted);
         if let Some(at) = dotted.cursor {
             self.note(position, &dotted.names[..at]);
         }

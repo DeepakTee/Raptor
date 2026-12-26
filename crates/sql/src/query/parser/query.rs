@@ -5,6 +5,7 @@ use super::{
     Position, Query, QueryId, SET_OPERATORS, Source, Sources, Step, TableUse, Term, TokenKind,
     View, expression::Place, input::unquote,
 };
+use crate::Span;
 
 const SELECT_OPTIONS: &[&str] = &[
     "ALL",
@@ -195,6 +196,7 @@ impl<'a> Parser<'a> {
             self.accept_symbol("(");
             let mut count = 0;
             loop {
+                let start = self.at;
                 self.expression(&Place { first: count == 0, ..Place::new(Clause::Values) });
                 if first {
                     let name = if postgres {
@@ -203,7 +205,8 @@ impl<'a> Parser<'a> {
                         format!("column_{count}")
                     }
                     .into();
-                    let item = Item::Value { name, aliased: false, column: None };
+                    let span = self.span_from(start);
+                    let item = Item::Value { name, aliased: false, span, column: None };
                     self.block(block).items.push(item);
                 }
                 count += 1;
@@ -217,6 +220,13 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
+    }
+
+    /// The text from a token to the last one that was read.
+    fn span_from(&self, start: usize) -> Span {
+        let place = |at: usize| self.tokens.get(at).map(|t| t.span).unwrap_or_default();
+        let last = place(self.at.saturating_sub(1).max(start));
+        Span::new(place(start).start, last.end)
     }
 
     /// Reads `RETURNING …` if it is next.
@@ -303,7 +313,14 @@ impl<'a> Parser<'a> {
             }
         };
         if !name.is_empty() {
-            let item = Item::Value { name, aliased: alias.is_some(), column };
+            let span = match (alias, column.as_ref().and_then(|names| names.last())) {
+                (Some(at), _) => self.tokens[at].span,
+                (None, Some(column)) => column.span,
+                (None, None) => {
+                    Span::new(self.tokens[start].span.start, self.tokens[end - 1].span.end)
+                }
+            };
+            let item = Item::Value { name, aliased: alias.is_some(), span, column };
             self.block(block).items.push(item);
         }
     }
@@ -596,7 +613,10 @@ impl<'a> Parser<'a> {
             self.at += 1;
             return self.skip_parentheses();
         }
-        let name = self.dotted().names.pop().map(|n| n.text.to_uppercase());
+        let mut dotted = self.dotted();
+        let (clause, first) = (Clause::From, false);
+        self.ask(&Position::Value { clause, first, compared: None, or_query: false }, &dotted);
+        let name = dotted.names.pop().map(|n| n.text.to_uppercase());
         self.seeing(block, earlier, |p| {
             p.parenthesized(&Place::new(Clause::From), name, None);
         });

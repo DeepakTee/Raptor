@@ -49,20 +49,9 @@ pub(crate) fn diagnose(
         return Vec::new(); // names may mean something else then
     }
     let mut found = Vec::new();
-    let mut in_program = false;
-    for input in &statements {
-        let word = |at: usize| Words { text, tokens: &input.tokens }.is(at, &["END"]);
-        if in_program {
-            // Its variables look like columns.
-            let ends = word(0) && input.tokens.len() <= 2 && !names_a_block(text, input);
-            in_program = !ends;
-            continue;
-        }
-        let words = Words { text, tokens: &input.tokens };
-        if !words.is(0, CHECKED) {
-            let body = (0..input.tokens.len()).any(|at| words.is(at, &["BEGIN"]));
-            let creates = words.is(0, &["CREATE", "ALTER"]);
-            in_program = creates && body && !word(input.tokens.len() - 1);
+    for (input, in_program) in statements.iter().zip(in_programs(text, &statements)) {
+        // The variables of a stored program look like columns.
+        if in_program || !(Words { text, tokens: &input.tokens }.is(0, CHECKED)) {
             continue;
         }
         let Some(scope) = scope::analyze(text, input, current_schema, catalog, dialect, &|| false)
@@ -77,17 +66,37 @@ pub(crate) fn diagnose(
     found
 }
 
-struct Words<'a> {
-    text: &'a str,
-    tokens: &'a [Token],
+/// For each statement, whether it follows the beginning of a stored program whose end
+/// has not come yet.
+pub(super) fn in_programs(text: &str, statements: &[Input]) -> Vec<bool> {
+    let mut inside = false;
+    let mut found = Vec::with_capacity(statements.len());
+    for input in statements {
+        found.push(inside);
+        let words = Words { text, tokens: &input.tokens };
+        let count = input.tokens.len();
+        inside = if inside {
+            !(words.is(0, &["END"]) && count <= 2 && !names_a_block(text, input))
+        } else {
+            words.is(0, &["CREATE", "ALTER"])
+                && (0..count).any(|at| words.is(at, &["BEGIN"]))
+                && !words.is(count - 1, &["END"])
+        };
+    }
+    found
+}
+
+pub(super) struct Words<'a> {
+    pub text: &'a str,
+    pub tokens: &'a [Token],
 }
 
 impl Words<'_> {
-    fn piece(&self, at: usize) -> &str {
+    pub fn piece(&self, at: usize) -> &str {
         self.tokens.get(at).map_or("", |t| &self.text[t.span.range()])
     }
 
-    fn is(&self, at: usize, words: &[&str]) -> bool {
+    pub fn is(&self, at: usize, words: &[&str]) -> bool {
         words.iter().any(|w| self.piece(at).eq_ignore_ascii_case(w))
     }
 }
@@ -185,7 +194,7 @@ fn add(found: &mut Vec<Diagnostic>, span: Span, kind: DiagnosticKind, message: S
 }
 
 /// `SET search_path` or `set_config('search_path', …)`.
-fn sets_search_path(text: &str, input: &Input) -> bool {
+pub(super) fn sets_search_path(text: &str, input: &Input) -> bool {
     let words = Words { text, tokens: &input.tokens };
     (0..input.tokens.len()).any(|at| unquote(words.piece(at)).eq_ignore_ascii_case("search_path"))
         && !words.is(0, &["SHOW"])

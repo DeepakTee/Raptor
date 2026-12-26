@@ -13,13 +13,11 @@ use raptor_catalog::{CatalogSnapshot, ColumnId, LoadStage, ObjectId};
 use super::{
     Dialect, Grammar,
     parser::{
-        self, BlockId, BlockKind, CteId, Input, Item, Name, Origin, Position, Source, Sources,
-        Step, Tree, Typed, View,
+        self, BlockId, BlockKind, CteId, Input, Item, Name, Origin, Position, QueryId, Source,
+        Sources, Step, Tree, Typed, View,
     },
 };
-#[cfg(test)]
-use crate::Span;
-use crate::Token;
+use crate::{Span, Token};
 
 /// The most columns a table can have, and so a query's result.
 const MAX_COLUMNS: usize = 4_096;
@@ -33,6 +31,8 @@ pub(super) struct Column {
     pub name: Rc<str>,
     /// The table's column it comes from, for its type and allowed values.
     pub origin: Option<ColumnId>,
+    /// Where the text introduces its name. None if that is the table.
+    pub place: Option<Span>,
 }
 
 /// The columns of a query's result.
@@ -163,7 +163,11 @@ impl<'a> Scope<'a> {
                 Output {
                     columns: table
                         .columns()
-                        .map(|c| Column { name: c.name().into(), origin: Some(c.id()) })
+                        .map(|c| Column {
+                            name: c.name().into(),
+                            origin: Some(c.id()),
+                            place: None,
+                        })
                         .collect(),
                     complete: table.schema().stage() == LoadStage::Structure,
                 }
@@ -225,19 +229,22 @@ impl<'a> Scope<'a> {
     /// The result of a CTE, with the names from its own list.
     pub fn cte_output(&self, id: CteId) -> Option<Rc<Output>> {
         let cte = &self.tree.ctes[id];
-        let block = self.tree.first_block(cte.query?)?;
-        let output = self.outputs[block].clone()?;
-        Some(renamed(output, &cte.columns))
+        Some(renamed(self.query_output(cte.query?)?, &cte.columns))
+    }
+
+    /// The result of a query.
+    pub fn query_output(&self, query: QueryId) -> Option<Rc<Output>> {
+        self.outputs[self.tree.first_block(query)?].clone()
     }
 
     // Comparing.
 
     /// Compares names of tables, aliases and CTEs the way the server does.
-    fn same_table(&self, a: &str, b: &str) -> bool {
+    pub fn same_table(&self, a: &str, b: &str) -> bool {
         a == b || (self.catalog.settings().name_case.ignores_case() && same_ignoring_case(a, b))
     }
 
-    fn is_called(
+    pub fn is_called(
         &self,
         block: BlockId,
         at: usize,
@@ -309,12 +316,14 @@ impl<'a> Scope<'a> {
                 }
                 Some(Rc::new(self.columns(&relation)))
             }
-            Origin::Derived(query) => {
-                self.tree.first_block(*query).and_then(|b| self.outputs[b].clone())
-            }
+            Origin::Derived(query) => self.query_output(*query),
             Origin::NewRow => {
                 let listed = &self.tree.blocks[block].listed;
-                let own = |name: &Name<'_>| Column { name: (*name.text).into(), origin: None };
+                let own = |name: &Name<'_>| Column {
+                    name: (*name.text).into(),
+                    origin: None,
+                    place: Some(name.span),
+                };
                 Some(Rc::new(if listed.is_empty() {
                     self.relations[block].first().map(|r| self.columns(r)).unwrap_or_default()
                 } else {
@@ -382,11 +391,11 @@ impl<'a> Scope<'a> {
                     output.columns.extend(star.columns.into_iter().map(|(_, column)| column));
                     output.complete &= star.complete;
                 }
-                Item::Value { name, column, .. } => {
-                    let name = Rc::from(&**name);
+                Item::Value { name, column, span, .. } => {
+                    let (name, place) = (Rc::from(&**name), Some(*span));
                     let column = column.clone();
                     let origin = column.and_then(|names| self.origin(block, &names));
-                    output.columns.push(Column { name, origin });
+                    output.columns.push(Column { name, origin, place });
                 }
             }
             if output.columns.len() > MAX_COLUMNS || self.work == 0 {
@@ -420,7 +429,14 @@ impl<'a> Scope<'a> {
                 let mut columns = table.columns();
                 let looked = columns.len();
                 let found = columns.find(|c| same_ignoring_case(c.name(), name));
-                (looked, found.map(|c| Column { name: c.name().into(), origin: Some(c.id()) }))
+                (
+                    looked,
+                    found.map(|c| Column {
+                        name: c.name().into(),
+                        origin: Some(c.id()),
+                        place: None,
+                    }),
+                )
             }
             Relation::Query(output) => {
                 let found = output.columns.iter().find(|c| same_ignoring_case(&c.name, name));
@@ -532,6 +548,7 @@ fn renamed(output: Rc<Output>, names: &[Name<'_>]) -> Rc<Output> {
         name: (*name.text).into(),
         // Without all columns, the positions say nothing.
         origin: output.columns.get(at).filter(|_| output.complete).and_then(|c| c.origin),
+        place: Some(name.span),
     });
     Rc::new(Output { columns: columns.collect(), complete: true })
 }

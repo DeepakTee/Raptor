@@ -2,6 +2,7 @@
 //! the dialects, which say through [`Dialect`] how they differ.
 
 mod complete;
+mod define;
 mod diagnose;
 mod parser;
 mod scope;
@@ -11,6 +12,7 @@ use std::borrow::Cow;
 use raptor_catalog::CatalogSnapshot;
 
 pub(crate) use complete::{complete, keywords::Keywords, value_hint};
+pub(crate) use define::define;
 pub(crate) use diagnose::diagnose;
 pub(crate) use scope::describe;
 
