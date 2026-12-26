@@ -23,7 +23,9 @@ These touch files that several tasks use. Each comes with the first task that ne
 | `Refusal` | Gets `NeedsValues`, with names, places and what fits, and `BadValue`. `NeedsConfirmation` also has the filled texts | M6 |
 | `EventKind::StatementStarted` | Gets `filled`, the text that was sent if it had values | M6 |
 | `Command` | Gets `Explain`, `SearchResult`, `FilterResult`, `Define` | M6 |
-| `Language` | Gets `placeholders`, `fill`, `value_hint` and `define`; later `format` and `refactor` | M6, M8 |
+| `Refusal`, `EventKind` | Get `NoPlan`, with the reason, and `Explained`, with the tree and the server's text | M6 |
+| `Engine`, `Session` | `Engine` gets `explain` and `read_plan`, and `Session` gets `plan` | M6 |
+| `Language` | Gets `placeholders`, `fill`, `value_hint`, `explainable` and `define`; later `format` and `refactor` | M6, M8 |
 | `Capabilities` | Gets `explain`; later `edit_rows` and `design_tables` | M6, M10, M11 |
 | `ColumnMeta` | Gets the origin of a column: schema, table and column name. Today it has only the table | M7, M10 |
 | `Command::ExportResult` | Gets `format` and `names`, like `CopyResult` | M7 |
@@ -51,9 +53,10 @@ These touch files that several tasks use. Each comes with the first task that ne
 ### Explain
 
 - **EXP-1:** `Engine` builds the statement for a plan and reads the answer into a neutral tree: operation, object, index, estimated rows and cost, and measured values if there are any. The formats of the servers stay in the engine modules (ARC-4).
-- **EXP-2:** MySQL answers `EXPLAIN FORMAT=JSON`, and PostgreSQL `EXPLAIN (FORMAT JSON)`, which 9.0 has. **Check first** how MySQL's JSON differs between 8.0, 8.4 and 9.7.
+- **EXP-2:** MySQL answers `EXPLAIN FORMAT=JSON`, and PostgreSQL `EXPLAIN (FORMAT JSON)`, which 9.0 has. The JSON of MySQL 8.0 and 8.4 is the same. 9.7 prefers another form, with one tree of steps that name themselves, and still writes the older one on request. Measured plans of MySQL are text (`DECISIONS.md` entry 166).
 - **EXP-3:** Unknown parts of a plan are kept as text. If the plan cannot be read at all, show the server's answer. This is never an error.
 - **EXP-4:** Plain Explain passes the gate as a request of its own, which allows any statement that the server can explain without running it. The classifier calls the plan of a write `Unknown` (MySQL) because stored functions in derived tables may run. So on a read-only profile, a plan is allowed only for reads.
+- **EXP-4a:** The text alone does not show what a server runs while it plans. So `sql` refuses functions that it does not know, and `Session::plan` makes sure that the server cannot write (`DECISIONS.md` entries 161 to 163). Never send a plan with `Session::run` unless the statement may run.
 - **EXP-5:** Explain and Run is judged as the statement itself, including the question about a missing `WHERE`.
 - **EXP-6:** It runs in the tab's session, so temporary tables are visible, and without a row limit (`DECISIONS.md` entry 89). Plans are not in the history. Explain and Run is.
 

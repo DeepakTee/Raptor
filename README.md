@@ -11,6 +11,7 @@ A native SQL client for MySQL 8.0 and later and PostgreSQL 9.0 and later, for Ma
 - **Query history**: every statement that you ran, searchable, with its connection, outcome, how long it took and how much came back.
 - **Favorites**: keep an important query under a name and an alias. Type the alias where a statement begins, and autocomplete offers the whole query. A favorite can be for one kind of database or for all.
 - **Placeholders**: write `:name`, or `?` in MySQL and `$1` in PostgreSQL, and Raptor asks for the values before it runs the statement. A value can never change what the statement does.
+- **Explain**: see the server's plan as a tree, with full scans and the most expensive step marked, without running the statement. **Explain and Run** adds real rows and times.
 - **Caution with writes.** Raptor asks before an `UPDATE` or `DELETE` without `WHERE`, refuses writes on connections that you mark read-only, and never runs a statement again by itself.
 
 It is not finished: there is no download yet. It has been tested on one Mac, with macOS 26.
@@ -42,6 +43,7 @@ Move `Raptor.app` to your Applications folder to keep it. An app that you built 
 | --- | --- |
 | Every command | `⇧⌘P` |
 | Run the statement / the whole file | `⌘↩` / `⇧⌘↩` |
+| Explain without running | `⌥⌘↩` |
 | Cancel | `⌘.` |
 | Query history | `⌘Y` |
 | Add to favorites / list them | `⌘D` / `⇧⌘D` |
@@ -74,6 +76,7 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 
 - MySQL 8.0, 8.4 and 9.7 are tested. MariaDB and older versions are not supported.
 - PostgreSQL 9.0, 9.6, 14 and 18 are tested. Before 9.3 there is no TLS, so connect through SSH with encryption turned off.
+- Explain refuses a statement that calls your own functions, because the server could run them while it plans. On MySQL it also refuses a write that names a view.
 - Results cannot be edited. There is no SQL formatter and there are no charts.
 - A result is kept in memory, up to 1 GB for all tabs together. Then Raptor stops loading and asks.
 - After a lost connection, open transactions, temporary tables and session variables are gone. Raptor says so and connects again with the next run.

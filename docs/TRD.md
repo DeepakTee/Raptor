@@ -88,6 +88,8 @@ pub trait Engine: Send + Sync {
     fn capabilities(&self) -> &Capabilities;
     async fn connect(&self, spec: &ConnectSpec, route: Route)
         -> Result<Box<dyn Session>, DbError>;
+    fn explain(&self, stmt: &str, measured: bool, generic: bool) -> Option<String>;
+    fn read_plan(&self, answer: &str) -> Option<Plan>;   // None: show the text
 }
 
 #[async_trait]
@@ -95,6 +97,8 @@ pub trait Session: Send {
     fn canceller(&self) -> Arc<dyn Canceller>;   // usable while run() is busy
     async fn run(&mut self, stmt: Statement, limits: Limits, out: ResultSink)
         -> Result<RunSummary, DbError>;
+    async fn plan(&mut self, stmt: Statement, guard: PlanGuard, limits: Limits, out: ResultSink)
+        -> Result<RunSummary, DbError>;          // like run(), but the server cannot write
     async fn introspect(&mut self, step: Step, scope: Scope)
         -> Result<CatalogDelta, DbError>;
 }
@@ -111,6 +115,7 @@ pub trait Language: Send + Sync {
     fn placeholders(&self, stmt: &str) -> Vec<Placeholder>;
     fn fill(&self, stmt: &str, values: &[Literal])     // one literal for each placeholder
         -> Result<Filled, (usize, ValueProblem)>;
+    fn explainable(&self, stmt: &str) -> Result<Explainable, NoPlan>;
     fn complete(&self, req: &CompletionRequest, cat: &CatalogSnapshot) -> CompletionList;
     fn quote_name(&self, name: &str) -> String;
 }
@@ -219,6 +224,7 @@ Each session runs one statement at a time and moves through fixed states: idle, 
 
 - **RUN-1:** Before running, `app` checks the profile, the statement kind and whether a write lacks `WHERE` and `LIMIT`.
 - **RUN-1a:** Values for placeholders are put into the text first, and these checks see the filled text. An approval holds that text. Details: PAR-1 to PAR-9 in the [TRD for phase 2](TRD-phase-2.md).
+- **RUN-1b:** A plan is a request of its own. Without measuring, nothing of the statement may run. Details: EXP-1 to EXP-6 in the [TRD for phase 2](TRD-phase-2.md).
 - **RUN-2:** Set `sql_select_limit` only when its value must change, to avoid an extra round trip on every run.
 - **RUN-3:** For a limit of 500, request 501 rows. If the extra row arrives, hide it and mark the result as limited.
 - **RUN-4:** A cancel names the run it is for and does nothing if that run has ended. The session accepts no new statement until the cancel returns and the connection answers a ping.

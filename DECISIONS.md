@@ -196,6 +196,17 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 159. **The command-line tool takes values as arguments and never asks for them.** Its help says that others can see arguments, and that the history keeps the filled statement, so that nobody passes a secret.
 160. **After `<`, `>`, `<=` and `>=`, the compared column is known too**, for the type that the form suggests. So completion offers the values of an `ENUM` there as well, as it did after `=`.
 
+### Explain
+
+161. **Explain refuses a statement whose text calls a function that is not known to only read**, or that assigns a variable, on every profile. Servers run some of these while they plan. This was seen on MySQL 8.0, 8.4 and 9.7 and on PostgreSQL 9.0, 9.6, 14 and 18. Explain and Run is still there for them.
+162. **The server itself also keeps a plan from writing**, because the text does not show what a view calls. A plan of `SELECT … WHERE id = (SELECT … FROM a_view)` ran a function that inserted a row. So PostgreSQL plans in a transaction that only reads, or behind a savepoint in the user's transaction. MySQL gets `SET TRANSACTION READ ONLY` for the plan of a read. `START TRANSACTION` would end the user's `LOCK TABLES`.
+163. **MySQL shows no plan of a write that names a view, nor of anything that names a view while a transaction is open.** The protection of entry 162 cannot be had there: MySQL refuses to plan a write in a transaction that only reads, and cannot change an open one. Raptor says so. It looks the names up in `information_schema`, in any schema that the statement names.
+164. **An `EXPLAIN` that the user has written is replaced by ours**, with its options, in Explain and in Explain and Run. So `EXPLAIN ANALYZE DELETE …` does not run with Explain. Only `GENERIC_PLAN` is kept, because without it the parameters would have no value. What is not certain, such as an executable comment that this server may or may not read, is refused.
+165. **Explain and Run of a write is refused on MySQL.** `EXPLAIN ANALYZE` does not run an `INSERT`, `REPLACE` or a write to one table, and shows nothing for it. For an `UPDATE` with a join it showed times and changed nothing. Its name would not be true.
+166. **MySQL's measured plans are read from text, and the others from JSON.** 8.0 and 8.4 measure only as text (8.4 needs a setting for JSON). For the plan of a write, Raptor asks servers since 8.3 for the older JSON and puts the setting back, because the newer one says only `<not executable by iterator executor>` for an `UPDATE` or `DELETE`.
+167. **The most expensive step is the one with the largest share of its own**: its time in all loops, or its cost, without the steps below. With one step nothing is marked. A full scan is marked only for a table, not for a result inside the statement.
+168. **A plan is for one statement.** With several selected, Raptor asks for one.
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.
