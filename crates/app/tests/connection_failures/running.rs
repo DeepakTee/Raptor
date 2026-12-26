@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn command(profile: &Profile, tab: u64, text: &str) -> Command {
+pub(super) fn command(profile: &Profile, tab: u64, text: &str) -> Command {
     Command::Run {
         tab: TabId(tab),
         profile: id(profile),
@@ -20,7 +20,7 @@ impl App {
     }
 
     /// The first value of the last result.
-    fn value(&self, profile: &Profile, tab: u64, text: &str) -> String {
+    pub(super) fn value(&self, profile: &Profile, tab: u64, text: &str) -> String {
         let events = self.query(profile, tab, text);
         assert!(finished(&events), "{text}: {:?}", events.last());
         let result = events.iter().rev().find_map(|event| match event {

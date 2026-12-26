@@ -197,6 +197,29 @@ pub enum Command {
         /// has accepted the warning in [`Refusal::NeedsConfirmation`](crate::Refusal).
         approved: Vec<String>,
     },
+    /// Show the plan of one statement, in a tab's session. Without `measured`,
+    /// nothing of the statement runs (EXP-4). An `EXPLAIN` in front of it does not
+    /// count. The gate refuses with [`Refusal::NoPlan`](crate::Refusal) what cannot
+    /// be explained.
+    Explain {
+        /// The tab.
+        tab: TabId,
+        /// The profile to connect it to.
+        profile: ProfileId,
+        /// The schema to plan it in. `None` leaves it as it is.
+        current_schema: Option<String>,
+        /// The document.
+        text: String,
+        /// Which statement of it.
+        part: RunPart,
+        /// As for [`Run`](Self::Run).
+        values: Vec<(String, Literal)>,
+        /// Really run the statement, to measure each step. The gate judges it like
+        /// [`Run`](Self::Run) does (EXP-5).
+        measured: bool,
+        /// As for [`Run`](Self::Run). Of use only with `measured`.
+        approved: Vec<String>,
+    },
     /// End a tab's session, and whatever runs in it. An open transaction is
     /// rolled back, so ask the user first.
     CloseSession {
@@ -302,6 +325,7 @@ impl fmt::Debug for Command {
             Self::Complete { .. } => "Complete",
             Self::Inspect { .. } => "Inspect",
             Self::Run { .. } => "Run",
+            Self::Explain { .. } => "Explain",
             Self::CloseSession { .. } => "CloseSession",
             Self::Cancel { .. } => "Cancel",
             Self::ListHistory => "ListHistory",

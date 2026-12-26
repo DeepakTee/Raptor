@@ -1,4 +1,4 @@
-//! `raptor-cli run`
+//! `raptor-cli run` and `raptor-cli explain`
 
 use std::cell::RefCell;
 
@@ -7,7 +7,7 @@ use raptor_app::{
     ResultHandle, RunPart, ServiceError, StopReason, TabId,
 };
 
-use crate::{Problem, connect};
+use crate::{Problem, connect, plan};
 
 struct Options {
     profile: Option<String>,
@@ -17,12 +17,24 @@ struct Options {
     /// By the names of the placeholders without `:`, `$` or `?`.
     values: Vec<(String, Literal)>,
     sql: Option<String>,
+    /// Really run the statement that is explained.
+    measured: bool,
+    /// Print the server's own answer.
+    text: bool,
 }
 
-fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem> {
+fn read(mut arguments: impl Iterator<Item = String>, explains: bool) -> Result<Options, Problem> {
     let limits = Limits::default();
-    let mut options =
-        Options { profile: None, uri: None, schema: None, limits, values: Vec::new(), sql: None };
+    let mut options = Options {
+        profile: None,
+        uri: None,
+        schema: None,
+        limits,
+        values: Vec::new(),
+        sql: None,
+        measured: false,
+        text: false,
+    };
     while let Some(argument) = arguments.next() {
         let mut value =
             || arguments.next().ok_or(Problem::Usage(format!("`{argument}` needs a value.")));
@@ -39,8 +51,10 @@ fn read(mut arguments: impl Iterator<Item = String>) -> Result<Options, Problem>
                 options.values.push((name, Literal::Number(number)));
             }
             "--null" => options.values.push((value()?, Literal::Null)),
-            "--no-limit" => options.limits.rows = None,
-            "--limit" => {
+            "--run" if explains => options.measured = true,
+            "--text" if explains => options.text = true,
+            "--no-limit" if !explains => options.limits.rows = None,
+            "--limit" if !explains => {
                 let rows = value()?.parse();
                 options.limits.rows =
                     Some(rows.map_err(|_| Problem::Usage("`--limit` needs a number.".into()))?);
@@ -91,8 +105,13 @@ fn fit(
     Ok(values.filter_map(Result::ok).collect())
 }
 
-pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> Result<(), Problem> {
-    let options = read(arguments)?;
+/// Runs statements, or prints the plan of one.
+pub fn run(
+    arguments: impl Iterator<Item = String>,
+    folder: Option<String>,
+    explains: bool,
+) -> Result<(), Problem> {
+    let options = read(arguments, explains)?;
     let text = options.sql.ok_or_else(|| Problem::Usage("The SQL is missing.".into()))?;
     let service = connect::service(folder)?;
     let profile = match (options.profile, options.uri) {
@@ -106,18 +125,40 @@ pub fn run(arguments: impl Iterator<Item = String>, folder: Option<String>) -> R
     loop {
         // Printed once a statement has ended, in order.
         let results = RefCell::new(Vec::<(ResultHandle, End)>::new());
-        let command = Command::Run {
-            tab,
-            profile: ProfileId(profile.id.clone()),
-            current_schema: options.schema.clone(),
-            text: text.clone(),
-            part: RunPart::All,
-            values: values.clone(),
-            approved: approved.clone(),
+        let (profile, current_schema) = (ProfileId(profile.id.clone()), options.schema.clone());
+        let (text, part, measured) = (text.clone(), RunPart::All, options.measured);
+        let (values_now, approved_now) = (values.clone(), approved.clone());
+        let command = if explains {
+            Command::Explain {
+                tab,
+                profile,
+                current_schema,
+                text,
+                part,
+                values: values_now,
+                measured,
+                approved: approved_now,
+            }
+        } else {
+            Command::Run {
+                tab,
+                profile,
+                current_schema,
+                text,
+                part,
+                values: values_now,
+                approved: approved_now,
+            }
         };
         let mut failed = None;
         let ended = connect::attempt(&service, command, options.limits, |event| match event {
             EventKind::ResultEnded { result, end } => results.borrow_mut().push((result, end)),
+            EventKind::Explained { plan, text, .. } => match plan.filter(|_| !options.text) {
+                Some(plan) => print!("{}", plan::lines(&plan)),
+                None => println!("{text}"),
+            },
+            // What the server says about a plan is the statement again.
+            EventKind::StatementFinished { .. } if explains => {}
             EventKind::StatementFinished { summary, .. } => {
                 let shown = std::mem::take(&mut *results.borrow_mut());
                 if shown.is_empty() {

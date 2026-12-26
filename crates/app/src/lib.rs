@@ -43,13 +43,13 @@ pub use tabs::{Ask, Choice, Step, Tab, Tabs, Texts, Why};
 // Front ends may depend only on this crate (DECISIONS.md entry 5).
 pub use raptor_catalog as catalog;
 pub use raptor_db::{
-    Capabilities, ColumnMeta, DbError, ErrorKind, IntrospectScope, IntrospectStep, Limits,
-    RunSummary, Stage, StopReason, ValueKind, Warning,
+    Capabilities, ColumnMeta, DbError, ErrorKind, Explains, IntrospectScope, IntrospectStep,
+    Limits, Measured, Plan, RunSummary, Stage, Step as PlanStep, StopReason, ValueKind, Warning,
 };
 pub use raptor_sql::{
     CompletionItem, CompletionList, CompletionTrigger, Diagnostic, DiagnosticKind, ItemKind,
-    Literal, Span, StatementFacts, StatementKind, StatementSpan, Token, TokenKind, ValueHint,
-    ValueProblem,
+    Literal, NoPlan, Span, StatementFacts, StatementKind, StatementSpan, Token, TokenKind,
+    ValueHint, ValueProblem,
 };
 
 pub use raptor_store::{

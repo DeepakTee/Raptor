@@ -17,9 +17,10 @@ use raptor_catalog::{
 };
 use raptor_db::{
     Canceller, Capabilities, ColumnMeta, ConnectSpec, ConnectionUri, DbError, Engine, ErrorKind,
-    IntrospectScope, IntrospectStep, Limits, ResultPart, ResultSink, Route, RowBatch, RowLimitUse,
-    RunId, RunSummary, ServerInfo, Session, SessionContext, Stage, Statement, StopReason, UriError,
-    ValueKind, mysql::MySqlEngine, secrecy::ExposeSecret, ssh::SshFiles,
+    IntrospectScope, IntrospectStep, Limits, Plan, PlanGuard, ResultPart, ResultSink, Route,
+    RowBatch, RowLimitUse, RunId, RunSummary, ServerInfo, Session, SessionContext, Stage,
+    Statement, StopReason, UriError, ValueKind, mysql::MySqlEngine, secrecy::ExposeSecret,
+    ssh::SshFiles,
 };
 use raptor_sql::mysql::MySql;
 
@@ -177,6 +178,14 @@ impl Engine for SampleServer {
         self.mysql.write_uri(settings)
     }
 
+    fn explain(&self, statement: &str, measured: bool, generic: bool) -> Option<String> {
+        self.mysql.explain(statement, measured, generic)
+    }
+
+    fn read_plan(&self, answer: &str) -> Option<Plan> {
+        self.mysql.read_plan(answer)
+    }
+
     async fn connect(&self, spec: &ConnectSpec, _: Route) -> Result<Box<dyn Session>, DbError> {
         let gate = self.with(|state| state.login_gate.clone());
         if let Some(gate) = gate {
@@ -325,6 +334,16 @@ impl Session for SampleSession {
         let result = self.answer(&statement, limits, &out).await;
         *lock(&self.cancel.running) = None;
         result
+    }
+
+    async fn plan(
+        &mut self,
+        statement: Statement,
+        _: PlanGuard,
+        limits: Limits,
+        out: ResultSink,
+    ) -> Result<RunSummary, DbError> {
+        self.run(statement, limits, out).await
     }
 
     fn in_transaction(&self) -> bool {

@@ -320,3 +320,29 @@ fn a_filled_statement_passes_the_same_gate() {
         assert!(!ok && notes.contains("read-only"), "{notes}");
     }
 }
+
+#[test]
+fn a_plan_is_printed_and_nothing_runs() {
+    for (server, uri) in [
+        ("MYSQL84", "mysql://app@127.0.0.1:{}/shop?sslMode=REQUIRED"),
+        ("PG18", "postgresql://app@127.0.0.1:{}/lab?currentSchema=shop&sslmode=require"),
+    ] {
+        let home = home("");
+        let uri = uri.replace("{}", &lab::port(server).to_string());
+        let explain = |rest: &[&str]| {
+            let arguments = [&["explain", "--uri", &uri], rest].concat();
+            output(home.path(), &[lab::APP.1], &arguments)
+        };
+        let sql = "SELECT * FROM customers WHERE name = :who";
+        let (ok, shown, notes) = explain(&["--value", "who=x", sql]);
+        assert!(ok && shown.contains("customers") && shown.contains("FULL SCAN"), "{shown}{notes}");
+        let (ok, shown, notes) = explain(&["--run", "SELECT * FROM customers"]);
+        assert!(ok && shown.contains("real rows"), "{server}: {shown}{notes}");
+        let (ok, shown, _) = explain(&["--text", "DELETE FROM customers"]);
+        assert!(ok && shown.trim_start().starts_with(['{', '[']), "{server}: {shown}");
+        let (ok, shown, notes) = explain(&["DROP TABLE customers"]);
+        assert!(!ok && shown.is_empty() && notes.contains("no plan"), "{server}: {notes}");
+        let (ok, ..) = explain(&["--limit", "1", "SELECT 1"]);
+        assert!(!ok);
+    }
+}

@@ -7,7 +7,7 @@ use std::{
 
 use raptor_catalog::CatalogSnapshot;
 use raptor_db::{
-    Capabilities, IntrospectScope, IntrospectStep,
+    Capabilities, Explains, IntrospectScope, IntrospectStep,
     mysql::MySqlEngine,
     postgres::PostgresEngine,
     spawn,
@@ -29,7 +29,7 @@ use crate::{
     connection::{Connection, Todo, Work},
     core::{Core, EngineKind, Files, Known},
     jobs::{Progress, Stop, lock, panicked},
-    policy::{self, Asked, Circumstances},
+    policy::{self, Asked, Circumstances, Purpose},
     pool::Pool,
     profiles,
     results::{self, Writer},
@@ -242,12 +242,26 @@ impl Core {
     fn circumstances(&self, run: Asked<'_>) -> Circumstances {
         // Without a language nothing can run anyway.
         let planned = self.language(Some(run.profile)).map(|language| {
-            run::plan(&*language, run.text, run.part, run.values, &|statement, place| {
-                self.value_hint(&*language, run.profile, run.schema, statement, place)
-            })
+            run::plan(
+                &*language,
+                run.text,
+                run.part,
+                run.values,
+                &|statement, place| {
+                    self.value_hint(&*language, run.profile, run.schema, statement, place)
+                },
+                run.purpose,
+            )
         });
         let planned = planned.unwrap_or(Ok(Vec::new()));
-        Circumstances { read_only: self.is_read_only(run.profile), planned }
+        let engine = self.profile(run.profile).and_then(|p| self.engine(&p.engine));
+        let explains = engine.map(|kind| kind.engine.capabilities().explain);
+        Circumstances {
+            read_only: self.is_read_only(run.profile),
+            // Without a profile, the rest finds out.
+            explains: explains.unwrap_or(Explains::MeasuresAll),
+            planned,
+        }
     }
 
     /// What the schema says about the value of a placeholder.
@@ -462,9 +476,43 @@ impl Core {
                 self.jobs.emit(job, EventKind::Completed(list));
             }
             Command::Run { tab, profile, current_schema, text, part, values, approved } => {
+                let (limits, purpose) = (request.limits, Purpose::Run);
+                let run = Run {
+                    tab,
+                    profile,
+                    current_schema,
+                    text,
+                    part,
+                    values,
+                    approved,
+                    limits,
+                    purpose,
+                };
+                return self.run(job, stop, run);
+            }
+            Command::Explain {
+                tab,
+                profile,
+                current_schema,
+                text,
+                part,
+                values,
+                measured,
+                approved,
+            } => {
                 let limits = request.limits;
-                let run =
-                    Run { tab, profile, current_schema, text, part, values, approved, limits };
+                let purpose = if measured { Purpose::Measure } else { Purpose::Explain };
+                let run = Run {
+                    tab,
+                    profile,
+                    current_schema,
+                    text,
+                    part,
+                    values,
+                    approved,
+                    limits,
+                    purpose,
+                };
                 return self.run(job, stop, run);
             }
             Command::CloseSession { tab } => {

@@ -2,6 +2,7 @@
 
 mod complete;
 mod connect;
+mod plan;
 mod run;
 
 use std::process::ExitCode;
@@ -28,6 +29,11 @@ Commands:
       Each needs a value. NAME is without the `:`, or the number of the `$1` or
       `?`. Other programs can see arguments, and the shell and the query history
       keep them, so never give a password or another secret as a value.
+  explain (--profile NAME | --uri URI) [--schema NAME] [--run] [--text]
+      [--value NAME=TEXT | --number NAME=NUMBER | --null NAME]... SQL
+      Prints the server's plan for one statement, without running it. With
+      --run, the statement really runs, and each step is measured. With --text,
+      prints the server's own answer. Other options are as for `run`.
   profiles [--json]
       Lists the saved profiles.
 
@@ -64,7 +70,8 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("complete") => complete::run(arguments, folder),
-        Some("run") => run::run(arguments, folder),
+        Some("run") => run::run(arguments, folder, false),
+        Some("explain") => run::run(arguments, folder, true),
         Some("profiles") => connect::list(arguments, folder),
         Some(other) => Err(Problem::Usage(format!("There is no command `{other}`."))),
     };

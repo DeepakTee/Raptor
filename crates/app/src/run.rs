@@ -7,12 +7,12 @@ use std::{
 
 use raptor_catalog::ServerSettings;
 use raptor_db::{
-    DbError, ErrorKind, Limits, ResultPart, RowLimitUse, RunId, RunSummary, Session, Statement,
-    sleep, spawn, timeout,
+    DbError, Engine, ErrorKind, Limits, PlanGuard, ResultPart, RowLimitUse, RunId, RunSummary,
+    Session, Statement, StopReason, sleep, spawn, timeout,
 };
 use raptor_sql::{
-    Filled, Language, Literal, RowLimit, Span, StatementFacts, StatementKind, StatementSpan,
-    ValueHint,
+    Explainable, Filled, Language, Literal, NoPlan, RowLimit, Span, StatementFacts, StatementKind,
+    StatementSpan, ValueHint,
 };
 use raptor_store::{PastEnd, PastRun, Profile};
 
@@ -22,7 +22,7 @@ use crate::{
     connection::Connection,
     core::Core,
     jobs::{Progress, Stop, lock, panicked},
-    policy,
+    policy::{self, Purpose},
 };
 
 /// Groups of rows that may wait to be stored.
@@ -36,7 +36,7 @@ const REST: Duration = Duration::from_secs(5);
 /// Between two attempts to stop a statement that has just begun.
 const AGAIN: Duration = Duration::from_millis(50);
 
-/// What `Command::Run` asks for.
+/// What `Command::Run` and `Command::Explain` ask for.
 pub(crate) struct Run {
     pub tab: TabId,
     pub profile: ProfileId,
@@ -46,6 +46,7 @@ pub(crate) struct Run {
     pub values: Vec<(String, Literal)>,
     pub approved: Vec<String>,
     pub limits: Limits,
+    pub purpose: Purpose,
 }
 
 /// A statement that is to run.
@@ -55,12 +56,15 @@ pub(crate) struct Planned {
     pub span: Span,
     /// Where the next one starts.
     end: usize,
-    /// What the text with its values can do.
+    /// What the text with its values can do. Of the statement itself, without an
+    /// `EXPLAIN` in front, if its plan is wanted.
     pub facts: StatementFacts,
     /// The text with its values, if it has any.
     filled: Option<Filled>,
     /// The names and places of its placeholders.
     waits: Vec<(String, Span)>,
+    /// How the text with its values can be explained, if that is wanted.
+    pub explainable: Option<Result<Explainable, NoPlan>>,
 }
 
 impl Planned {
@@ -98,6 +102,7 @@ pub(crate) fn plan(
     part: RunPart,
     values: &[(String, Literal)],
     hint: &dyn Fn(&str, Span) -> ValueHint,
+    purpose: Purpose,
 ) -> Result<Vec<Planned>, Refusal> {
     let (offset, inside) = match part {
         RunPart::Selection(span) => (span.start, text.get(span.range()).unwrap_or_default()),
@@ -161,12 +166,18 @@ pub(crate) fn plan(
                 Refusal::BadValue { name: waits[number].0.clone(), problem }
             })?),
         };
+        let text = filled.as_ref().map_or(piece, |filled| &filled.text);
+        let explainable = (purpose != Purpose::Run).then(|| language.explainable(text));
         Ok(Planned {
             span: Span::new(statement.text.start + offset, statement.text.end + offset),
             end: statement.extent.end + offset,
-            facts: language.inspect(filled.as_ref().map_or(piece, |filled| &filled.text)),
+            facts: match &explainable {
+                Some(Ok(found)) => found.facts,
+                _ => language.inspect(text),
+            },
             filled,
             waits,
+            explainable,
         })
     });
     planned.collect()
@@ -381,12 +392,19 @@ impl Work {
         let hint = |statement: &str, place| {
             self.core.value_hint(language, profile, schema, statement, place)
         };
-        let planned = plan(language, &self.run.text, part, &self.run.values, &hint)
-            .map_err(ServiceError::Refused)?;
+        let Run { text, values, approved, purpose, .. } = &self.run;
+        let planned =
+            plan(language, text, part, values, &hint, *purpose).map_err(ServiceError::Refused)?;
         let read_only = self.core.is_read_only(&self.run.profile)
             || self.state.open.as_ref().is_some_and(|open| open.connection.profile.read_only);
-        policy::check_statements(&self.run.text, &planned, read_only, &self.run.approved)
-            .map_err(ServiceError::Refused)?;
+        let checked = if *purpose == Purpose::Run {
+            policy::check_statements(text, &planned, read_only, approved)
+        } else {
+            let explains = self.connection.kind.engine.capabilities().explain;
+            let measured = *purpose == Purpose::Measure;
+            policy::check_plan(text, &planned, read_only, explains, measured, approved)
+        };
+        checked.map_err(ServiceError::Refused)?;
         if planned.is_empty() { Err(ServiceError::NothingToRun) } else { Ok(planned) }
     }
 
@@ -484,17 +502,48 @@ impl Work {
         self.core.show(&self.tab, self.run.tab, state);
     }
 
+    /// What to send for a statement, whose text with its values is `own`.
+    fn sending(&mut self, planned: &Planned, own: &str) -> Result<Sending, ServiceError> {
+        let purpose = self.run.purpose;
+        let open = self.open()?;
+        let limit = |text: &str| open.language.inspect(text).row_limit;
+        if purpose == Purpose::Run {
+            let row_limit = planned.facts.row_limit;
+            return Ok(Sending { text: own.into(), before: (0, 0), row_limit, guard: None });
+        }
+        let no_plan = |why| ServiceError::Refused(Refusal::NoPlan { why, span: planned.span });
+        // The gate has let it through, so this is there.
+        let Some(Ok(found)) = &planned.explainable else { return Err(no_plan(NoPlan::Unclear)) };
+        let engine = &open.connection.kind.engine;
+        let statement = &own[found.start..];
+        let text = engine.explain(statement, purpose == Purpose::Measure, found.generic);
+        let text = text.ok_or_else(|| no_plan(NoPlan::NotSupported))?;
+        let guard = (purpose == Purpose::Explain).then(|| PlanGuard {
+            reads: found.facts.kind == StatementKind::Read,
+            names: found.names.clone(),
+        });
+        let before = (text.len() - statement.len(), found.start);
+        Ok(Sending { row_limit: limit(&text), text, before, guard })
+    }
+
     /// Runs one statement, and follows what it changes.
     async fn statement(&mut self, planned: &Planned) -> Result<RunSummary, ServiceError> {
-        let Planned { span, facts, .. } = *planned;
-        let text = planned.text(&self.run.text).to_owned();
-        let filled = planned.filled.is_some().then(|| text.clone());
+        let Planned { span, mut facts, .. } = *planned;
+        let own = planned.text(&self.run.text).to_owned();
+        let filled = planned.filled.is_some().then(|| own.clone());
+        let sending = self.sending(planned, &own)?;
+        let plans_only = self.run.purpose == Purpose::Explain;
+        if plans_only {
+            // Nothing of what it does happens.
+            facts = StatementFacts { kind: StatementKind::Read, ..StatementFacts::default() };
+        }
         self.core.jobs.emit(self.job, EventKind::StatementStarted { span, filled });
         let transaction = self.open()?.session.in_transaction();
         let schema = self.open()?.schema.clone();
         let (at, clock) = (SystemTime::now(), Instant::now());
-        let result = self.send(&text, facts).await;
-        if !facts.holds_password {
+        let (text, before) = (sending.text.clone(), sending.before);
+        let result = self.send(span, sending).await;
+        if !facts.holds_password && !plans_only {
             let returned = result.as_ref().ok().and_then(|(_, returned)| *returned);
             // The time that the messages show, too.
             let took = match &result {
@@ -523,7 +572,12 @@ impl Work {
                 } else {
                     self.show();
                 }
-                error.position = error.position.map(|position| {
+                // An `EXPLAIN` of ours is not in the user's text.
+                let position = error.position.and_then(|position| {
+                    let (ours, theirs) = before;
+                    Some(position.checked_sub(ours)? + theirs)
+                });
+                error.position = position.map(|position| {
                     let filled = planned.filled.as_ref();
                     span.start + filled.map_or(position, |filled| filled.original(position))
                 });
@@ -541,7 +595,7 @@ impl Work {
         self.core.jobs.emit(self.job, event);
         if facts.kind == StatementKind::Ddl {
             let schema = self.open()?.schema.clone();
-            self.core.refresh_changed(&self.run.profile, schema, &text);
+            self.core.refresh_changed(&self.run.profile, schema, &own);
         }
         if facts.changes_context {
             self.follow().await?;
@@ -610,25 +664,31 @@ impl Work {
         }
     }
 
-    /// Sends a statement and stores what it returns. Also says what that was,
-    /// if there was a result. Fails if the tab closes.
+    /// Sends a statement and stores what it returns, or passes its plan on. Also
+    /// says what came back, if there was a result. Fails if the tab closes.
     async fn send(
         &mut self,
-        text: &str,
-        facts: StatementFacts,
+        span: Span,
+        sending: Sending,
     ) -> Result<(Result<RunSummary, DbError>, Option<Returned>), ServiceError> {
         let run = RunId(self.core.next_run());
         let statement = Statement {
             run,
-            text: text.to_owned(),
-            row_limit: match facts.row_limit {
+            text: sending.text,
+            row_limit: match sending.row_limit {
                 RowLimit::Applies => RowLimitUse::Cut,
                 RowLimit::Own => RowLimitUse::Ignore,
                 RowLimit::Harmful => RowLimitUse::Lift,
             },
         };
         let (sender, parts) = async_channel::bounded(WAITING_GROUPS);
-        let storing = spawn(store(self.core.clone(), self.job, self.stop.clone(), parts));
+        let (core, job) = (self.core.clone(), self.job);
+        let storing = if self.run.purpose == Purpose::Run {
+            spawn(store(core, job, self.stop.clone(), parts))
+        } else {
+            let engine = self.open()?.connection.kind.engine.clone();
+            spawn(show_plan(core, job, span, engine, parts))
+        };
         let ended = Stop::default();
         let (limits, abort) = (self.run.limits, self.tab.clone());
         let (core, job, stop, over) =
@@ -650,7 +710,13 @@ impl Work {
                 let _ = over.or(sleep(AGAIN)).await;
             }
         });
-        let result = abort.abort.or(session.run(statement, limits, sender)).await;
+        let result = async {
+            match sending.guard {
+                Some(guard) => session.plan(statement, guard, limits, sender).await,
+                None => session.run(statement, limits, sender).await,
+            }
+        };
+        let result = abort.abort.or(result).await;
         ended.set();
         // Everything has been sent, so this only waits for the last rows.
         let returned = storing.await.ok().flatten();
@@ -667,6 +733,57 @@ impl Work {
             self.core.close_when_idle(&self.tab, self.run.tab, after);
         }
     }
+}
+
+/// One statement on its way to the server.
+struct Sending {
+    text: String,
+    /// How much of `text` is ours, and how much of the user's was left out for it.
+    before: (usize, usize),
+    row_limit: RowLimit,
+    /// It asks for a plan, and nothing may be written for that.
+    guard: Option<PlanGuard>,
+}
+
+/// Reads the plan that the server answers. Returns what arrived, like [`store`].
+async fn show_plan(
+    core: Arc<Core>,
+    job: JobId,
+    span: Span,
+    engine: Arc<dyn Engine>,
+    parts: async_channel::Receiver<ResultPart>,
+) -> Option<Returned> {
+    let begun = Instant::now();
+    let mut returned = None;
+    let mut text = String::new();
+    let mut ended = None;
+    while let Ok(part) = parts.recv().await {
+        match part {
+            ResultPart::Columns(_) => {
+                returned.get_or_insert(Returned { rows: 0, bytes: 0, first: begun.elapsed() });
+            }
+            ResultPart::Rows(rows) => {
+                if let Some(returned) = &mut returned {
+                    returned.rows += rows.len() as u64;
+                    returned.bytes += rows.data_bytes();
+                }
+                for row in 0..rows.len() {
+                    if !text.is_empty() {
+                        text.push('\n');
+                    }
+                    let line = rows.value(row, 0).unwrap_or_default();
+                    text.push_str(&String::from_utf8_lossy(line));
+                }
+            }
+            ResultPart::End(why) => ended = Some(why),
+            _ => {}
+        }
+    }
+    // The start of a plan can look like a whole one.
+    let plan = engine.read_plan(&text).filter(|_| ended == Some(StopReason::Complete));
+    ended?;
+    core.jobs.emit(job, EventKind::Explained { span, plan, text });
+    returned
 }
 
 /// Stores the results of one statement as they arrive. Returns what they
@@ -735,7 +852,8 @@ mod tests {
     use super::*;
 
     fn plan(text: &str, part: RunPart) -> Vec<Planned> {
-        super::plan(&MySql::default(), text, part, &[], &|_, _| ValueHint::default()).unwrap()
+        super::plan(&MySql::default(), text, part, &[], &|_, _| ValueHint::default(), Purpose::Run)
+            .unwrap()
     }
 
     /// Runs with the cursor at `|`, and returns what would run.

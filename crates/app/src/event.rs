@@ -1,9 +1,10 @@
 use std::{fmt, time::SystemTime};
 
 use raptor_catalog::{CatalogVersion, ObjectDef};
-use raptor_db::{ColumnMeta, DbError, RunSummary};
+use raptor_db::{ColumnMeta, DbError, Plan, RunSummary};
 use raptor_sql::{
-    CompletionList, Diagnostic, Span, StatementKind, StatementSpan, Token, ValueHint, ValueProblem,
+    CompletionList, Diagnostic, NoPlan, Span, StatementKind, StatementSpan, Token, ValueHint,
+    ValueProblem,
 };
 use raptor_store::{Favorite, PastRun, Profile};
 use serde::{Deserialize, Serialize};
@@ -92,6 +93,16 @@ pub enum EventKind {
         span: Span,
         /// What was sent, if values were filled in.
         filled: Option<String>,
+    },
+    /// The plan of a statement, before the statement ends.
+    Explained {
+        /// Where it is in the text of the command.
+        span: Span,
+        /// The plan. `None` if the server's answer makes no sense here, which is no
+        /// error (EXP-3).
+        plan: Option<Plan>,
+        /// What the server answered.
+        text: String,
     },
     /// A statement has ended well.
     StatementFinished {
@@ -188,6 +199,7 @@ impl fmt::Debug for EventKind {
             Self::Inspected(_) => f.write_str("Inspected"),
             Self::Described(_) => f.write_str("Described"),
             Self::StatementStarted { .. } => f.write_str("StatementStarted"),
+            Self::Explained { .. } => f.write_str("Explained"),
             Self::StatementFinished { .. } => f.write_str("StatementFinished"),
             Self::NotStopped(_) => f.write_str("NotStopped"),
             Self::SessionChanged { .. } => f.write_str("SessionChanged"),
@@ -324,6 +336,7 @@ impl fmt::Display for ServiceError {
                 write!(f, "Values are missing for {}.", names.join(", "))
             }
             Self::Refused(Refusal::BadValue { name, problem }) => write!(f, "{name}: {problem}"),
+            Self::Refused(Refusal::NoPlan { why, .. }) => why.fmt(f),
             Self::Refused(Refusal::OpenTransaction) => {
                 f.write_str("The tab has an open transaction on another connection.")
             }
@@ -404,6 +417,13 @@ pub enum Refusal {
         /// Why.
         problem: ValueProblem,
     },
+    /// There is no plan for it.
+    NoPlan {
+        /// Why.
+        why: NoPlan,
+        /// Where it is in the text of the command.
+        span: Span,
+    },
     /// The tab has an open transaction on another profile. Ask, then close its
     /// session.
     OpenTransaction,
@@ -425,6 +445,9 @@ impl fmt::Debug for Refusal {
             }
             Self::BadValue { problem, .. } => {
                 f.debug_struct("BadValue").field("problem", problem).finish_non_exhaustive()
+            }
+            Self::NoPlan { why, span } => {
+                f.debug_struct("NoPlan").field("why", why).field("span", span).finish()
             }
             Self::OpenTransaction => f.write_str("OpenTransaction"),
         }

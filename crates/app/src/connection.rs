@@ -32,7 +32,7 @@ const GOODBYE: Duration = Duration::from_secs(1);
 pub(crate) struct Connection {
     pub id: ProfileId,
     pub profile: Profile,
-    kind: EngineKind,
+    pub kind: EngineKind,
     /// Secrets for this connection only, before those saved.
     given: MemorySecrets,
     /// Settings that are only being tried out: keep nothing.
