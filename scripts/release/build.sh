@@ -12,6 +12,9 @@
 #   RELEASES_URL     the page that Help > Check for New Versions opens
 #
 # Never write any of these into the repository.
+#
+# The image is named after the tag or the branch, so that builds can be told apart:
+# `v0.1.0` gives raptor-v0.1.0.dmg, and the branch `version-2.0` raptor-v2.0.dmg.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -26,6 +29,15 @@ if [ -n "${SIGN_AS:-}" ]; then
     [ -n "${NOTARY_PROFILE:-}" ] || { echo "NOTARY_PROFILE is not set." >&2; exit 1; }
     [ -n "${RELEASES_URL:-}" ] || { echo "RELEASES_URL is not set." >&2; exit 1; }
 fi
+
+# GitHub names the tag or branch itself.
+from=${GITHUB_REF_NAME:-${tag:-$(git branch --show-current)}}
+case $from in
+version-*) from=v${from#version-} ;;
+"") from=$(git rev-parse --short HEAD) ;;
+esac
+# A branch such as `fix/this` would name a folder.
+name=raptor-$(printf %s "$from" | tr -c 'A-Za-z0-9._-' '-')
 
 out=$PWD/target/release-app
 app=$out/Raptor.app
@@ -46,9 +58,9 @@ python3 scripts/release/notices.py >"$app/Contents/Resources/Third-Party License
 sips -s format png scripts/release/icon.svg --out "$out/icon.png" >/dev/null
 for size in 16 32 128 256 512; do
     for scale in 1 2; do
-        name=icon_${size}x${size}$([ "$scale" = 2 ] && echo @2x || true).png
+        icon=icon_${size}x${size}$([ "$scale" = 2 ] && echo @2x || true).png
         sips -z $((size * scale)) $((size * scale)) "$out/icon.png" \
-            --out "$out/Raptor.iconset/$name" >/dev/null
+            --out "$out/Raptor.iconset/$icon" >/dev/null
     done
 done
 iconutil -c icns "$out/Raptor.iconset" -o "$app/Contents/Resources/Raptor.icns"
@@ -60,7 +72,7 @@ else
 fi
 codesign --verify --strict "$app"
 
-image=$out/Raptor-$version.dmg
+image=$out/$name.dmg
 mkdir "$out/image"
 cp -R "$app" "$out/image/"
 ln -s /Applications "$out/image/Applications"

@@ -250,6 +250,10 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 198. **What a key brings counts as part of the last run.** The next run replaces it, unless it is pinned. The keyboard goes to the new rows, so that one can go on from there.
 199. **The command-line tool follows no keys**, because it keeps no results to start from (CTR-3).
 
+### Builds of branches
+
+200. **A disk image is named after its tag or branch** (owner, 27 Dec 2026), so that builds can be told apart. The branch `version-2.0` gives `raptor-v2.0.dmg`, and so does the artifact on GitHub. The version inside the app still comes from `Cargo.toml`.
+
 ## Open for the owner
 
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.

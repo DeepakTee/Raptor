@@ -2,7 +2,8 @@ name: Release
 
 # Builds a disk image. For a tag such as v0.1.0 it goes into a draft release,
 # which the owner publishes by hand. A run started by hand only keeps it as an
-# artifact of that run, and never signs it.
+# artifact of that run, and never signs it. Image and artifact are named after the
+# tag or branch: `version-2.0` gives raptor-v2.0.dmg.
 #
 # A tag is signed and notarized if the environment "release" has these secrets.
 # Without CERTIFICATE the image is signed ad hoc, and macOS blocks the first
@@ -28,6 +29,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       signed: ${{ steps.signing.outputs.signed }}
+      name: ${{ steps.name.outputs.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,9 +78,12 @@ jobs:
           NOTARY_PROFILE: raptor
           NOTARY_KEYCHAIN: ${{ runner.temp }}/release.keychain-db
           RELEASES_URL: ${{ github.server_url }}/${{ github.repository }}/releases
+      - name: Name the artifact like the image
+        id: name
+        run: echo "name=$(basename target/release-app/*.dmg .dmg)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Raptor
+          name: ${{ steps.name.outputs.name }}
           path: target/release-app/*.dmg
           if-no-files-found: error
 
@@ -94,7 +99,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Raptor
+          name: ${{ needs.image.outputs.name }}
           path: image
       - name: Create the draft
         env:
