@@ -5,6 +5,7 @@ A native SQL client for MySQL 8.0 and later and PostgreSQL 9.0 and later, for Ma
 ![Raptor with a query and its result](docs/reports/images/states/limited-result-light.png)
 
 - **Autocomplete** for tables, columns, aliases, subqueries and whole `JOIN` conditions from foreign keys. It works while you type and also while a schema is still loading.
+- **Go to definition**: from a name to its table, view, column or routine, or to the place in the query that introduces it. If two things fit, Raptor says so instead of guessing.
 - **Connections**, direct or through SSH, with TLS. Paste a `jdbc:mysql://`, `mysql://`, `jdbc:postgresql://` or `postgresql://` address to fill in the form.
 - **Queries in `.sql` tabs** that survive a crash, each with its own database session and transaction.
 - **Results** in a grid for hundreds of thousands of rows. Copy some cells or all of it as CSV, TSV, JSON, Markdown or `INSERT`, with or without column names, or export as CSV.
@@ -52,13 +53,14 @@ Move `Raptor.app` to your Applications folder to keep it. An app that you built 
 | Next / previous match in the results | `⌘G` / `⇧⌘G` |
 | Copy cells / choose a format | `⌘C` / `⇧⌘C` |
 | Go to table | `⌘P` |
+| Go to the definition of a name | `F12` or `⌘` click |
 | Schema / editor / results | `⌘1` / `⌘2` / `⌘3` |
 | New tab / close / reopen | `⌘T` / `⌘W` / `⇧⌘T` |
 | Choose connection / schema | `⌘K` / `⇧⌘K` |
 | Refresh schema | `⌘R` |
 | Show or hide the schema tree | `⌘B` |
 
-There is also a command line tool, which prints suggestions and results: `cargo run -p raptor-cli -- --help`.
+There is also a command line tool, which prints suggestions, definitions, plans and results: `cargo run -p raptor-cli -- --help`.
 
 ## Your data
 
@@ -79,7 +81,7 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 
 - MySQL 8.0, 8.4 and 9.7 are tested. MariaDB and older versions are not supported.
 - PostgreSQL 9.0, 9.6, 14 and 18 are tested. Before 9.3 there is no TLS, so connect through SSH with encryption turned off.
-- Explain refuses a statement that calls your own functions, because the server could run them while it plans. On MySQL it also refuses a write that names a view.
+- Explain refuses a statement that calls your own functions, because the server could run them while it plans. On MySQL it also refuses a write that names a view. One gap is left there: if a view calls a function that writes to a temporary table, Explain can change that table.
 - Results cannot be edited. There is no SQL formatter and there are no charts.
 - A result is kept in memory, up to 1 GB for all tabs together. Then Raptor stops loading and asks.
 - After a lost connection, open transactions, temporary tables and session variables are gone. Raptor says so and connects again with the next run.

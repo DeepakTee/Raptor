@@ -41,14 +41,14 @@ Everything planned for version 1 is built. The last gate, M5, is open because of
 | After M5 | PostgreSQL, from sessions to completion | Decisions 120 to 132, 140 |
 | After M5 | Sixteen well-known themes and a choice of font | Decisions 133 and 134 |
 | After M5 | Favorite queries, inserted by typing an alias | Decisions 135 to 139 |
-| M6, not finished | Favorites for one kind of database, values for placeholders, the plan of a statement, and finding and filtering in results | [Tasks](tasks/README.md), decisions 152 to 176 |
+| M6 | Favorites for one kind of database, values for placeholders, the plan of a statement, finding and filtering in results, and go to definition. Its [gate](tasks/GATES.md) is open for one decision of the owner | [Tasks](tasks/README.md), decisions 152 to 182 |
 
 Each task document in [tasks](tasks/README.md) ends with a report of what was built and measured. Work after M5 has no task documents: its record is the decisions and the Git history.
 
 ## What comes next
 
 - **Now:** the open items in [next-steps.md](../next-steps.md), most of them the owner's.
-- **Phase 2:** milestones M6 to M14, from query parameters and explain to MCP, cell editing and AI. The owner has approved it, and M6 comes first: [PRD](PRD-phase-2.md), [TRD](TRD-phase-2.md).
+- **Phase 2:** milestones M6 to M14, from query parameters and explain to MCP, cell editing and AI. The owner has approved it. M6 is built, and M7 comes next: [PRD](PRD-phase-2.md), [TRD](TRD-phase-2.md).
 - **Not planned:** [LATER.md](../LATER.md). Nothing in it is built until the owner asks.
 
 ## Where to look

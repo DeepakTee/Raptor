@@ -217,9 +217,16 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 174. **With another filter, the user stays at the same cell if it is still shown, and a larger selection ends.** In another order, the selection stays at its place on the screen, as before.
 175. **Closing the search also ends the filter**, so that no rows stay hidden without a sign of it. Escape in the grid does that before it leads to the editor. Cmd+G and Cmd+Shift+G go to the next and previous match from anywhere, because only the results use them.
 176. **The command-line tool has no search in results** (CTR-3). It writes everything to the standard output, where other tools search.
+177. **Go to definition says nothing unless one thing is certain** (DEF-2). It answers only if the parser understood the whole statement, and if it knows the columns of every table that a name could belong to. A name that two tables have gives nothing, also after `USING`, where both mean it. A name in the select list and the same name in a table are two things, unless both are the same column.
+178. **The definition of a column of a CTE or a derived table is the entry of its select list**, or the name in a list such as `x (a, b)`. If a `*` brought it along, it is the column of the table. On the name itself, where it is introduced, the cursor goes to its start.
+179. **What else can change the meaning of a name counts, too.** A table that the file creates as temporary has no definition. Without a schema, a table has none below a `USE` of another schema, and in a file that sets `search_path`: nobody knows whether the user has run that. In a stored program, a column without a table in front of it may be a variable. In PostgreSQL, a table outside the current schema is found only in `public` and `pg_catalog`, and only if no other schema has its name.
+180. **Cmd+click works when the button is up again**, with the position that the kit gives for the mouse (DEF-3). The kit also has a provider for definitions that underlines names under the mouse. It is not used: it would ask the engine at every move, and it says nothing about a name that is not known.
+181. **An answer that comes late is dropped**, if the text, the cursor or the tab has changed or something else is open.
+182. **The command-line tool has `define`** (CTR-3), with the options of `complete`.
 
 ## Open for the owner
 
+- Plain Explain on MySQL can change a temporary table, if a view hides a function that writes to it. Accept this in writing, or let Raptor refuse plans of views that call functions, which also refuses harmless ones. The M6 gate waits for it ([GATES.md](docs/tasks/GATES.md)).
 - Anthropic's answer on running the user's Claude Code from Raptor, before M13 is released.
 - How a paid license is sold, its terms and its price. A lawyer should read both licenses first.
 - Whether the owner's employer has a claim to side projects. Settle it in writing before selling.

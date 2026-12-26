@@ -60,6 +60,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 - **EXP-3:** Unknown parts of a plan are kept as text. If the plan cannot be read at all, show the server's answer. This is never an error.
 - **EXP-4:** Plain Explain passes the gate as a request of its own, which allows any statement that the server can explain without running it. The classifier calls the plan of a write `Unknown` (MySQL) because stored functions in derived tables may run. So on a read-only profile, a plan is allowed only for reads.
 - **EXP-4a:** The text alone does not show what a server runs while it plans. So `sql` refuses functions that it does not know, and `Session::plan` makes sure that the server cannot write (`DECISIONS.md` entries 161 to 163). Never send a plan with `Session::run` unless the statement may run.
+- **EXP-4b:** **Known gap:** on MySQL, a function that a view hides can still change a temporary table while the server plans, because a transaction that only reads allows that. The owner decides ([GATES.md](tasks/GATES.md)).
 - **EXP-5:** Explain and Run is judged as the statement itself, including the question about a missing `WHERE`.
 - **EXP-6:** It runs in the tab's session, so temporary tables are visible, and without a row limit (`DECISIONS.md` entry 89). Plans are not in the history. Explain and Run is.
 
@@ -76,7 +77,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 
 - **DEF-1:** `Language::define` takes text, cursor and catalog, and returns a place in the text, an object of the catalog, or nothing. It uses the scope that completion already works out.
 - **DEF-2:** If two sources fit, it returns nothing.
-- **DEF-3:** **Check first** whether the kit's editor reports Cmd+click with a text position. If not, ship the shortcut alone.
+- **DEF-3:** The kit's editor gives the text position of a mouse event (`index_for_mouse_position`), so Cmd+click works like the shortcut (`DECISIONS.md` entry 180).
 
 ### Favorites
 

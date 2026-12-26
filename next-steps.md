@@ -101,14 +101,15 @@ Take the first task that is ready. The open items of the M5 gate do not block ph
 - [x] [M6-2: Parameters](docs/tasks/M6-2-parameters.md) (after M6-1)
 - [x] [M6-3: Explain](docs/tasks/M6-3-explain.md) (after M6-1)
 - [x] [M6-4: Find and filter](docs/tasks/M6-4-find-filter.md) (after M6-1)
-- [~] [M6-5: Go to definition](docs/tasks/M6-5-go-to-definition.md) (after M6-1)
+- [x] [M6-5: Go to definition](docs/tasks/M6-5-go-to-definition.md) (after M6-1)
 - [ ] **M6 gate** passes
 
 ### M7: results
 
-- [ ] M7-1: Column origins (after M6 gate)
-- [ ] M7-2: Export and pins (after M6 gate)
-- [ ] M7-3: Follow a key (after M7-1, M7-2)
+- [x] Write the task documents for M7
+- [ ] [M7-1: Column origins](docs/tasks/M7-1-column-origins.md) (after M6 gate)
+- [ ] [M7-2: Export and pins](docs/tasks/M7-2-export-pins.md) (after M6 gate)
+- [ ] [M7-3: Follow a key](docs/tasks/M7-3-follow-key.md) (after M7-1, M7-2)
 - [ ] **M7 gate** passes
 
 ### M8: editor

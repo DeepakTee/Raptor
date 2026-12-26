@@ -288,6 +288,14 @@ Show gray inline text only when there is one clear continuation: a foreign-key `
 
 Underline unknown tables and columns only when that schema’s structure has fully loaded. When unsure, show nothing: a false error is worse than a missed one.
 
+### Go to definition
+
+F12 or Cmd+click on a name goes to what it means:
+
+- A table, view or routine opens the details panel of the schema tree. A column opens that of its table, with the column's type, default and comment.
+- An alias, a CTE or a derived table moves the cursor to where the query introduces it. So does a column that a CTE or a derived table names.
+- If the name is not known, or if two things fit, one sentence says that this is not certain. Raptor never guesses.
+
 ### Required test cases
 
 Test schema `shop`: `customers(id, name, email)`, `orders(id, customer_id, status, total, created_at)`, `order_items(id, order_id, product_id, qty)`, `products(id, sku, name)`, and a table named `group(id, name)`. Schema `billing`: `invoices(id, order_id, amount)`. Foreign keys follow the `_id` columns; `status` is `ENUM('new','paid','sent')`. The cursor is `|`.
@@ -390,6 +398,7 @@ Follow macOS conventions, including the standard menu bar. macOS may reserve Ctr
 | New tab / close tab / reopen closed | Cmd+T / Cmd+W / Cmd+Shift+T |
 | Save / Save As / open | Cmd+S / Cmd+Shift+S / Cmd+O |
 | Go to table | Cmd+P |
+| Go to definition | F12 or Cmd+click |
 | Query history | Cmd+Y |
 | Add to favorites / list favorites | Cmd+D / Cmd+Shift+D |
 | Copy in a format to choose | Cmd+Shift+C |

@@ -40,5 +40,8 @@ Milestones run strictly in order: start one only after the previous gate in [GAT
 | **M6: daily writing** | | |
 | 1 | [M6-1 Contracts](M6-1-contracts.md) | nothing |
 | 2 | [M6-2 Parameters](M6-2-parameters.md) · [M6-3 Explain](M6-3-explain.md) · [M6-4 Find and filter](M6-4-find-filter.md) · [M6-5 Go to definition](M6-5-go-to-definition.md) | M6-1 |
+| **M7: results** | | |
+| 1 | [M7-1 Column origins](M7-1-column-origins.md) · [M7-2 Export and pins](M7-2-export-pins.md) | M6 gate |
+| 2 | [M7-3 Follow a key](M7-3-follow-key.md) | M7-1, M7-2 |
 
 Later milestones of [phase 2](../TRD-phase-2.md) get their documents when they begin.

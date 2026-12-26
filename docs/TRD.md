@@ -117,6 +117,8 @@ pub trait Language: Send + Sync {
         -> Result<Filled, (usize, ValueProblem)>;
     fn explainable(&self, stmt: &str) -> Result<Explainable, NoPlan>;
     fn complete(&self, req: &CompletionRequest, cat: &CatalogSnapshot) -> CompletionList;
+    fn define(&self, text: &str, cursor: usize, schema: Option<&str>, cat: &CatalogSnapshot)
+        -> Option<Definition>;                     // a place in the text or an object
     fn quote_name(&self, name: &str) -> String;
 }
 ```
