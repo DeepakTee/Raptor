@@ -1,8 +1,8 @@
 use raptor_catalog::CatalogSnapshot;
 
 use crate::{
-    CompletionList, CompletionRequest, Diagnostic, Explainable, Filled, Literal, NoPlan,
-    Placeholder, Span, StatementFacts, StatementKind, StatementSpan, Token, ValueHint,
+    CompletionList, CompletionRequest, Definition, Diagnostic, Explainable, Filled, Literal,
+    NoPlan, Placeholder, Span, StatementFacts, StatementKind, StatementSpan, Token, ValueHint,
     ValueProblem, placeholder,
 };
 
@@ -60,6 +60,18 @@ pub trait Language: Send + Sync {
         request: &CompletionRequest<'_>,
         catalog: &CatalogSnapshot,
     ) -> CompletionList;
+
+    /// What the name at the cursor stands for (DEF-1). `None` if it is not known, or
+    /// if more than one thing fits (DEF-2).
+    fn define(
+        &self,
+        _text: &str,
+        _cursor: usize,
+        _current_schema: Option<&str>,
+        _catalog: &CatalogSnapshot,
+    ) -> Option<Definition> {
+        None
+    }
 
     /// Finds names that certainly do not exist.
     fn diagnose(

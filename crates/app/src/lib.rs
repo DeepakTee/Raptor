@@ -50,9 +50,9 @@ pub use raptor_db::{
     Limits, Measured, Plan, RunSummary, Stage, Step as PlanStep, StopReason, ValueKind, Warning,
 };
 pub use raptor_sql::{
-    CompletionItem, CompletionList, CompletionTrigger, Diagnostic, DiagnosticKind, ItemKind,
-    Literal, NoPlan, Span, StatementFacts, StatementKind, StatementSpan, Token, TokenKind,
-    ValueHint, ValueProblem,
+    CompletionItem, CompletionList, CompletionTrigger, Definition, Diagnostic, DiagnosticKind,
+    ItemKind, Literal, NoPlan, Span, StatementFacts, StatementKind, StatementSpan, Token,
+    TokenKind, ValueHint, ValueProblem,
 };
 
 pub use raptor_store::{

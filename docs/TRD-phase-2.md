@@ -26,6 +26,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 | `Selection`, `Command::ExportResult` | Get `view`, which names the order and filter that positions belong to | M6 |
 | `EventKind`, `ServiceError` | Get `Searched`, `Arranged` and `Rearranged`. `Exported` has `hidden`, the rows that a filter left out | M6 |
 | `Refusal`, `EventKind` | Get `NoPlan`, with the reason, and `Explained`, with the tree and the server's text | M6 |
+| `EventKind` | Gets `Defined`, with a place in the text or an object of the catalog | M6 |
 | `Engine`, `Session` | `Engine` gets `explain` and `read_plan`, and `Session` gets `plan` | M6 |
 | `Language` | Gets `placeholders`, `fill`, `value_hint`, `explainable` and `define`; later `format` and `refactor` | M6, M8 |
 | `Capabilities` | Gets `explain`; later `edit_rows` and `design_tables` | M6, M10, M11 |

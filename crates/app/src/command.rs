@@ -159,6 +159,17 @@ pub enum Command {
         /// Why completion was asked for.
         trigger: CompletionTrigger,
     },
+    /// Find out what the name at the cursor stands for. The answer is `Defined`.
+    Define {
+        /// The profile whose schema to use, if the tab has one.
+        profile: Option<ProfileId>,
+        /// The tab's default schema.
+        current_schema: Option<String>,
+        /// The whole document.
+        text: String,
+        /// The cursor, as a byte offset into `text`.
+        cursor: usize,
+    },
     /// Read a whole document: its colors, statements and errors.
     Inspect {
         /// The profile whose schema to use, if the tab has one.
@@ -343,6 +354,7 @@ impl fmt::Debug for Command {
             Self::Refresh { .. } => "Refresh",
             Self::Describe { .. } => "Describe",
             Self::Complete { .. } => "Complete",
+            Self::Define { .. } => "Define",
             Self::Inspect { .. } => "Inspect",
             Self::Run { .. } => "Run",
             Self::Explain { .. } => "Explain",

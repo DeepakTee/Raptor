@@ -196,7 +196,10 @@ impl Service for LocalService {
         let core = self.core.clone();
         let quick = matches!(
             request.command,
-            Command::Complete { .. } | Command::Describe { .. } | Command::Inspect { .. }
+            Command::Complete { .. }
+                | Command::Define { .. }
+                | Command::Describe { .. }
+                | Command::Inspect { .. }
         );
         if let Command::Complete { .. } = request.command {
             let older = lock(&core.completing).insert(request.actor, stop.clone());
@@ -431,6 +434,12 @@ impl Core {
                 let found = catalog.schema(&schema).and_then(|s| s.object(&object));
                 let def = found.ok_or(ServiceError::NotFound)?.def();
                 self.jobs.emit(job, EventKind::Described(Box::new(def)));
+            }
+            Command::Define { profile, current_schema, text, cursor } => {
+                let catalog = profile.as_ref().and_then(|p| self.catalog(p)).unwrap_or_default();
+                let language = self.language(profile.as_ref()).ok_or(ServiceError::NotFound)?;
+                let found = language.define(&text, cursor, current_schema.as_deref(), &catalog);
+                self.jobs.emit(job, EventKind::Defined(found.map(Box::new)));
             }
             Command::Inspect { profile, current_schema, text, document_version } => {
                 let known = profile.as_ref().and_then(|p| lock(&self.known).get(p).cloned());

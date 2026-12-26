@@ -3,8 +3,8 @@ use std::{fmt, time::SystemTime};
 use raptor_catalog::{CatalogVersion, ObjectDef};
 use raptor_db::{ColumnMeta, DbError, Plan, RunSummary};
 use raptor_sql::{
-    CompletionList, Diagnostic, NoPlan, Span, StatementKind, StatementSpan, Token, ValueHint,
-    ValueProblem,
+    CompletionList, Definition, Diagnostic, NoPlan, Span, StatementKind, StatementSpan, Token,
+    ValueHint, ValueProblem,
 };
 use raptor_store::{Favorite, PastRun, Profile};
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,9 @@ pub enum EventKind {
     },
     /// The answer to `Complete`.
     Completed(CompletionList),
+    /// The answer to `Define`. `None` if the name is not known, or if more than one
+    /// thing fits.
+    Defined(Option<Box<Definition>>),
     /// The answer to `Inspect`.
     Inspected(Box<Inspection>),
     /// The answer to `Describe`.
@@ -216,6 +219,7 @@ impl fmt::Debug for EventKind {
             Self::Connected { .. } => f.write_str("Connected"),
             Self::CatalogChanged { .. } => f.write_str("CatalogChanged"),
             Self::Completed(_) => f.write_str("Completed"),
+            Self::Defined(_) => f.write_str("Defined"),
             Self::Inspected(_) => f.write_str("Inspected"),
             Self::Described(_) => f.write_str("Described"),
             Self::StatementStarted { .. } => f.write_str("StatementStarted"),

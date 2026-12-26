@@ -4,6 +4,7 @@
 //! [`postgres`].
 
 mod completion;
+mod definition;
 mod diagnostic;
 mod explain;
 mod language;
@@ -20,6 +21,7 @@ mod token;
 pub use completion::{
     CompletionItem, CompletionList, CompletionRequest, CompletionTrigger, ItemKind, NamedQuery,
 };
+pub use definition::Definition;
 pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use explain::{Explainable, NoPlan};
 pub use language::Language;
