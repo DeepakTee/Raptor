@@ -36,7 +36,8 @@ Commands:
       [--value NAME=TEXT | --number NAME=NUMBER | --null NAME]... SQL
       Prints the server's plan for one statement, without running it. With
       --run, the statement really runs, and each step is measured. With --text,
-      prints the server's own answer. Other options are as for `run`.
+      prints the server's own answer. Other options are as for `run`. Asks
+      before the server may run a function that Raptor does not know.
   profiles [--json]
       Lists the saved profiles.
 

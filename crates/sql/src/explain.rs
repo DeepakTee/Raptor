@@ -18,6 +18,9 @@ pub struct Explainable {
     /// It names a function or an assignment that the server could run while it
     /// plans, and that is not known to only read.
     pub may_run: bool,
+    /// All that `may_run` is about are functions that are not known. The user may
+    /// decide about these, if the server is kept from writing.
+    pub only_unknown: bool,
     /// Every name in it, without quotes. Some may be words of the language.
     pub names: Vec<String>,
 }
@@ -56,7 +59,7 @@ impl fmt::Display for NoPlan {
             }
             Self::MayRun => {
                 "The server could run a function or an assignment of this statement while it \
-                 plans, so Explain did not send it. Explain and Run does."
+                 plans, and Raptor cannot be sure that this changes nothing. So it was not sent."
             }
             Self::MeasuresQueries => {
                 "This server measures only queries. Explain shows the plan without running it."

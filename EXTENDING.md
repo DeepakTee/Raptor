@@ -11,7 +11,7 @@ There are two database engines, MySQL and PostgreSQL, two ways to connect, three
    - Connect to `route.dial`, but check the TLS certificate against `route.verify_host`. Through a tunnel they differ. Keep the `Route` for as long as the session lives.
    - Send exact numbers as text, never as floating point.
    - `cancel` must not reach a later run than the one it names.
-   - For plans, set `capabilities().explain` and implement `explain`, `read_plan` and `Session::plan`. `plan` must make sure that the server writes nothing while it plans, or fail. Find out what the server runs then; do not trust its manual.
+   - For plans, set `capabilities().explain` and implement `explain`, `read_plan` and `Session::plan`. `plan` must make sure that the server writes nothing while it plans, or fail. Set `guards_every_plan` only if it can do that for writes and in an open transaction, too. Find out what the server runs then; do not trust its manual.
    - Answer `capabilities()` honestly. The window asks for these and never for the engine's name.
 3. **Register it.** Add an `EngineKind` with a name to the `engines` of `Setup::default` (`crates/app/src/local.rs`). A profile saves this name in its `engine` field, so never change it later.
 4. **URIs.** With `owns_uri`, `read_uri` and `write_uri`, a pasted URI chooses the engine. The connection form offers every registered engine, and asks for a database if `capabilities().databases` is set.

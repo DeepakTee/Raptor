@@ -240,6 +240,9 @@ impl Workspace {
                 ServiceError::Refused(Refusal::NeedsConfirmation { texts, .. }) => {
                     self.ask_to_run(sent.clone(), texts, window, cx);
                 }
+                ServiceError::Refused(Refusal::MayRunFunctions { text, .. }) => {
+                    self.ask_to_explain(sent.clone(), text.clone(), window, cx);
+                }
                 ServiceError::Refused(Refusal::NeedsValues { values }) => {
                     self.ask_for_values(sent.clone(), values.clone(), window, cx);
                 }
@@ -253,7 +256,9 @@ impl Workspace {
             let asked = matches!(
                 error,
                 ServiceError::Refused(
-                    Refusal::NeedsConfirmation { .. } | Refusal::NeedsValues { .. }
+                    Refusal::NeedsConfirmation { .. }
+                        | Refusal::MayRunFunctions { .. }
+                        | Refusal::NeedsValues { .. }
                 ) | ServiceError::Cancelled
             );
             // The last results stay, because nothing has replaced them.
@@ -295,8 +300,43 @@ impl Workspace {
             _ => "These statements change every row of their tables",
         };
         sent.approved = texts.to_vec();
+        self.ask_to_send(sent, title, "Run Anyway", lines, window, cx);
+    }
+
+    /// Asks before the plan of a statement with functions that are not known.
+    fn ask_to_explain(
+        &mut self,
+        mut sent: Sent,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lines = vec![
+            start_of(&text),
+            "It calls a function that Raptor does not know. The server may run it while it works \
+             out the plan."
+                .into(),
+            "It cannot change your tables then. But it could wait, take a lock, change a \
+             temporary table or have other effects."
+                .into(),
+        ];
+        sent.approved = vec![text];
+        let title = "The server may run a function of this statement";
+        self.ask_to_send(sent, title, "Explain Anyway", lines, window, cx);
+    }
+
+    /// Sends a command again if the user agrees.
+    fn ask_to_send(
+        &mut self,
+        sent: Sent,
+        title: &'static str,
+        yes: &'static str,
+        lines: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dialog = move |window: &mut Window, cx: &mut Context<Dialog>| {
-            Dialog::new(title, ["Cancel", "Run Anyway"], 0, window, cx).details(lines)
+            Dialog::new(title, ["Cancel", yes], 0, window, cx).details(lines)
         };
         let this = cx.weak_entity();
         let answered = move |reply: Reply, window: &mut Window, cx: &mut App| {

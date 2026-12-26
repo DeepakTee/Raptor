@@ -369,5 +369,16 @@ fn a_plan_is_printed_and_nothing_runs() {
         assert!(!ok && shown.is_empty() && notes.contains("no plan"), "{server}: {notes}");
         let (ok, ..) = explain(&["--limit", "1", "SELECT 1"]);
         assert!(!ok);
+
+        // It does not exist, so the server's error shows that it was asked.
+        let sql = "SELECT shop.nobody_knows(1)";
+        for (answer, said) in [("no", "Nothing was sent."), ("yes", "nobody_knows")] {
+            let arguments = ["explain", "--uri", &uri, sql];
+            // The question comes before the tool connects.
+            let answers = [answer, lab::APP.1];
+            let (ok, shown, notes) = output(home.path(), &answers, &arguments);
+            assert!(!ok && shown.is_empty() && notes.contains("Type `yes`"), "{server}: {notes}");
+            assert!(notes.contains(said), "{server}: {notes}");
+        }
     }
 }

@@ -232,7 +232,7 @@ impl Session for MySqlSession {
         limits: Limits,
         out: ResultSink,
     ) -> Result<RunSummary, DbError> {
-        let shielded = guard.reads && !self.in_transaction();
+        let shielded = (guard.reads || guard.functions) && !self.in_transaction();
         let mut after = Vec::new();
         if shielded {
             // Only for what comes next. `START TRANSACTION` would end the user's
@@ -241,6 +241,11 @@ impl Session for MySqlSession {
             // Also takes the setting back if the statement never began.
             after.push("ROLLBACK AND NO CHAIN NO RELEASE");
         } else {
+            if guard.functions {
+                let text = "MySQL can run functions while it plans. Raptor cannot keep them from \
+                            changing data in an open transaction, so there is no plan.";
+                return Err(DbError::new(Stage::Statement, text));
+            }
             if self.has_view(&guard.names).await? {
                 let reason = if guard.reads { "in an open transaction" } else { "for a write" };
                 let text = format!(

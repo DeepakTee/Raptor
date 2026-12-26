@@ -228,7 +228,9 @@ pub enum Command {
         /// Really run the statement, to measure each step. The gate judges it like
         /// [`Run`](Self::Run) does (EXP-5).
         measured: bool,
-        /// As for [`Run`](Self::Run). Of use only with `measured`.
+        /// With `measured`, as for [`Run`](Self::Run). Without it, the exact text of
+        /// the statement, with its values, if the user has accepted the warning in
+        /// [`Refusal::MayRunFunctions`](crate::Refusal).
         approved: Vec<String>,
     },
     /// End a tab's session, and whatever runs in it. An open transaction is

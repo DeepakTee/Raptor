@@ -53,6 +53,7 @@ A query can hold placeholders, and Raptor asks for their values before it runs. 
 ### Explain
 
 - **Explain** shows the server's plan for the current statement without running it. It appears as a tree in the results area, with rows, cost and the index used for each step.
+- If a statement calls a function that Raptor does not know, a question explains what could happen, and the user decides. Where the function could change data, there is no plan.
 - Full table scans and the most expensive step are marked. Raptor states facts and gives no advice.
 - The server's own text is one switch away, and is all that is shown if the plan cannot be read.
 - **Explain and Run** shows measured times. It really runs the statement, so it passes the same checks as Run, and its name says so.

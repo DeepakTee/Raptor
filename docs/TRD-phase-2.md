@@ -25,11 +25,11 @@ These touch files that several tasks use. Each comes with the first task that ne
 | `Command` | Gets `Explain`, `SearchResult`, `FilterResult`, `Define` | M6 |
 | `Selection`, `Command::ExportResult` | Get `view`, which names the order and filter that positions belong to | M6 |
 | `EventKind`, `ServiceError` | Get `Searched`, `Arranged` and `Rearranged`. `Exported` has `hidden`, the rows that a filter left out | M6 |
-| `Refusal`, `EventKind` | Get `NoPlan`, with the reason, and `Explained`, with the tree and the server's text | M6 |
+| `Refusal`, `EventKind` | Get `NoPlan`, with the reason, `MayRunFunctions`, with the text that a yes is for, and `Explained`, with the tree and the server's text | M6 |
 | `EventKind` | Gets `Defined`, with a place in the text or an object of the catalog | M6 |
 | `Engine`, `Session` | `Engine` gets `explain` and `read_plan`, and `Session` gets `plan` | M6 |
 | `Language` | Gets `placeholders`, `fill`, `value_hint`, `explainable` and `define`; later `format` and `refactor` | M6, M8 |
-| `Capabilities` | Gets `explain`; later `edit_rows` and `design_tables` | M6, M10, M11 |
+| `Capabilities` | Gets `explain` and `guards_every_plan`; later `edit_rows` and `design_tables` | M6, M10, M11 |
 | `ColumnMeta` | Gets the origin of a column: schema, table and column name. Today it has only the table | M7, M10 |
 | `Command::ExportResult` | Gets `format` and `names`, like `CopyResult` | M7 |
 | `Actor` | Gets `Agent` | M9 |
@@ -59,7 +59,7 @@ These touch files that several tasks use. Each comes with the first task that ne
 - **EXP-2:** MySQL answers `EXPLAIN FORMAT=JSON`, and PostgreSQL `EXPLAIN (FORMAT JSON)`, which 9.0 has. The JSON of MySQL 8.0 and 8.4 is the same. 9.7 prefers another form, with one tree of steps that name themselves, and still writes the older one on request. Measured plans of MySQL are text (`DECISIONS.md` entry 166).
 - **EXP-3:** Unknown parts of a plan are kept as text. If the plan cannot be read at all, show the server's answer. This is never an error.
 - **EXP-4:** Plain Explain passes the gate as a request of its own, which allows any statement that the server can explain without running it. The classifier calls the plan of a write `Unknown` (MySQL) because stored functions in derived tables may run. So on a read-only profile, a plan is allowed only for reads.
-- **EXP-4a:** The text alone does not show what a server runs while it plans. So `sql` refuses functions that it does not know, and `Session::plan` makes sure that the server cannot write (`DECISIONS.md` entries 161 to 163). Never send a plan with `Session::run` unless the statement may run.
+- **EXP-4a:** The text alone does not show what a server runs while it plans. So the gate asks about functions that `sql` does not know, with `MayRunFunctions` (`DECISIONS.md` entries 183 and 184), and `Session::plan` makes sure that the server cannot write (`DECISIONS.md` entries 161 to 163). Never send a plan with `Session::run` unless the statement may run.
 - **EXP-4b:** **Known gap:** on MySQL, a function that a view hides can still change a temporary table while the server plans, because a transaction that only reads allows that. The owner decides ([GATES.md](tasks/GATES.md)).
 - **EXP-5:** Explain and Run is judged as the statement itself, including the question about a missing `WHERE`.
 - **EXP-6:** It runs in the tab's session, so temporary tables are visible, and without a row limit (`DECISIONS.md` entry 89). Plans are not in the history. Explain and Run is.

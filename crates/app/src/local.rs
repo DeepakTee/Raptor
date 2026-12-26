@@ -29,7 +29,7 @@ use crate::{
     connection::{Connection, Todo, Work},
     core::{Core, EngineKind, Files, Known},
     jobs::{Progress, Stop, lock, panicked},
-    policy::{self, Asked, Circumstances, Purpose},
+    policy::{self, Asked, Circumstances, Plans, Purpose},
     pool::Pool,
     profiles,
     results::{self, Tally, Wish, Writer},
@@ -272,11 +272,16 @@ impl Core {
         });
         let planned = planned.unwrap_or(Ok(Vec::new()));
         let engine = self.profile(run.profile).and_then(|p| self.engine(&p.engine));
-        let explains = engine.map(|kind| kind.engine.capabilities().explain);
+        let known = engine.map(|kind| kind.engine.capabilities().clone()).ok();
+        let tab = lock(&self.tabs).get(&run.tab).cloned();
         Circumstances {
             read_only: self.is_read_only(run.profile),
             // Without a profile, the rest finds out.
-            explains: explains.unwrap_or(Explains::MeasuresAll),
+            plans: Plans {
+                explains: known.as_ref().map_or(Explains::MeasuresAll, |known| known.explain),
+                guards_every: known.is_some_and(|known| known.guards_every_plan),
+                in_transaction: tab.is_some_and(|tab| tab.in_transaction(run.profile)),
+            },
             planned,
         }
     }

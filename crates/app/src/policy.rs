@@ -3,10 +3,11 @@
 use raptor_db::Explains;
 use raptor_sql::{Literal, NoPlan, StatementKind};
 
-use crate::{Actor, Command, ProfileId, Refusal, Request, RunPart, run::Planned};
+use crate::{Actor, Command, ProfileId, Refusal, Request, RunPart, TabId, run::Planned};
 
 /// What a request wants to run or to explain.
 pub(crate) struct Asked<'a> {
+    pub tab: TabId,
     pub profile: &'a ProfileId,
     pub schema: Option<&'a str>,
     pub text: &'a str,
@@ -30,10 +31,20 @@ pub(crate) enum Purpose {
 pub(crate) struct Circumstances {
     /// The profile does not allow writes.
     pub read_only: bool,
-    /// The plans that this kind of database shows.
-    pub explains: Explains,
+    pub plans: Plans,
     /// The statements with their values, or why these do not fit.
     pub planned: Result<Vec<Planned>, Refusal>,
+}
+
+/// What can be had of plans in a session.
+#[derive(Clone, Copy)]
+pub(crate) struct Plans {
+    /// The plans that this kind of database shows.
+    pub explains: Explains,
+    /// See [`raptor_db::Capabilities::guards_every_plan`].
+    pub guards_every: bool,
+    /// The session has a transaction open.
+    pub in_transaction: bool,
 }
 
 /// Every command passes here before anything else happens. `look_up` is called
@@ -50,13 +61,15 @@ pub(crate) fn check(
     match &request.command {
         // They belong to the window's tabs.
         Command::File(_) if request.actor != Actor::User => Err(Refusal::NotAllowed),
-        Command::Run { profile, current_schema, text, part, values, approved, .. } => {
+        Command::Run { tab, profile, current_schema, text, part, values, approved } => {
             let schema = current_schema.as_deref();
-            let asked = Asked { profile, schema, text, part: *part, values, purpose: Purpose::Run };
+            let (tab, part, purpose) = (*tab, *part, Purpose::Run);
+            let asked = Asked { tab, profile, schema, text, part, values, purpose };
             let Circumstances { read_only, planned, .. } = look_up(asked);
             check_statements(text, &planned?, read_only, approved)
         }
         Command::Explain {
+            tab,
             profile,
             current_schema,
             text,
@@ -64,13 +77,13 @@ pub(crate) fn check(
             values,
             measured,
             approved,
-            ..
         } => {
             let schema = current_schema.as_deref();
             let purpose = if *measured { Purpose::Measure } else { Purpose::Explain };
-            let asked = Asked { profile, schema, text, part: *part, values, purpose };
-            let Circumstances { read_only, explains, planned } = look_up(asked);
-            check_plan(text, &planned?, read_only, explains, *measured, approved)
+            let (tab, part) = (*tab, *part);
+            let asked = Asked { tab, profile, schema, text, part, values, purpose };
+            let Circumstances { read_only, plans, planned } = look_up(asked);
+            check_plan(text, &planned?, read_only, plans, *measured, approved)
         }
         // The rest reads, stops work, or changes only the app's own settings and
         // files that the user has chosen.
@@ -108,10 +121,11 @@ pub(crate) fn check_plan(
     text: &str,
     planned: &[Planned],
     read_only: bool,
-    explains: Explains,
+    plans: Plans,
     measured: bool,
     approved: &[String],
 ) -> Result<(), Refusal> {
+    let explains = plans.explains;
     // Without a statement there is nothing to send.
     let Some(first) = planned.first() else { return Ok(()) };
     let no_plan = |why, planned: &Planned| Err(Refusal::NoPlan { why, span: planned.span });
@@ -138,7 +152,17 @@ pub(crate) fn check_plan(
     if read_only && facts.kind != StatementKind::Read {
         return Err(Refusal::ReadOnlyProfile { kind: facts.kind, span: first.span });
     }
-    if found.may_run { no_plan(NoPlan::MayRun, first) } else { Ok(()) }
+    if !found.may_run {
+        return Ok(());
+    }
+    // The user decides about functions, but only where the server cannot write.
+    let guarded = plans.guards_every || (found.is_query && !plans.in_transaction);
+    let own = first.text(text);
+    match () {
+        () if !(found.only_unknown && guarded) => no_plan(NoPlan::MayRun, first),
+        () if approved.iter().any(|a| a == own) => Ok(()),
+        () => Err(Refusal::MayRunFunctions { span: first.span, text: own.into() }),
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +172,12 @@ mod tests {
 
     use super::*;
     use crate::TabId;
+
+    /// What MySQL and PostgreSQL can do outside of a transaction.
+    fn plans(explains: Explains) -> Plans {
+        let guards_every = explains == Explains::MeasuresAll;
+        Plans { explains, guards_every, in_transaction: false }
+    }
 
     fn run(text: &str, read_only: bool, approved: &[&str]) -> Result<(), Refusal> {
         run_with(text, &[], read_only, approved)
@@ -171,7 +201,7 @@ mod tests {
         let request = Request { actor: Actor::User, command, limits: Limits::default() };
         check(&request, |run| Circumstances {
             read_only,
-            explains: Explains::MeasuresQueries,
+            plans: plans(Explains::MeasuresQueries),
             planned: crate::run::plan(
                 &MySql::default(),
                 run.text,
@@ -278,7 +308,7 @@ mod tests {
         let request = Request { actor: Actor::User, command, limits: Limits::default() };
         check(&request, |run| Circumstances {
             read_only,
-            explains,
+            plans: plans(explains),
             planned: crate::run::plan(
                 language,
                 run.text,
@@ -328,7 +358,9 @@ mod tests {
             ("SELECT 1; DELETE FROM t", NoPlan::Several),
             ("DROP TABLE t", NoPlan::WrongKind),
             ("CALL p()", NoPlan::WrongKind),
-            ("SELECT wipe()", NoPlan::MayRun),
+            ("SELECT @a := 1", NoPlan::MayRun),
+            ("SELECT wipe(@a := 1)", NoPlan::MayRun),
+            ("UPDATE t SET a = wipe()", NoPlan::MayRun),
             ("SELECT /*!99999 a, */ 1", NoPlan::Unclear),
         ] {
             assert_eq!(why(explain(text, false, false, &[])), expected, "{text}");
@@ -336,6 +368,56 @@ mod tests {
         let nothing =
             explain_on(&MySql::default(), Explains::Nothing, "SELECT 1", false, false, &[]);
         assert_eq!(why(nothing), NoPlan::NotSupported);
+    }
+
+    #[test]
+    fn unknown_functions_need_a_yes_for_exactly_that() {
+        let text = "SELECT wipe(1)";
+        let asked = |text: &str| {
+            Err(Refusal::MayRunFunctions {
+                span: raptor_sql::Span::new(0, text.len()),
+                text: text.into(),
+            })
+        };
+        for approved in [&[][..], &["SELECT wipe(2)"], &["select wipe(1)"]] {
+            assert_eq!(explain(text, false, false, approved), asked(text));
+        }
+        assert_eq!(explain(text, false, false, &[text]), Ok(()));
+        assert!(!format!("{:?}", asked(text)).contains("wipe"));
+        // A read-only profile stays as it is, whatever is approved.
+        let refused = explain(text, true, false, &[text]);
+        assert!(matches!(refused, Err(Refusal::ReadOnlyProfile { .. })));
+
+        // PostgreSQL can also keep the plan of a write from writing.
+        let postgres = raptor_sql::postgres::Postgres::default();
+        let explain = |text, approved: &[&str]| {
+            explain_on(&postgres, Explains::MeasuresAll, text, false, false, approved)
+        };
+        let write = "UPDATE t SET a = wipe()";
+        assert_eq!(explain(write, &[]), asked(write));
+        assert_eq!(explain(write, &[write]), Ok(()));
+        assert_eq!(why(explain("SELECT nextval('s')", &["SELECT nextval('s')"])), NoPlan::MayRun);
+    }
+
+    #[test]
+    fn nobody_is_asked_where_the_server_could_write() {
+        let (text, language) = ("SELECT wipe(1)", MySql::default());
+        let planned = crate::run::plan(
+            &language,
+            text,
+            RunPart::All,
+            &[],
+            &|_, _| Default::default(),
+            Purpose::Explain,
+        );
+        let planned = planned.unwrap();
+        let open = Plans { in_transaction: true, ..plans(Explains::MeasuresQueries) };
+        assert_eq!(
+            why(check_plan(text, &planned, false, open, false, &[text.into()])),
+            NoPlan::MayRun
+        );
+        let open = Plans { in_transaction: true, ..plans(Explains::MeasuresAll) };
+        assert_eq!(check_plan(text, &planned, false, open, false, &[text.into()]), Ok(()));
     }
 
     #[test]

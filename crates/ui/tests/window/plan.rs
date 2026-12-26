@@ -102,6 +102,39 @@ fn what_cannot_be_explained_is_said_and_not_sent() {
 }
 
 #[test]
+fn an_unknown_function_is_explained_only_after_a_question() {
+    let server = SampleServer::default();
+    let sql = "SELECT wipe(1) FROM orders";
+    let sent = format!("EXPLAIN FORMAT=JSON {sql}");
+    answers(&server, &sent, PLAN);
+    let mut app = with_text(&server, sql);
+    // Cancel is the choice that Enter takes.
+    for keys in ["enter", "escape"] {
+        app.keys("cmd-alt-enter");
+        app.asked("may run a function");
+        app.keys(keys);
+        app.over();
+        assert_eq!(ran(&server), [""; 0]);
+    }
+    app.keys("cmd-alt-enter");
+    app.asked("may run a function");
+    let (_, buttons) = app.question().unwrap();
+    assert_eq!(buttons, ["Cancel", "Explain Anyway"]);
+    app.keys("right enter");
+    app.over();
+    assert_eq!(ran(&server), [&*sent]);
+    app.plan();
+
+    // The yes was for that text, and for that time.
+    app.put("SELECT wipe(2) FROM orders");
+    app.keys("cmd-alt-enter");
+    app.asked("may run a function");
+    app.keys("enter");
+    app.over();
+    assert_eq!(ran(&server).len(), 1);
+}
+
+#[test]
 fn explain_and_run_shows_what_was_measured() {
     let server = SampleServer::default();
     let tree = "-> Table scan on orders  (cost=2 rows=9) (actual time=0.1..0.35 rows=7 loops=1)";

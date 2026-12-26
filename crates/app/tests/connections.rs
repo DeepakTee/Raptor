@@ -73,6 +73,7 @@ impl Engine for FakeEngine {
                 triggers: false,
                 transactions: false,
                 explain: Explains::Nothing,
+                guards_every_plan: false,
             });
         &NONE
     }

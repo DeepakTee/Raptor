@@ -81,7 +81,7 @@ To remove Raptor, delete the app, these folders, and the entries named Raptor in
 
 - MySQL 8.0, 8.4 and 9.7 are tested. MariaDB and older versions are not supported.
 - PostgreSQL 9.0, 9.6, 14 and 18 are tested. Before 9.3 there is no TLS, so connect through SSH with encryption turned off.
-- Explain refuses a statement that calls your own functions, because the server could run them while it plans. On MySQL it also refuses a write that names a view. One gap is left there: if a view calls a function that writes to a temporary table, Explain can change that table.
+- Explain asks before a statement that calls your own functions, because the server could run them while it plans. On MySQL it refuses that in a write and in an open transaction, and it refuses a write that names a view. One gap is left there: if a view calls a function that writes to a temporary table, Explain can change that table.
 - Results cannot be edited. There is no SQL formatter and there are no charts.
 - A result is kept in memory, up to 1 GB for all tabs together. Then Raptor stops loading and asks.
 - After a lost connection, open transactions, temporary tables and session variables are gone. Raptor says so and connects again with the next run.

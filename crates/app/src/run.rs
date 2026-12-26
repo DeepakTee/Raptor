@@ -22,7 +22,7 @@ use crate::{
     connection::Connection,
     core::Core,
     jobs::{Progress, Stop, lock, panicked},
-    policy::{self, Purpose},
+    policy::{self, Plans, Purpose},
 };
 
 /// Groups of rows that may wait to be stored.
@@ -195,6 +195,12 @@ pub(crate) struct Tab {
 }
 
 impl Tab {
+    /// Whether its session on a profile has a transaction open.
+    pub fn in_transaction(&self, profile: &ProfileId) -> bool {
+        let seen = lock(&self.seen);
+        seen.profile.as_ref() == Some(profile) && seen.state.in_transaction
+    }
+
     /// Drops the session at once, for the end of the app.
     pub fn abort(&self) {
         self.abort.set();
@@ -388,7 +394,8 @@ impl Work {
     /// Finds the statements and asks the gate.
     fn plan(&self, language: &dyn Language, part: RunPart) -> Result<Vec<Planned>, ServiceError> {
         let profile = &self.run.profile;
-        let schema = self.state.open.as_ref().and_then(|open| open.schema.as_deref());
+        let open = self.state.open.as_ref();
+        let schema = open.and_then(|open| open.schema.as_deref());
         let hint = |statement: &str, place| {
             self.core.value_hint(language, profile, schema, statement, place)
         };
@@ -396,13 +403,18 @@ impl Work {
         let planned =
             plan(language, text, part, values, &hint, *purpose).map_err(ServiceError::Refused)?;
         let read_only = self.core.is_read_only(&self.run.profile)
-            || self.state.open.as_ref().is_some_and(|open| open.connection.profile.read_only);
+            || open.is_some_and(|open| open.connection.profile.read_only);
         let checked = if *purpose == Purpose::Run {
             policy::check_statements(text, &planned, read_only, approved)
         } else {
-            let explains = self.connection.kind.engine.capabilities().explain;
+            let known = self.connection.kind.engine.capabilities();
+            let plans = Plans {
+                explains: known.explain,
+                guards_every: known.guards_every_plan,
+                in_transaction: open.is_some_and(|open| open.session.in_transaction()),
+            };
             let measured = *purpose == Purpose::Measure;
-            policy::check_plan(text, &planned, read_only, explains, measured, approved)
+            policy::check_plan(text, &planned, read_only, plans, measured, approved)
         };
         checked.map_err(ServiceError::Refused)?;
         if planned.is_empty() { Err(ServiceError::NothingToRun) } else { Ok(planned) }
@@ -520,6 +532,7 @@ impl Work {
         let text = text.ok_or_else(|| no_plan(NoPlan::NotSupported))?;
         let guard = (purpose == Purpose::Explain).then(|| PlanGuard {
             reads: found.facts.kind == StatementKind::Read,
+            functions: found.may_run,
             names: found.names.clone(),
         });
         let before = (text.len() - statement.len(), found.start);

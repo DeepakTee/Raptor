@@ -198,6 +198,18 @@ pub fn run(
                 }
                 approved = found;
             }
+            Err(ServiceError::Refused(Refusal::MayRunFunctions { text: found, .. })) => {
+                eprintln!(
+                    "This calls a function that Raptor does not know. The server may run it while \
+                     it works out the plan:\n{found}\nIt cannot change your tables then. But it \
+                     could wait, take a lock, change a temporary table or have other effects."
+                );
+                eprint!("Type `yes` to explain it: ");
+                if connect::read_line().ok().is_none_or(|answer| answer.trim() != "yes") {
+                    return Err(Problem::Failed("Nothing was sent.".into()));
+                }
+                approved = vec![found];
+            }
             Err(error) => return Err(Problem::Failed(error.to_string())),
         }
     }

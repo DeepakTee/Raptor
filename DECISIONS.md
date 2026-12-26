@@ -223,6 +223,8 @@ Choices made where the PRD and TRD are silent or disagree. Append new entries at
 180. **Cmd+click works when the button is up again**, with the position that the kit gives for the mouse (DEF-3). The kit also has a provider for definitions that underlines names under the mouse. It is not used: it would ask the engine at every move, and it says nothing about a name that is not known.
 181. **An answer that comes late is dropped**, if the text, the cursor or the tab has changed or something else is open.
 182. **The command-line tool has `define`** (CTR-3), with the options of `complete`.
+183. **Explain asks before a statement that calls functions which Raptor does not know, instead of refusing it** (owner, 26 Dec 2026). The owner's words: "a dialog box explaining the situation would be great. then user is allowed to choose whether he still wants to run it." This replaces entry 161 for such functions. Cancel is the default, nothing is sent before the answer, and a yes holds one exact text with its values, for one plain Explain. The command-line tool asks for `yes`.
+184. **Where the server cannot be kept from writing, Explain still refuses.** The owner has not spelled this out; it is how entry 183 was read. It concerns, on MySQL, the plan of a write and everything in an open transaction (entry 163). A read-only profile refuses too (EXP-4), and so does every profile for a variable assignment and for a function that is known to write, such as `nextval`.
 
 ## Open for the owner
 

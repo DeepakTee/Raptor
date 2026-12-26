@@ -74,6 +74,7 @@ pub(super) fn explainable(text: &str, dialect: &MySql) -> Result<Explainable, No
     }
     // An executable comment around the beginning belongs to it.
     let start = if own.len() == parts.len() { 0 } else { own[0].start(text) };
+    let effects = effects(after_columns(own), dialect);
     let name =
         |p: &Part<'_>| p.text.trim_matches(['`', '"']).replace("``", "`").replace("\"\"", "\"");
     Ok(Explainable {
@@ -81,7 +82,8 @@ pub(super) fn explainable(text: &str, dialect: &MySql) -> Result<Explainable, No
         facts: inspect(&text[start..], dialect),
         is_query,
         generic: false,
-        may_run: effects(after_columns(own), dialect) != Read,
+        may_run: effects != Read,
+        only_unknown: effects == Unknown && !own.iter().any(|p| p.is_symbol(":=")),
         names: own
             .iter()
             .filter(|p| {

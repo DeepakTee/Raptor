@@ -35,6 +35,7 @@ impl Default for MySqlEngine {
                 triggers: true,
                 transactions: true,
                 explain: Explains::MeasuresQueries,
+                guards_every_plan: false,
             },
         }
     }

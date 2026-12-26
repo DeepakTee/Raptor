@@ -37,6 +37,7 @@ impl Default for PostgresEngine {
                 triggers: true,
                 transactions: true,
                 explain: Explains::MeasuresAll,
+                guards_every_plan: true,
             },
         }
     }

@@ -361,6 +361,9 @@ impl fmt::Display for ServiceError {
             Self::Refused(Refusal::NeedsConfirmation { .. }) => {
                 f.write_str("This changes every row of the table.")
             }
+            Self::Refused(Refusal::MayRunFunctions { .. }) => {
+                f.write_str("The server may run a function while it plans this statement.")
+            }
             Self::Refused(Refusal::NeedsValues { values }) => {
                 let names: Vec<_> = values.iter().map(|value| &*value.name).collect();
                 write!(f, "Values are missing for {}.", names.join(", "))
@@ -437,6 +440,15 @@ pub enum Refusal {
         /// What would run, with the values filled in.
         texts: Vec<String>,
     },
+    /// The server could run functions that are not known while it plans this
+    /// statement, although it cannot change a table. Ask, then send the same
+    /// `Explain` again with the text in `approved`.
+    MayRunFunctions {
+        /// Where the statement is in the text of the command.
+        span: Span,
+        /// The statement, with the values filled in.
+        text: String,
+    },
     /// Statements have placeholders. Ask, then send the command again with a value
     /// for each name (PAR-6).
     NeedsValues {
@@ -472,6 +484,9 @@ impl fmt::Debug for Refusal {
             }
             Self::NeedsConfirmation { spans, .. } => {
                 f.debug_struct("NeedsConfirmation").field("spans", spans).finish_non_exhaustive()
+            }
+            Self::MayRunFunctions { span, .. } => {
+                f.debug_struct("MayRunFunctions").field("span", span).finish_non_exhaustive()
             }
             Self::NeedsValues { values } => {
                 f.debug_struct("NeedsValues").field("values", values).finish()

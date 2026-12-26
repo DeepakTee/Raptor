@@ -61,12 +61,14 @@ pub(super) fn explainable(text: &str, dialect: &Postgres) -> Result<Explainable,
         return Err(NoPlan::WrongKind);
     }
     let start = if own.len() == parts.len() { 0 } else { own[0].start(text) };
+    let effects = effects(own);
     Ok(Explainable {
         start,
         facts: inspect(&text[start..], dialect),
         is_query,
         generic,
-        may_run: effects(own) != Read,
+        may_run: effects != Read,
+        only_unknown: effects == Unknown,
         names: Vec::new(),
     })
 }

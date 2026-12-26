@@ -1,6 +1,6 @@
 //! Plans on every real server of the lab (M6-3). Above all: a plan never writes.
 
-use raptor_app::{Plan, PlanStep};
+use raptor_app::{NoPlan, Plan, PlanStep};
 
 use super::*;
 
@@ -8,7 +8,7 @@ const SERVERS: [&str; 7] = ["MYSQL80", "MYSQL84", "MYSQL97", "PG90", "PG96", "PG
 
 /// Two tables, a log that must stay empty, a function that writes to it, and
 /// views that hide the function. Everything has `lab_explain` in front of it.
-const MYSQL: [&str; 8] = [
+const MYSQL: [&str; 9] = [
     "CREATE TABLE lab_explain.t (id INT PRIMARY KEY, a INT, b VARCHAR(20), KEY by_a (a))",
     "INSERT INTO lab_explain.t VALUES (1, 1, 'x'), (2, 2, 'y'), (3, 3, 'z')",
     "CREATE TABLE lab_explain.u (id INT PRIMARY KEY, t_id INT)",
@@ -16,10 +16,11 @@ const MYSQL: [&str; 8] = [
     "CREATE TABLE lab_explain.log (a INT)",
     "CREATE FUNCTION lab_explain.wipe(x INT) RETURNS INT DETERMINISTIC MODIFIES SQL DATA \
      BEGIN INSERT INTO lab_explain.log VALUES (x); RETURN x; END",
+    "CREATE FUNCTION lab_explain.same(x INT) RETURNS INT DETERMINISTIC NO SQL RETURN x",
     "CREATE VIEW lab_explain.hiding AS SELECT lab_explain.wipe(1) AS a LIMIT 1",
     "CREATE VIEW lab_explain.harmless AS SELECT id AS a FROM lab_explain.t",
 ];
-const POSTGRES: [&str; 9] = [
+const POSTGRES: [&str; 10] = [
     "CREATE TABLE lab_explain.t (id int PRIMARY KEY, a int, b varchar(20))",
     "CREATE INDEX by_a ON lab_explain.t (a)",
     "INSERT INTO lab_explain.t VALUES (1, 1, 'x'), (2, 2, 'y'), (3, 3, 'z')",
@@ -30,6 +31,7 @@ const POSTGRES: [&str; 9] = [
      $$ BEGIN INSERT INTO lab_explain.log VALUES (x); RETURN x; END $$; \
      CREATE FUNCTION lab_explain.calm(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS \
      $$ BEGIN RETURN lab_explain.wipe(x); END $$",
+    "CREATE FUNCTION lab_explain.same(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT $1'",
     "CREATE VIEW lab_explain.hiding AS SELECT a FROM lab_explain.t WHERE a = lab_explain.calm(1)",
     "CREATE VIEW lab_explain.harmless AS SELECT id AS a FROM lab_explain.t",
 ];
@@ -96,6 +98,17 @@ impl Lab {
     }
 
     fn explain_as(&self, profile: &Profile, text: &str, measured: bool) -> Vec<EventKind> {
+        self.explain_after(profile, text, measured, &[])
+    }
+
+    /// Explains after the user has agreed to these texts.
+    fn explain_after(
+        &self,
+        profile: &Profile,
+        text: &str,
+        measured: bool,
+        approved: &[&str],
+    ) -> Vec<EventKind> {
         self.send(Command::Explain {
             tab: TabId(1),
             profile: id(profile),
@@ -104,7 +117,7 @@ impl Lab {
             part: RunPart::All,
             values: Vec::new(),
             measured,
-            approved: Vec::new(),
+            approved: approved.iter().map(|text| text.to_string()).collect(),
         })
     }
 
@@ -443,5 +456,92 @@ fn an_error_points_into_the_users_text() {
             });
             assert_eq!(failure(&events).position, text.find(", 2"), "{server}");
         }
+    }
+}
+
+fn asks(events: &[EventKind]) -> Option<&str> {
+    match events.last() {
+        Some(EventKind::Failed(ServiceError::Refused(Refusal::MayRunFunctions {
+            text, ..
+        }))) => Some(text),
+        _ => None,
+    }
+}
+
+#[test]
+fn unknown_functions_are_explained_only_after_a_yes_and_change_nothing() {
+    for server in SERVERS {
+        let lab = Lab::new(server);
+        let before = lab.contents();
+        let same = "SELECT * FROM lab_explain.t WHERE id = lab_explain.same(1)";
+        let events = lab.explain(same, false);
+        assert_eq!(asks(&events), Some(same), "{server}: {:?}", events.last());
+        assert_eq!(answer(&events), None, "{server}: nothing was sent");
+        let events = lab.explain_after(&lab.profile, same, false, &[same]);
+        assert!(finished(&events), "{server}: {:?}", events.last());
+        assert!(answer(&events).unwrap().0.is_some(), "{server}");
+        // The yes was for another text.
+        let other = "SELECT * FROM lab_explain.t WHERE id = lab_explain.same(2)";
+        let events = lab.explain_after(&lab.profile, other, false, &[same]);
+        assert_eq!(asks(&events), Some(other), "{server}");
+
+        // These try to write while the server plans.
+        let mut writing = vec![
+            "SELECT lab_explain.wipe(5)",
+            "SELECT * FROM lab_explain.t WHERE id = lab_explain.wipe(5)",
+            "SELECT * FROM (SELECT lab_explain.wipe(5) AS a LIMIT 1) x",
+            "SELECT * FROM lab_explain.t WHERE id = (SELECT a FROM lab_explain.hiding) \
+             AND a = lab_explain.same(1)",
+        ];
+        let update = "UPDATE lab_explain.t SET a = 9 WHERE id = lab_explain.wipe(1)";
+        if lab.is_postgres() {
+            writing.push("SELECT * FROM lab_explain.t WHERE id = lab_explain.calm(5)");
+            writing.push(update);
+        } else {
+            // MySQL plans no write where nothing can be written.
+            let events = lab.explain_after(&lab.profile, update, false, &[update]);
+            assert_eq!(why(&events), Some(NoPlan::MayRun), "{server}");
+        }
+        for text in writing {
+            assert_eq!(asks(&lab.explain(text, false)), Some(text), "{server}");
+            let events = lab.explain_after(&lab.profile, text, false, &[text]);
+            let ended = matches!(
+                events.last(),
+                Some(EventKind::Finished { .. } | EventKind::Failed(ServiceError::Database(_)))
+            );
+            assert!(ended, "{server} {text}: {:?}", events.last());
+            assert_eq!(lab.contents(), before, "{server} {text}");
+        }
+
+        // In an open transaction only PostgreSQL can be kept from writing.
+        let run = |text: &str| lab.send(running::command(&lab.profile, 1, text));
+        assert!(finished(&run("START TRANSACTION; INSERT INTO lab_explain.u VALUES (50, 50)")));
+        let events = lab.explain_after(&lab.profile, same, false, &[same]);
+        if lab.is_postgres() {
+            assert!(finished(&events), "{server}: {:?}", events.last());
+        } else {
+            assert_eq!(why(&events), Some(NoPlan::MayRun), "{server}: {:?}", events.last());
+        }
+        assert!(finished(&run("ROLLBACK")), "{server}");
+        assert_eq!(lab.contents(), before, "{server}");
+
+        let mut reader = lab.profile.clone();
+        (reader.id, reader.read_only) = ("reader".into(), true);
+        lab.app.save(&reader);
+        let events = lab.explain_after(&reader, same, false, &[same]);
+        let refused = matches!(
+            events.last(),
+            Some(EventKind::Failed(ServiceError::Refused(Refusal::ReadOnlyProfile { .. })))
+        );
+        assert!(refused, "{server}: {:?}", events.last());
+        // The session can still write.
+        assert!(finished(&run("INSERT INTO lab_explain.u VALUES (77, 1)")), "{server}");
+    }
+}
+
+fn why(events: &[EventKind]) -> Option<NoPlan> {
+    match events.last() {
+        Some(EventKind::Failed(ServiceError::Refused(Refusal::NoPlan { why, .. }))) => Some(*why),
+        _ => None,
     }
 }

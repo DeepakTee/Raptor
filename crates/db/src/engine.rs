@@ -162,6 +162,9 @@ pub struct Statement {
 pub struct PlanGuard {
     /// Its text only reads. What a view in it does cannot be seen there.
     pub reads: bool,
+    /// The user has agreed that functions in it may run. Then there is no plan
+    /// unless the server is kept from writing.
+    pub functions: bool,
     /// Every name in it, without quotes.
     pub names: Vec<String>,
 }
@@ -214,6 +217,9 @@ pub struct Capabilities {
     pub transactions: bool,
     /// What it shows the plan of.
     pub explain: Explains,
+    /// It can keep the plan of any statement from writing, also in an open
+    /// transaction. Otherwise it can do so only for a query outside of one.
+    pub guards_every_plan: bool,
 }
 
 /// Which plans a kind of server shows.
